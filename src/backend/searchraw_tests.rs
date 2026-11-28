@@ -36,7 +36,9 @@ fn open(d: &TestDir) -> Session {
 }
 
 fn hits(s: &mut Session, gen: usize, query: &str) -> Vec<String> {
-    let answer = s.query(gen, query, 100).expect("a newer generation answers");
+    let answer = s
+        .query(gen, query, 100)
+        .expect("a newer generation answers");
     answer.rows.iter().map(|(path, _)| path.clone()).collect()
 }
 
@@ -49,7 +51,14 @@ fn tag_hits(s: &mut Session, gen: usize, query: &str) -> Vec<String> {
 
 // Every row's path on disk, the way a consumer joins it to the scope.
 fn on_disk(scope: &Path, index: &Index) -> Vec<(String, bool)> {
-    (0..index.len()).map(|row| (index.path(row).to_string(), scope.join(OsStr::from_bytes(&index.raw(row))).exists())).collect()
+    (0..index.len())
+        .map(|row| {
+            (
+                index.path(row).to_string(),
+                scope.join(OsStr::from_bytes(&index.raw(row))).exists(),
+            )
+        })
+        .collect()
 }
 
 #[test]
@@ -111,7 +120,10 @@ fn a_patch_after_a_write_indexes_a_new_name_that_is_not_utf8() {
     let added = raw(&d, b"new\xe9.jpg");
     std::fs::write(&added, "").unwrap();
     crate::backend::tags::write_names(&added, &["Green".to_string()]).unwrap();
-    assert!(s.patch_after_write(&added), "the own write under the scope patches the index");
+    assert!(
+        s.patch_after_write(&added),
+        "the own write under the scope patches the index"
+    );
     assert_eq!(tag_hits(&mut s, 1, "tag:Green"), [exact(b"new\xe9.jpg")]);
 }
 
@@ -142,8 +154,14 @@ fn a_patch_drops_a_row_whose_name_is_not_utf8_once_the_file_is_gone() {
     let d = fixture("rawgone");
     let mut s = open(&d);
     std::fs::remove_file(raw(&d, RAW_FILE)).unwrap();
-    assert!(s.patch_open_dir(d.path()), "the scope itself is under the scope");
-    assert!(hits(&mut s, 1, "caf").is_empty(), "the removed file leaves no row");
+    assert!(
+        s.patch_open_dir(d.path()),
+        "the scope itself is under the scope"
+    );
+    assert!(
+        hits(&mut s, 1, "caf").is_empty(),
+        "the removed file leaves no row"
+    );
 }
 
 // The listing, the walk route and the session all name the file by the same exact text.
@@ -210,8 +228,23 @@ fn a_walk_query_meets_only_the_shown_name_and_never_its_hex_tail() {
 fn a_utf8_tree_costs_the_bytes_it_always_did() {
     let mut index = Index::new();
     for i in 0..40_000 {
-        index.push(format!("some_directory_name_{:03}/nested_subdir/report_final_draft_v{:05}.txt", i % 200, i), false);
+        index.push(
+            format!(
+                "some_directory_name_{:03}/nested_subdir/report_final_draft_v{:05}.txt",
+                i % 200,
+                i
+            ),
+            false,
+        );
     }
-    assert_eq!(index.names.len(), 40_201, "each distinct raw basename is interned once");
-    eprintln!("INDEX_BYTES {} over {} rows", index_bytes(&index), index.len());
+    assert_eq!(
+        index.names.len(),
+        40_201,
+        "each distinct raw basename is interned once"
+    );
+    eprintln!(
+        "INDEX_BYTES {} over {} rows",
+        index_bytes(&index),
+        index.len()
+    );
 }

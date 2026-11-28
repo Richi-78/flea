@@ -21,26 +21,46 @@ pub enum State {
 pub const UNKNOWN_KIND: &str = "Data";
 
 const CODE_EXTENSIONS: [&str; 38] = [
-    ".rs", ".py", ".js", ".ts", ".jsx", ".tsx", ".c", ".h", ".cpp", ".hpp", ".cc", ".go", ".rb", ".java", ".kt", ".swift",
-    ".lua", ".pl", ".php", ".sh", ".bash", ".zsh", ".fish", ".vim", ".qml", ".css", ".scss", ".html", ".xml", ".json",
-    ".toml", ".yaml", ".yml", ".ini", ".conf", ".sql", ".mjs", ".cjs",
+    ".rs", ".py", ".js", ".ts", ".jsx", ".tsx", ".c", ".h", ".cpp", ".hpp", ".cc", ".go", ".rb",
+    ".java", ".kt", ".swift", ".lua", ".pl", ".php", ".sh", ".bash", ".zsh", ".fish", ".vim",
+    ".qml", ".css", ".scss", ".html", ".xml", ".json", ".toml", ".yaml", ".yml", ".ini", ".conf",
+    ".sql", ".mjs", ".cjs",
 ];
 const MARKDOWN_EXTENSIONS: [&str; 3] = [".md", ".markdown", ".mkd"];
 const FONT_EXTENSIONS: [&str; 3] = [".ttf", ".otf", ".ttc"];
-const RAW_EXTENSIONS: [&str; 11] = [".cr2", ".cr3", ".nef", ".nrw", ".arw", ".sr2", ".dng", ".raf", ".orf", ".rw2", ".pef"];
+const RAW_EXTENSIONS: [&str; 11] = [
+    ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".sr2", ".dng", ".raf", ".orf", ".rw2", ".pef",
+];
 const MODEL_EXTENSIONS: [&str; 6] = [".stl", ".3mf", ".obj", ".mtl", ".gltf", ".glb"];
 const TABLE_EXTENSIONS: [&str; 2] = [".csv", ".tsv"];
 const HTML_EXTENSIONS: [&str; 2] = [".html", ".htm"];
 // ui/js/Archive.js EXTENSIONS, the 7z-read tail included.
 pub const ARCHIVE_EXTENSIONS: [&str; 17] = [
-    ".tar.zst", ".tar.bz2", ".tar.gz", ".tar.xz", ".tgz", ".tar", ".zip", ".7z", ".rar", ".appimage", ".cpio", ".cab",
-    ".jar", ".apk", ".rpm", ".deb", ".iso",
+    ".tar.zst",
+    ".tar.bz2",
+    ".tar.gz",
+    ".tar.xz",
+    ".tgz",
+    ".tar",
+    ".zip",
+    ".7z",
+    ".rar",
+    ".appimage",
+    ".cpio",
+    ".cab",
+    ".jar",
+    ".apk",
+    ".rpm",
+    ".deb",
+    ".iso",
 ];
 
 // A strict suffix, case-insensitive: "a.rs" ends in ".rs" and "rs" alone does not.
 fn ends_with_any(name: &str, extensions: &[&str]) -> bool {
     let lower = crate::bytename::display(name).to_lowercase();
-    extensions.iter().any(|e| lower.len() > e.len() && lower.ends_with(e))
+    extensions
+        .iter()
+        .any(|e| lower.len() > e.len() && lower.ends_with(e))
 }
 
 // A suffix that may be the whole name: ui/js/Kinds.js tests these with an anchored regular expression.
@@ -49,14 +69,30 @@ fn ends_with_word(name: &str, extensions: &[&str]) -> bool {
     extensions.iter().any(|e| lower.ends_with(e))
 }
 
-pub fn is_code(name: &str) -> bool { ends_with_any(name, &CODE_EXTENSIONS) }
-pub fn is_markdown(name: &str) -> bool { ends_with_any(name, &MARKDOWN_EXTENSIONS) }
-pub fn is_html(name: &str) -> bool { ends_with_word(name, &HTML_EXTENSIONS) }
-pub fn is_font(name: &str) -> bool { ends_with_any(name, &FONT_EXTENSIONS) }
-pub fn is_raw(name: &str) -> bool { ends_with_word(name, &RAW_EXTENSIONS) }
-pub fn is_model(name: &str) -> bool { ends_with_word(name, &MODEL_EXTENSIONS) }
-pub fn is_archive(name: &str) -> bool { ends_with_any(name, &ARCHIVE_EXTENSIONS) }
-fn is_table(name: &str) -> bool { ends_with_word(name, &TABLE_EXTENSIONS) }
+pub fn is_code(name: &str) -> bool {
+    ends_with_any(name, &CODE_EXTENSIONS)
+}
+pub fn is_markdown(name: &str) -> bool {
+    ends_with_any(name, &MARKDOWN_EXTENSIONS)
+}
+pub fn is_html(name: &str) -> bool {
+    ends_with_word(name, &HTML_EXTENSIONS)
+}
+pub fn is_font(name: &str) -> bool {
+    ends_with_any(name, &FONT_EXTENSIONS)
+}
+pub fn is_raw(name: &str) -> bool {
+    ends_with_word(name, &RAW_EXTENSIONS)
+}
+pub fn is_model(name: &str) -> bool {
+    ends_with_word(name, &MODEL_EXTENSIONS)
+}
+pub fn is_archive(name: &str) -> bool {
+    ends_with_any(name, &ARCHIVE_EXTENSIONS)
+}
+fn is_table(name: &str) -> bool {
+    ends_with_word(name, &TABLE_EXTENSIONS)
+}
 
 pub fn is_pdf(name: &str) -> bool {
     let lower = crate::bytename::display(name).to_lowercase();
@@ -163,29 +199,68 @@ mod tests {
 
     #[test]
     fn a_refused_preview_names_its_reason() {
-        assert_eq!(cannot_show_key(State::Text, true, false), Some("preview.too_large"));
+        assert_eq!(
+            cannot_show_key(State::Text, true, false),
+            Some("preview.too_large")
+        );
         // too large outranks a failed read, as PreviewText's status does
-        assert_eq!(cannot_show_key(State::Text, true, true), Some("preview.too_large"));
-        assert_eq!(cannot_show_key(State::Pdf, false, true), Some("preview.unreadable"));
-        assert_eq!(cannot_show_key(State::Error, false, false), Some("preview.unreadable"));
-        assert_eq!(cannot_show_key(State::Unsupported, false, false), Some("preview.unsupported"));
+        assert_eq!(
+            cannot_show_key(State::Text, true, true),
+            Some("preview.too_large")
+        );
+        assert_eq!(
+            cannot_show_key(State::Pdf, false, true),
+            Some("preview.unreadable")
+        );
+        assert_eq!(
+            cannot_show_key(State::Error, false, false),
+            Some("preview.unreadable")
+        );
+        assert_eq!(
+            cannot_show_key(State::Unsupported, false, false),
+            Some("preview.unsupported")
+        );
         // a kind that previews has no sentence
         assert_eq!(cannot_show_key(State::Image, false, false), None);
         let i18n = crate::i18n::test_catalogs::english();
-        assert_eq!(i18n.tr("preview.too_large"), "This file is too large to preview.");
-        assert_eq!(i18n.tr("preview.unreadable"), "This file could not be read.");
-        assert_eq!(i18n.tr("preview.unsupported"), "This file cannot be previewed.");
+        assert_eq!(
+            i18n.tr("preview.too_large"),
+            "This file is too large to preview."
+        );
+        assert_eq!(
+            i18n.tr("preview.unreadable"),
+            "This file could not be read."
+        );
+        assert_eq!(
+            i18n.tr("preview.unsupported"),
+            "This file cannot be previewed."
+        );
     }
 
     #[test]
     fn quick_look_units_follow_quicklookkinds_js() {
-        assert_eq!(unit_of("a.pdf", "x-office-document", false, false), Some(Unit::Pdf));
-        assert_eq!(unit_of("a.mp4", "video-x-generic", false, false), Some(Unit::Media));
-        assert_eq!(unit_of("a.png", "image-x-generic", false, false), Some(Unit::Image));
-        assert_eq!(unit_of("a.md", "text-x-generic", false, false), Some(Unit::Markdown));
+        assert_eq!(
+            unit_of("a.pdf", "x-office-document", false, false),
+            Some(Unit::Pdf)
+        );
+        assert_eq!(
+            unit_of("a.mp4", "video-x-generic", false, false),
+            Some(Unit::Media)
+        );
+        assert_eq!(
+            unit_of("a.png", "image-x-generic", false, false),
+            Some(Unit::Image)
+        );
+        assert_eq!(
+            unit_of("a.md", "text-x-generic", false, false),
+            Some(Unit::Markdown)
+        );
         assert_eq!(unit_of("dir", "folder", true, false), None);
         assert_eq!(unit_of("a.tar", "package-x-generic", false, false), None);
-        assert_eq!(unit_of("core.bin", "application-x-generic", false, false), None);
+        assert_eq!(
+            unit_of("core.bin", "application-x-generic", false, false),
+            None
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use super::*;
-use std::path::Path;
 use crate::backend::gitfixture::Fixture;
 use crate::json::{field_bool, field_str, field_usize};
+use std::path::Path;
 
 fn request(command: &str, path: &Path, extra: &str) -> String {
     format!(
@@ -168,7 +168,10 @@ fn rows_inside_a_folder_opened_in_place_get_their_marks_and_none_climb_out() {
     assert_eq!(marks[1].get("status").unwrap().as_str(), Some("?"));
     for escape in ["../other/child", "deeper/../../other/child", ""] {
         let reply = rows(&mut session, &[escape]);
-        assert!(!field_bool(&reply, "ok"), "{escape:?} left the directory: {reply}");
+        assert!(
+            !field_bool(&reply, "ok"),
+            "{escape:?} left the directory: {reply}"
+        );
     }
 }
 

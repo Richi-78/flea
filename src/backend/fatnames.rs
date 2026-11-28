@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 // Sample input: "exfat" -> true, "ext4" -> false.
 pub fn is_fat_fstype(fstype: &str) -> bool {
     // durable::fat_name_is_durable names four of these for write confirmation; the card also takes the fat and msdos spellings.
-    matches!(fstype.to_lowercase().as_str(), "vfat" | "exfat" | "fat" | "fat12" | "fat16" | "fat32" | "msdos" | "ntfs" | "ntfs3")
+    matches!(
+        fstype.to_lowercase().as_str(),
+        "vfat" | "exfat" | "fat" | "fat12" | "fat16" | "fat32" | "msdos" | "ntfs" | "ntfs3"
+    )
 }
 
 // The filesystem type of the mount owning dest, from the same table renamecompat reads.
@@ -17,7 +20,12 @@ pub fn fs_type_of(dest: &Path) -> Option<String> {
 // Whether dest sits on a mount whose name rules the card enforces; one that cannot be read is not one.
 pub fn on_fat(dest: &Path) -> bool {
     #[cfg(test)]
-    if STOOD_FAT.lock().unwrap().iter().any(|root| dest.starts_with(root)) {
+    if STOOD_FAT
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|root| dest.starts_with(root))
+    {
         return true;
     }
     fs_type_of(dest).is_some_and(|fs| is_fat_fstype(&fs))
@@ -49,7 +57,11 @@ pub fn sanitize(name: &str) -> String {
         });
     }
     let trimmed = out.trim_end_matches(['.', ' ']);
-    if trimmed.is_empty() { "_".to_string() } else { trimmed.to_string() }
+    if trimmed.is_empty() {
+        "_".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
 // The name a file or folder below the top lands under: Rename sanitizes a text name, any other answer or a name that is not text keeps it.
@@ -94,13 +106,18 @@ impl Choice {
 
 // A copy or move made under the card's Rename keeps that answer, so a redo writes the same names.
 pub fn mark_step(step: &mut super::undo::Step) {
-    if let super::undo::Step::Copied { rename_fat, .. } | super::undo::Step::Moved { rename_fat, .. } = step {
+    if let super::undo::Step::Copied { rename_fat, .. }
+    | super::undo::Step::Moved { rename_fat, .. } = step
+    {
         *rename_fat = true;
     }
 }
 
 // A copy or move made under Rename journals `"fat":1` beside its fields; an older journal has no key and reads as a copy made without it.
-pub(crate) fn mark_renamed(mut pairs: Vec<(&'static str, crate::jsondoc::Json)>, renamed: bool) -> Vec<(&'static str, crate::jsondoc::Json)> {
+pub(crate) fn mark_renamed(
+    mut pairs: Vec<(&'static str, crate::jsondoc::Json)>,
+    renamed: bool,
+) -> Vec<(&'static str, crate::jsondoc::Json)> {
     if renamed {
         pairs.push(("fat", super::undocodec::n(1)));
     }
@@ -132,14 +149,23 @@ pub fn map_dst(choice: Choice, fs_fat: bool, dst: &Path) -> Mapped {
         return Mapped::Same;
     }
     match choice {
-        Choice::Rename => Mapped::Renamed(dst.parent().unwrap_or(Path::new("/")).join(sanitize(leaf))),
+        Choice::Rename => {
+            Mapped::Renamed(dst.parent().unwrap_or(Path::new("/")).join(sanitize(leaf)))
+        }
         Choice::Skip => Mapped::Skipped,
     }
 }
 
 // Where one item lands under the card's answer: the leaf remapped, or nothing for a skip.
-pub fn apply_dst(fat: Option<Choice>, fs_fat: bool, dst: PathBuf, here: bool) -> Option<(PathBuf, bool)> {
-    let Some(choice) = fat else { return Some((dst, here)) };
+pub fn apply_dst(
+    fat: Option<Choice>,
+    fs_fat: bool,
+    dst: PathBuf,
+    here: bool,
+) -> Option<(PathBuf, bool)> {
+    let Some(choice) = fat else {
+        return Some((dst, here));
+    };
     match map_dst(choice, fs_fat, &dst) {
         Mapped::Same => Some((dst, here)),
         Mapped::Renamed(to) => Some((to, false)),
@@ -148,18 +174,36 @@ pub fn apply_dst(fat: Option<Choice>, fs_fat: bool, dst: PathBuf, here: bool) ->
 }
 
 // One question leaf under the same answer: renamed leaves ask under their new name, skips ask nothing.
-pub fn ask_leaf(fat: Option<Choice>, fs_fat: bool, dest: &Path, name: &str) -> Option<(PathBuf, String)> {
+pub fn ask_leaf(
+    fat: Option<Choice>,
+    fs_fat: bool,
+    dest: &Path,
+    name: &str,
+) -> Option<(PathBuf, String)> {
     let first = dest.join(flea::bytename::view(name));
-    let Some(choice) = fat else { return Some((first, name.to_string())) };
+    let Some(choice) = fat else {
+        return Some((first, name.to_string()));
+    };
     match map_dst(choice, fs_fat, &first) {
         Mapped::Same => Some((first, name.to_string())),
-        Mapped::Renamed(to) => Some((to.clone(), to.file_name().and_then(|n| n.to_str()).unwrap_or(name).to_string())),
+        Mapped::Renamed(to) => Some((
+            to.clone(),
+            to.file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(name)
+                .to_string(),
+        )),
         Mapped::Skipped => None,
     }
 }
 
 // The card's rows, one per name that cannot stand: the mark, what was asked for and what Rename and copy writes.
-fn rename_rows(paths: &[String], body: &str, mime: &super::mime::Db, icons: &super::icons::Names) -> Vec<String> {
+fn rename_rows(
+    paths: &[String],
+    body: &str,
+    mime: &super::mime::Db,
+    icons: &super::icons::Names,
+) -> Vec<String> {
     let mut shown = Vec::new();
     for raw in paths {
         let src = flea::bytename::view(raw);
@@ -176,28 +220,61 @@ fn rename_rows(paths: &[String], body: &str, mime: &super::mime::Db, icons: &sup
         let real_modes = super::gvfsroot::gvfs_modes_are_real(&src)
             .or_else(|| super::mountinfo::modes_are_real_for_dev(dev, body))
             .unwrap_or_else(|| super::mountinfo::modes_are_real(&src, body));
-        let mode = if real_modes { mode } else { mode & !super::icons::ANY_EXECUTE_BIT };
+        let mode = if real_modes {
+            mode
+        } else {
+            mode & !super::icons::ANY_EXECUTE_BIT
+        };
         let new = sanitize(leaf);
-        shown.push(format!(r#"{{"old":"{}","new":"{}","d":{},"i":"{}"}}"#,
-            crate::json::escape(leaf), crate::json::escape(&new), dir,
-            crate::json::escape(icons.icon_for(mime.lookup(&new), dir, mode))));
+        shown.push(format!(
+            r#"{{"old":"{}","new":"{}","d":{},"i":"{}"}}"#,
+            crate::json::escape(leaf),
+            crate::json::escape(&new),
+            dir,
+            crate::json::escape(icons.icon_for(mime.lookup(&new), dir, mode))
+        ));
     }
     shown
 }
 
 // Sample output: {"t":"fatnames","id":7,"fstype":"exfat","volume":"128GB","renames":[{"old":"clip: x.mp4","new":"clip_ x.mp4","d":false,"i":"video-x-generic"}]}
-pub fn answer(id: usize, paths: &[String], dest: &str, mime: &super::mime::Db, icons: &super::icons::Names) -> Option<String> {
+pub fn answer(
+    id: usize,
+    paths: &[String],
+    dest: &str,
+    mime: &super::mime::Db,
+    icons: &super::icons::Names,
+) -> Option<String> {
     let body = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
     answer_in(&body, id, paths, dest, mime, icons)
 }
 
 // The answer against a given mount table, so a suite can stand a FAT mount where it cannot make one.
-fn answer_in(body: &str, id: usize, paths: &[String], dest: &str, mime: &super::mime::Db, icons: &super::icons::Names) -> Option<String> {
-    let entry = super::mountinfo::mount_entry_in(&flea::bytename::view(dest), body).filter(|entry| is_fat_fstype(&entry.fstype))?;
+fn answer_in(
+    body: &str,
+    id: usize,
+    paths: &[String],
+    dest: &str,
+    mime: &super::mime::Db,
+    icons: &super::icons::Names,
+) -> Option<String> {
+    let entry = super::mountinfo::mount_entry_in(&flea::bytename::view(dest), body)
+        .filter(|entry| is_fat_fstype(&entry.fstype))?;
     let shown = rename_rows(paths, body, mime, icons);
-    let volume = entry.mount.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    (!shown.is_empty()).then(|| format!(r#"{{"t":"fatnames","id":{},"fstype":"{}","volume":"{}","renames":[{}]}}"#,
-        id, crate::json::escape(&entry.fstype), crate::json::escape(volume), shown.join(",")))
+    let volume = entry
+        .mount
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    (!shown.is_empty()).then(|| {
+        format!(
+            r#"{{"t":"fatnames","id":{},"fstype":"{}","volume":"{}","renames":[{}]}}"#,
+            id,
+            crate::json::escape(&entry.fstype),
+            crate::json::escape(volume),
+            shown.join(",")
+        )
+    })
 }
 
 #[path = "casefold.rs"]
@@ -223,10 +300,18 @@ mod tests {
         assert_eq!(sanitize("a\\b.txt"), "a_b.txt");
         assert_eq!(sanitize("a\tb"), "a_b");
         assert_eq!(sanitize("a\u{1}b\u{1f}c"), "a_b_c");
-        assert_eq!(sanitize("a\u{7f}b"), "a\u{7f}b", "DEL is a legal FAT and exFAT name character");
+        assert_eq!(
+            sanitize("a\u{7f}b"),
+            "a\u{7f}b",
+            "DEL is a legal FAT and exFAT name character"
+        );
         assert_eq!(sanitize("x\u{7f}\n:y.mp4"), "x\u{7f}__y.mp4");
         assert!(!needs_rename("a\u{7f}b") && needs_rename("a\u{1}b"));
-        assert_eq!(sanitize("a\u{80}b"), "a\u{80}b", "a C1 character is a legal FAT name character");
+        assert_eq!(
+            sanitize("a\u{80}b"),
+            "a\u{80}b",
+            "a C1 character is a legal FAT name character"
+        );
         assert!(needs_rename("clip: final.mp4"));
     }
 
@@ -256,9 +341,13 @@ mod tests {
 
     #[test]
     fn the_card_answer_parses_and_nothing_else_does() {
-        let line = r#"{"c":"transfer","op":"copy","dest":"/mnt/128GB","fat":"rename","collideId":7}"#;
+        let line =
+            r#"{"c":"transfer","op":"copy","dest":"/mnt/128GB","fat":"rename","collideId":7}"#;
         assert_eq!(Choice::parse(line), Some(Choice::Rename));
-        assert_eq!(Choice::parse(r#"{"c":"transfer","fat":"skip"}"#), Some(Choice::Skip));
+        assert_eq!(
+            Choice::parse(r#"{"c":"transfer","fat":"skip"}"#),
+            Some(Choice::Skip)
+        );
         assert_eq!(Choice::parse(r#"{"c":"transfer"}"#), None);
         assert_eq!(Choice::parse(r#"{"c":"transfer","fat":"keep"}"#), None);
     }
@@ -267,7 +356,10 @@ mod tests {
     fn mapping_holds_clean_names_and_spends_skips() {
         let dst = Path::new("/mnt/128GB/final.mp4");
         assert!(matches!(map_dst(Choice::Rename, true, dst), Mapped::Same));
-        assert!(matches!(map_dst(Choice::Rename, false, Path::new("/mnt/128GB/clip: x.mp4")), Mapped::Same));
+        assert!(matches!(
+            map_dst(Choice::Rename, false, Path::new("/mnt/128GB/clip: x.mp4")),
+            Mapped::Same
+        ));
         let bad = Path::new("/mnt/128GB/clip: x.mp4");
         match map_dst(Choice::Rename, true, bad) {
             Mapped::Renamed(to) => assert_eq!(to, Path::new("/mnt/128GB/clip_ x.mp4")),
@@ -280,13 +372,39 @@ mod tests {
     fn the_card_lists_only_the_names_that_cannot_stand_with_their_new_names() {
         let d = TestDir::new("fatnames-rows");
         let dir = d.dir("a: folder");
-        let names: Vec<String> = ["clip: final.mp4", "notes?.md", "draft.", "final.mp4"].iter().map(|n| d.join(n).to_string_lossy().into()).collect();
-        let rows = rename_rows(&[names.clone(), vec![dir.to_string_lossy().into()]].concat(), "", &crate::backend::mime::Db::load(), &crate::backend::icons::Names::load());
+        let names: Vec<String> = ["clip: final.mp4", "notes?.md", "draft.", "final.mp4"]
+            .iter()
+            .map(|n| d.join(n).to_string_lossy().into())
+            .collect();
+        let rows = rename_rows(
+            &[names.clone(), vec![dir.to_string_lossy().into()]].concat(),
+            "",
+            &crate::backend::mime::Db::load(),
+            &crate::backend::icons::Names::load(),
+        );
         let joined = rows.join("|");
-        assert_eq!(rows.len(), 4, "the clean name never reaches the card: {}", joined);
-        assert!(joined.contains(r#""old":"clip: final.mp4","new":"clip_ final.mp4","d":false"#), "{}", joined);
-        assert!(joined.contains(r#""old":"notes?.md","new":"notes_.md""#) && joined.contains(r#""old":"draft.","new":"draft""#), "{}", joined);
-        assert!(joined.contains(r#""old":"a: folder","new":"a_ folder","d":true"#), "a folder shows as one: {}", joined);
+        assert_eq!(
+            rows.len(),
+            4,
+            "the clean name never reaches the card: {}",
+            joined
+        );
+        assert!(
+            joined.contains(r#""old":"clip: final.mp4","new":"clip_ final.mp4","d":false"#),
+            "{}",
+            joined
+        );
+        assert!(
+            joined.contains(r#""old":"notes?.md","new":"notes_.md""#)
+                && joined.contains(r#""old":"draft.","new":"draft""#),
+            "{}",
+            joined
+        );
+        assert!(
+            joined.contains(r#""old":"a: folder","new":"a_ folder","d":true"#),
+            "a folder shows as one: {}",
+            joined
+        );
     }
 
     #[test]
@@ -295,18 +413,49 @@ mod tests {
         let dest = d.dir("128GB");
         let table = format!("40 1 8:17 / {} rw - exfat /dev/sdb1 rw\n", dest.display());
         let bad = d.join("clip: x.mp4").to_string_lossy().to_string();
-        let (db, icons) = (crate::backend::mime::Db::load(), crate::backend::icons::Names::load());
-        let line = answer_in(&table, 7, &[bad.clone(), d.join("ok.mp4").to_string_lossy().into()], &dest.to_string_lossy(), &db, &icons).expect("asked");
+        let (db, icons) = (
+            crate::backend::mime::Db::load(),
+            crate::backend::icons::Names::load(),
+        );
+        let line = answer_in(
+            &table,
+            7,
+            &[bad.clone(), d.join("ok.mp4").to_string_lossy().into()],
+            &dest.to_string_lossy(),
+            &db,
+            &icons,
+        )
+        .expect("asked");
         assert!(line.starts_with(r#"{"t":"fatnames","id":7,"fstype":"exfat","volume":"128GB","renames":[{"old":"clip: x.mp4","new":"clip_ x.mp4""#), "{}", line);
-        assert_eq!(line.matches(r#""old":"#).count(), 1, "the clean name never reaches the card: {}", line);
-        assert!(answer_in(&table, 7, &[d.join("ok.mp4").to_string_lossy().into()], &dest.to_string_lossy(), &db, &icons).is_none(), "clean names ask nothing");
+        assert_eq!(
+            line.matches(r#""old":"#).count(),
+            1,
+            "the clean name never reaches the card: {}",
+            line
+        );
+        assert!(
+            answer_in(
+                &table,
+                7,
+                &[d.join("ok.mp4").to_string_lossy().into()],
+                &dest.to_string_lossy(),
+                &db,
+                &icons
+            )
+            .is_none(),
+            "clean names ask nothing"
+        );
         let ext4 = table.replace("exfat", "ext4");
-        assert!(answer_in(&ext4, 7, &[bad], &dest.to_string_lossy(), &db, &icons).is_none(), "an ext4 destination asks nothing");
+        assert!(
+            answer_in(&ext4, 7, &[bad], &dest.to_string_lossy(), &db, &icons).is_none(),
+            "an ext4 destination asks nothing"
+        );
     }
 
     // A FAT volume stores 0755 on every file, so a bad-named program read from one keeps the document mark.
     #[test]
-    fn a_program_from_a_fat_source_draws_the_document_mark_because_its_mode_is_the_mounts_default() {
+    fn a_program_from_a_fat_source_draws_the_document_mark_because_its_mode_is_the_mounts_default()
+    {
         use std::os::unix::fs::PermissionsExt;
         let d = TestDir::new("fatnames-fatsrc");
         let dest = d.dir("128GB");
@@ -316,8 +465,19 @@ mod tests {
         std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dev = super::super::mountinfo::dev_majmin(std::fs::metadata(&bad).unwrap().dev());
         let table = format!("1 0 0:0 / / rw - ext4 /dev/a rw\n40 1 0:0 / {} rw - exfat /dev/sdb1 rw\n41 1 {dev} / {} rw - vfat /dev/sdc1 rw\n", dest.display(), usb.display());
-        let (db, icons) = (crate::backend::mime::Db::load(), crate::backend::icons::Names::load());
-        let line = answer_in(&table, 7, &[bad.to_string_lossy().into()], &dest.to_string_lossy(), &db, &icons).expect("asked");
+        let (db, icons) = (
+            crate::backend::mime::Db::load(),
+            crate::backend::icons::Names::load(),
+        );
+        let line = answer_in(
+            &table,
+            7,
+            &[bad.to_string_lossy().into()],
+            &dest.to_string_lossy(),
+            &db,
+            &icons,
+        )
+        .expect("asked");
         assert!(line.contains(r#""i":"text-x-generic""#), "{}", line);
     }
 
@@ -331,10 +491,28 @@ mod tests {
         std::fs::write(&bad, "x").unwrap();
         std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o755)).unwrap();
         let dev = super::super::mountinfo::dev_majmin(std::fs::metadata(&bad).unwrap().dev());
-        let table = format!("1 0 {dev} / / rw - ext4 /dev/a rw\n40 1 0:0 / {} rw - exfat /dev/sdb1 rw\n", dest.display());
-        let (db, icons) = (crate::backend::mime::Db::load(), crate::backend::icons::Names::load());
-        let line = answer_in(&table, 7, &[bad.to_string_lossy().into()], &dest.to_string_lossy(), &db, &icons).expect("asked");
-        assert!(line.contains(r#""i":"application-x-executable""#), "{}", line);
+        let table = format!(
+            "1 0 {dev} / / rw - ext4 /dev/a rw\n40 1 0:0 / {} rw - exfat /dev/sdb1 rw\n",
+            dest.display()
+        );
+        let (db, icons) = (
+            crate::backend::mime::Db::load(),
+            crate::backend::icons::Names::load(),
+        );
+        let line = answer_in(
+            &table,
+            7,
+            &[bad.to_string_lossy().into()],
+            &dest.to_string_lossy(),
+            &db,
+            &icons,
+        )
+        .expect("asked");
+        assert!(
+            line.contains(r#""i":"application-x-executable""#),
+            "{}",
+            line
+        );
     }
 
     #[test]
@@ -352,27 +530,63 @@ mod tests {
         let source = link.join("clip: launcher");
         let device_mount = d.join("device-only");
         assert!(!source.starts_with(&device_mount) && !bad.starts_with(&device_mount));
-        let (db, icons) = (crate::backend::mime::Db::load(), crate::backend::icons::Names::load());
+        let (db, icons) = (
+            crate::backend::mime::Db::load(),
+            crate::backend::icons::Names::load(),
+        );
         for fstype in ["vfat", "exfat", "ext4", "fuse.gvfsd-fuse"] {
             let lexical = if fstype == "ext4" { "exfat" } else { "ext4" };
             let table = format!("1 0 0:0 / / rw - {lexical} /dev/a rw\n40 1 0:0 / {} rw - exfat /dev/b rw\n41 1 {dev} / {} rw - {fstype} /dev/c rw\n", dest.display(), device_mount.display());
             let real_modes = fstype == "ext4";
-            assert_eq!(super::super::mountinfo::modes_are_real(Path::new(&source), &table), !real_modes);
-            assert_eq!(super::super::mountinfo::modes_are_real(&bad, &table), !real_modes);
-            let line = answer_in(&table, 7, &[source.to_string_lossy().into()], &dest.to_string_lossy(), &db, &icons).expect("asked");
-            let icon = if fstype == "ext4" { "application-x-executable" } else { "text-x-generic" };
-            assert!(line.contains(&format!(r#""i":"{icon}""#)), "{fstype}: {line}");
+            assert_eq!(
+                super::super::mountinfo::modes_are_real(Path::new(&source), &table),
+                !real_modes
+            );
+            assert_eq!(
+                super::super::mountinfo::modes_are_real(&bad, &table),
+                !real_modes
+            );
+            let line = answer_in(
+                &table,
+                7,
+                &[source.to_string_lossy().into()],
+                &dest.to_string_lossy(),
+                &db,
+                &icons,
+            )
+            .expect("asked");
+            let icon = if fstype == "ext4" {
+                "application-x-executable"
+            } else {
+                "text-x-generic"
+            };
+            assert!(
+                line.contains(&format!(r#""i":"{icon}""#)),
+                "{fstype}: {line}"
+            );
         }
     }
 
     #[test]
     fn the_question_leaf_follows_the_answer_and_a_skip_asks_nothing() {
         let dest = Path::new("/mnt/128GB");
-        assert_eq!(ask_leaf(None, true, dest, "clip: x"), Some((dest.join("clip: x"), "clip: x".to_string())));
-        assert_eq!(ask_leaf(Some(Choice::Rename), true, dest, "clip: x"), Some((dest.join("clip_ x"), "clip_ x".to_string())));
-        assert_eq!(ask_leaf(Some(Choice::Rename), false, dest, "clip: x"), Some((dest.join("clip: x"), "clip: x".to_string())));
+        assert_eq!(
+            ask_leaf(None, true, dest, "clip: x"),
+            Some((dest.join("clip: x"), "clip: x".to_string()))
+        );
+        assert_eq!(
+            ask_leaf(Some(Choice::Rename), true, dest, "clip: x"),
+            Some((dest.join("clip_ x"), "clip_ x".to_string()))
+        );
+        assert_eq!(
+            ask_leaf(Some(Choice::Rename), false, dest, "clip: x"),
+            Some((dest.join("clip: x"), "clip: x".to_string()))
+        );
         assert_eq!(ask_leaf(Some(Choice::Skip), true, dest, "clip: x"), None);
-        assert_eq!(ask_leaf(Some(Choice::Skip), true, dest, "fine"), Some((dest.join("fine"), "fine".to_string())));
+        assert_eq!(
+            ask_leaf(Some(Choice::Skip), true, dest, "fine"),
+            Some((dest.join("fine"), "fine".to_string()))
+        );
     }
 
     #[test]

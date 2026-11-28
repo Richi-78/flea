@@ -16,10 +16,23 @@ pub(crate) struct Rest {
 }
 
 impl Rest {
-    pub(super) fn held(ranked: Vec<(i32, usize)>, below: Vec<(i32, usize)>, query: &str, priors: Option<&'static Priors>,
-        scope: &Path, folder: &Path, matched: usize) -> Option<Self> {
+    pub(super) fn held(
+        ranked: Vec<(i32, usize)>,
+        below: Vec<(i32, usize)>,
+        query: &str,
+        priors: Option<&'static Priors>,
+        scope: &Path,
+        folder: &Path,
+        matched: usize,
+    ) -> Option<Self> {
         (!ranked.is_empty() || !below.is_empty()).then(|| Self {
-            ranked, below, query: query.to_string(), priors, scope: scope.to_path_buf(), folder: folder.to_path_buf(), matched,
+            ranked,
+            below,
+            query: query.to_string(),
+            priors,
+            scope: scope.to_path_buf(),
+            folder: folder.to_path_buf(),
+            matched,
         })
     }
 
@@ -38,17 +51,31 @@ impl Rest {
             ranked.sort_by(|a, b| order.cmp(index, a, b));
         }
         let taken: Vec<(i32, usize)> = ranked.drain(..take).collect();
-        taken.iter().map(|&(_, row)| (index.path(row), index.is_dir(row))).collect()
+        taken
+            .iter()
+            .map(|&(_, row)| (index.path(row), index.is_dir(row)))
+            .collect()
     }
 
     // Whole lower classes join the ranked part, best first, until it holds `need` rows, scored as the answer would have.
     pub(super) fn promote(&mut self, need: usize, index: &Index, scratch: &mut QueryScratch) {
-        let Some(last) = boundary(&self.below, need.saturating_sub(self.ranked.len())) else { return };
-        let (mut joining, below): (Vec<_>, Vec<_>) = std::mem::take(&mut self.below).into_iter().partition(|hit| class(hit.0) <= last);
+        let Some(last) = boundary(&self.below, need.saturating_sub(self.ranked.len())) else {
+            return;
+        };
+        let (mut joining, below): (Vec<_>, Vec<_>) = std::mem::take(&mut self.below)
+            .into_iter()
+            .partition(|hit| class(hit.0) <= last);
         self.below = below;
         scratch.begin(index);
         resolve(&Matcher::new(&self.query), index, scratch, &mut joining);
-        scale(self.priors, &self.scope, &self.folder, index, &mut joining, self.matched);
+        scale(
+            self.priors,
+            &self.scope,
+            &self.folder,
+            index,
+            &mut joining,
+            self.matched,
+        );
         self.ranked.append(&mut joining);
     }
 }

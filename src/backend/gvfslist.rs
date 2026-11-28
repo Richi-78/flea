@@ -9,7 +9,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 // Sample input: gio list -u -a standard::type,standard::size,time::modified,standard::symlink-target,unix::mode --nofollow-symlinks -h <path>
-const GIO_ATTRS: &str = "standard::type,standard::size,time::modified,standard::symlink-target,unix::mode";
+const GIO_ATTRS: &str =
+    "standard::type,standard::size,time::modified,standard::symlink-target,unix::mode";
 // A 10k NAS folder answers in about 1.1 s; 15 s of no output bounds a hung daemon, never a large listing.
 pub const GIO_TIMEOUT: Duration = Duration::from_secs(15);
 // Fallback modes for a gio that omits unix::mode, matching what the SMB FUSE stat reports.
@@ -34,7 +35,10 @@ pub fn is_gvfs(path: &Path) -> bool {
         return true;
     }
     // extclass recognises /run/user/*/gvfs; a session with XDG_RUNTIME_DIR elsewhere keeps the same root.
-    match std::env::var("XDG_RUNTIME_DIR").ok().filter(|v| !v.is_empty()) {
+    match std::env::var("XDG_RUNTIME_DIR")
+        .ok()
+        .filter(|v| !v.is_empty())
+    {
         Some(root) => path.exact_text().starts_with(&format!("{}/gvfs/", root)),
         None => false,
     }
@@ -42,7 +46,10 @@ pub fn is_gvfs(path: &Path) -> bool {
 
 // The test seam for the gio binary: FLEA_GIO_BIN names a fake in tests, "gio" otherwise.
 pub fn gio_bin() -> String {
-    std::env::var("FLEA_GIO_BIN").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "gio".to_string())
+    std::env::var("FLEA_GIO_BIN")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "gio".to_string())
 }
 
 pub fn mode_for(is_dir: bool, is_symlink: bool) -> u32 {
@@ -100,12 +107,22 @@ fn unescape_target(raw: &str) -> String {
 // Sample input: "smb://192.168.21.25/isos/flea-b036-nas-1790537810/fix-10k/file-00001.txt\t10\t(regular)\ttime::modified=1790537811"
 pub fn parse_line(line: &str, hidden: bool) -> Result<Option<GvfsRow>, String> {
     let mut parts = line.splitn(4, '\t');
-    let uri = parts.next().ok_or_else(|| "gio line has no uri".to_string())?;
-    let size_str = parts.next().ok_or_else(|| format!("gio line has no size: {}", line))?;
-    let type_str = parts.next().ok_or_else(|| format!("gio line has no type: {}", line))?;
-    let attrs = parts.next().ok_or_else(|| format!("gio line has no attrs: {}", line))?;
+    let uri = parts
+        .next()
+        .ok_or_else(|| "gio line has no uri".to_string())?;
+    let size_str = parts
+        .next()
+        .ok_or_else(|| format!("gio line has no size: {}", line))?;
+    let type_str = parts
+        .next()
+        .ok_or_else(|| format!("gio line has no type: {}", line))?;
+    let attrs = parts
+        .next()
+        .ok_or_else(|| format!("gio line has no attrs: {}", line))?;
     // The URI is encoded, so a tab or newline in a name cannot split this line; decode only the last segment.
-    let slash = uri.rfind('/').ok_or_else(|| format!("gio uri has no slash: {}", uri))?;
+    let slash = uri
+        .rfind('/')
+        .ok_or_else(|| format!("gio uri has no slash: {}", uri))?;
     let segment = &uri[slash + 1..];
     if segment.is_empty() {
         return Err(format!("gio uri names nothing: {}", uri));
@@ -118,7 +135,9 @@ pub fn parse_line(line: &str, hidden: bool) -> Result<Option<GvfsRow>, String> {
     if !hidden && name.starts_with('.') {
         return Ok(None);
     }
-    let size: u64 = size_str.parse().map_err(|_| format!("gio size is not a number: {}", size_str))?;
+    let size: u64 = size_str
+        .parse()
+        .map_err(|_| format!("gio size is not a number: {}", size_str))?;
     let (is_dir, is_symlink) = match type_str {
         "(directory)" => (true, false),
         "(symlink)" => (false, true),
@@ -144,29 +163,56 @@ pub fn parse_line(line: &str, hidden: bool) -> Result<Option<GvfsRow>, String> {
         _ => attrs,
     };
     let mtime_key = "time::modified=";
-    let mtime_at = keys.find(mtime_key).ok_or_else(|| format!("gio attrs name no mtime: {}", attrs))?;
+    let mtime_at = keys
+        .find(mtime_key)
+        .ok_or_else(|| format!("gio attrs name no mtime: {}", attrs))?;
     let mtime_rest = &keys[mtime_at + mtime_key.len()..];
     let mtime_end = mtime_rest.find(' ').unwrap_or(mtime_rest.len());
-    let mtime: i64 =
-        mtime_rest[..mtime_end].parse().map_err(|_| format!("gio mtime is not a number: {}", mtime_rest))?;
+    let mtime: i64 = mtime_rest[..mtime_end]
+        .parse()
+        .map_err(|_| format!("gio mtime is not a number: {}", mtime_rest))?;
     // corner: only a parsed decimal unix::mode replaces the fallback; absent or garbled keeps it.
     let mode_key = "unix::mode=";
     let unix_mode = keys.find(mode_key).and_then(|at| {
         let rest = &keys[at + mode_key.len()..];
-        rest[..rest.find(' ').unwrap_or(rest.len())].parse::<u32>().ok()
+        rest[..rest.find(' ').unwrap_or(rest.len())]
+            .parse::<u32>()
+            .ok()
     });
-    Ok(Some(GvfsRow { name, is_dir, is_symlink, size, mtime, target, unix_mode }))
+    Ok(Some(GvfsRow {
+        name,
+        is_dir,
+        is_symlink,
+        size,
+        mtime,
+        target,
+        unix_mode,
+    }))
 }
 
 // One gio child per listing; any failure falls back to readdir and says nothing to the user.
-pub fn list_via_gio(path: &str, hidden: bool, gio: &str, timeout: Duration) -> Result<(Listing, f64), String> {
+pub fn list_via_gio(
+    path: &str,
+    hidden: bool,
+    gio: &str,
+    timeout: Duration,
+) -> Result<(Listing, f64), String> {
     list_via_gio_at(path, hidden, gio, timeout, Instant::now())
 }
 
-fn list_via_gio_at(path: &str, hidden: bool, gio: &str, timeout: Duration, t: Instant) -> Result<(Listing, f64), String> {
+fn list_via_gio_at(
+    path: &str,
+    hidden: bool,
+    gio: &str,
+    timeout: Duration,
+    t: Instant,
+) -> Result<(Listing, f64), String> {
     let bytes = raw_output(path, gio, timeout)?;
     let text = String::from_utf8(bytes).map_err(|_| "gio output is not UTF-8".to_string())?;
-    Ok((build_listing(&text, hidden, path)?, t.elapsed().as_secs_f64() * 1000.0))
+    Ok((
+        build_listing(&text, hidden, path)?,
+        t.elapsed().as_secs_f64() * 1000.0,
+    ))
 }
 
 // Test builds only: the blocking-wait count, so a test pins the drain to the channel events; a release build has none of it.
@@ -187,7 +233,14 @@ fn count_recv() {}
 // Sample input: path "/run/user/1000/gvfs/smb-share:server=x,share=y/dir".
 pub(crate) fn raw_output(path: &str, gio: &str, timeout: Duration) -> Result<Vec<u8>, String> {
     // -h rides on every call so gio's own hidden rule never forks the rows; parse_line's dot filter stays the only hidden rule.
-    let mut argv = vec!["list".to_string(), "-u".to_string(), "-a".to_string(), GIO_ATTRS.to_string(), "--nofollow-symlinks".to_string(), "-h".to_string()];
+    let mut argv = vec![
+        "list".to_string(),
+        "-u".to_string(),
+        "-a".to_string(),
+        GIO_ATTRS.to_string(),
+        "--nofollow-symlinks".to_string(),
+        "-h".to_string(),
+    ];
     argv.push(path.to_string());
     let mut child = crate::backend::locale::command(gio)
         .args(flea::bytename::args(&argv))
@@ -238,10 +291,16 @@ pub(crate) fn raw_output(path: &str, gio: &str, timeout: Duration) -> Result<Vec
     if !matches!(woke, Woke::Exited) {
         let _ = child.kill();
         let _ = child.wait();
-        return Err(if let Woke::Failed(e) = woke { format!("gio wait failed: {}", e) } else { "gio list timed out".to_string() });
+        return Err(if let Woke::Failed(e) = woke {
+            format!("gio wait failed: {}", e)
+        } else {
+            "gio list timed out".to_string()
+        });
     }
     // The pidfd says only that gio exited, so the status itself still comes from wait.
-    let status = child.wait().map_err(|e| format!("gio wait failed: {}", e))?;
+    let status = child
+        .wait()
+        .map_err(|e| format!("gio wait failed: {}", e))?;
     // The sender is dropped, so a join that fails means the reader itself panicked.
     reader.join().map_err(|_| "gio reader failed".to_string())?;
     if !status.success() {
@@ -264,14 +323,24 @@ pub(crate) fn build_listing(text: &str, hidden: bool, path: &str) -> Result<List
             None => {}
             Some(row) => {
                 // A reported unix::mode is the backend's own stat; without it the SMB constants stay.
-                let mode = row.unix_mode.unwrap_or_else(|| mode_for(row.is_dir, row.is_symlink));
+                let mode = row
+                    .unix_mode
+                    .unwrap_or_else(|| mode_for(row.is_dir, row.is_symlink));
                 let index = l.len();
                 l.push(&row.name, row.is_dir);
                 l.spans[index].is_symlink = row.is_symlink;
                 let name_off = l.spans[index].off;
-                l.gio_meta.push(GioMeta { name_off, mode, size: row.size, mtime: row.mtime });
+                l.gio_meta.push(GioMeta {
+                    name_off,
+                    mode,
+                    size: row.size,
+                    mtime: row.mtime,
+                });
                 if row.is_symlink && !row.target.is_empty() {
-                    l.gio_targets.push(GioTarget { name_off, target: row.target });
+                    l.gio_targets.push(GioTarget {
+                        name_off,
+                        target: row.target,
+                    });
                 }
                 // Nothing else from this row's parse outlives the iteration: the name is in the arena, the figures in the record.
             }
@@ -291,20 +360,34 @@ mod tests {
 
     #[test]
     fn a_regular_row_parses_with_size_and_mtime() {
-        let row = parse_line(&format!("{}/file-00001.txt\t10\t(regular)\ttime::modified=1790537811", NAS), false)
-            .unwrap().expect("regular row");
+        let row = parse_line(
+            &format!(
+                "{}/file-00001.txt\t10\t(regular)\ttime::modified=1790537811",
+                NAS
+            ),
+            false,
+        )
+        .unwrap()
+        .expect("regular row");
         assert_eq!(row.name, "file-00001.txt");
         assert_eq!((row.size, row.mtime), (10, 1790537811));
         assert!(!row.is_dir && !row.is_symlink);
         assert!(row.target.is_empty());
-        assert_eq!(row.unix_mode, None, "no unix::mode key means the SMB fallback stays");
+        assert_eq!(
+            row.unix_mode, None,
+            "no unix::mode key means the SMB fallback stays"
+        );
         assert_eq!(mode_for(row.is_dir, row.is_symlink), 0o100700);
     }
 
     #[test]
     fn a_directory_row_parses_with_its_mode() {
-        let row = parse_line(&format!("{}/sub\t4096\t(directory)\ttime::modified=1790537811", NAS), false)
-            .unwrap().expect("directory row");
+        let row = parse_line(
+            &format!("{}/sub\t4096\t(directory)\ttime::modified=1790537811", NAS),
+            false,
+        )
+        .unwrap()
+        .expect("directory row");
         assert_eq!(row.name, "sub");
         assert!(row.is_dir);
         assert_eq!(mode_for(row.is_dir, row.is_symlink), 0o40700);
@@ -321,35 +404,70 @@ mod tests {
 
     #[test]
     fn a_percent_encoded_space_decodes_and_a_tab_round_trips() {
-        let row = parse_line(&format!("{}/sp%20ace.txt\t0\t(regular)\ttime::modified=1", NAS), false)
-            .unwrap().expect("space row");
+        let row = parse_line(
+            &format!("{}/sp%20ace.txt\t0\t(regular)\ttime::modified=1", NAS),
+            false,
+        )
+        .unwrap()
+        .expect("space row");
         assert_eq!(row.name, "sp ace.txt");
-        let row = parse_line(&format!("{}/tab%09name.txt\t1\t(regular)\ttime::modified=1", NAS), false)
-            .unwrap().expect("tab row");
+        let row = parse_line(
+            &format!("{}/tab%09name.txt\t1\t(regular)\ttime::modified=1", NAS),
+            false,
+        )
+        .unwrap()
+        .expect("tab row");
         assert_eq!(row.name, "tab\tname.txt");
-        let row = parse_line(&format!("{}/new%0Aline.txt\t1\t(regular)\ttime::modified=1", NAS), false)
-            .unwrap().expect("newline row");
+        let row = parse_line(
+            &format!("{}/new%0Aline.txt\t1\t(regular)\ttime::modified=1", NAS),
+            false,
+        )
+        .unwrap()
+        .expect("newline row");
         assert_eq!(row.name, "new\nline.txt");
     }
 
     #[test]
     fn a_non_utf8_escape_is_lossy_rather_than_a_failure() {
-        let row = parse_line(&format!("{}/bad-%FF-name\t0\t(regular)\ttime::modified=1", NAS), false)
-            .unwrap().expect("non-utf8 row");
-        assert!(row.name.contains('\u{FFFD}'), "expected a replacement char, got {:?}", row.name);
+        let row = parse_line(
+            &format!("{}/bad-%FF-name\t0\t(regular)\ttime::modified=1", NAS),
+            false,
+        )
+        .unwrap()
+        .expect("non-utf8 row");
+        assert!(
+            row.name.contains('\u{FFFD}'),
+            "expected a replacement char, got {:?}",
+            row.name
+        );
     }
 
     #[test]
     fn a_hidden_name_is_dropped_unless_hidden_is_true() {
         let line = format!("{}/.hidden\t0\t(regular)\ttime::modified=1", NAS);
         assert!(parse_line(&line, false).unwrap().is_none());
-        assert_eq!(parse_line(&line, true).unwrap().expect("hidden kept").name, ".hidden");
+        assert_eq!(
+            parse_line(&line, true).unwrap().expect("hidden kept").name,
+            ".hidden"
+        );
     }
 
     #[test]
     fn garbage_is_a_parse_error_that_falls_back() {
-        for line in ["", "garbage", "a\tb", "smb://h/f\t10\t(regular)", "smb://h/f\tnotnum\t(regular)\ttime::modified=1", "smb://h/f\t1\t(bogus)\ttime::modified=1", "smb://h/f\t1\t(regular)\tno-mtime-here"] {
-            assert!(parse_line(line, false).is_err(), "expected an error for {:?}", line);
+        for line in [
+            "",
+            "garbage",
+            "a\tb",
+            "smb://h/f\t10\t(regular)",
+            "smb://h/f\tnotnum\t(regular)\ttime::modified=1",
+            "smb://h/f\t1\t(bogus)\ttime::modified=1",
+            "smb://h/f\t1\t(regular)\tno-mtime-here",
+        ] {
+            assert!(
+                parse_line(line, false).is_err(),
+                "expected an error for {:?}",
+                line
+            );
         }
     }
 
@@ -361,8 +479,18 @@ mod tests {
     fn hidden_false_still_asks_gio_for_hidden_names() {
         let d = TestDir::new("gvfs-always-h");
         let fake = fake_gio(&d, "gio", "#!/bin/sh\ncase \" $* \" in *' -h '*) printf '%s\\n' 'smb://h/share/.hidden\t0\t(regular)\ttime::modified=1' 'smb://h/share/seen.txt\t1\t(regular)\ttime::modified=2';; *) exit 3;; esac\n");
-        let (l, _) = list_via_gio(d.path().to_str().unwrap(), false, &fake, Duration::from_secs(5)).unwrap();
-        assert_eq!(l.len(), 1, "gio sent the dotfile and the dot filter dropped it");
+        let (l, _) = list_via_gio(
+            d.path().to_str().unwrap(),
+            false,
+            &fake,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(
+            l.len(),
+            1,
+            "gio sent the dotfile and the dot filter dropped it"
+        );
         assert_eq!(l.name(0), "seen.txt");
     }
 
@@ -378,7 +506,13 @@ mod tests {
     fn a_slow_stream_past_the_old_total_still_lists() {
         let d = TestDir::new("gvfs-slow");
         let fake = fake_gio(&d, "gio", "#!/bin/sh\nprintf '%s\\n' 'smb://h/share/a.txt\t3\t(regular)\ttime::modified=100'\nsleep 0.3\nprintf '%s\\n' 'smb://h/share/b.txt\t4\t(regular)\ttime::modified=200'\nsleep 0.3\nprintf '%s\\n' 'smb://h/share/c.txt\t5\t(regular)\ttime::modified=300'\n");
-        let (l, _) = list_via_gio(d.path().to_str().unwrap(), false, &fake, Duration::from_millis(500)).unwrap();
+        let (l, _) = list_via_gio(
+            d.path().to_str().unwrap(),
+            false,
+            &fake,
+            Duration::from_millis(500),
+        )
+        .unwrap();
         assert_eq!(l.len(), 3, "progress, not total time, bounds the listing");
     }
 
@@ -386,22 +520,45 @@ mod tests {
     fn a_gio_that_exits_1_falls_back() {
         let d = TestDir::new("gvfs-exit1");
         let fake = fake_gio(&d, "gio", "#!/bin/sh\nexit 1\n");
-        let e = list_via_gio("/run/user/1000/gvfs/smb-share:server=x,share=y/dir", false, &fake, Duration::from_secs(5)).unwrap_err();
+        let e = list_via_gio(
+            "/run/user/1000/gvfs/smb-share:server=x,share=y/dir",
+            false,
+            &fake,
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
         assert!(e.contains("exited"), "expected an exit failure, got {}", e);
     }
 
     #[test]
     fn a_gio_that_hangs_past_the_deadline_falls_back() {
         // One keeps its output open and trips the idle deadline, with no exit wait; the other closes it and lingers, tripping the exit deadline.
-        for (body, exit_waits) in [("#!/bin/sh\nsleep 30\n", false), ("#!/bin/sh\nexec >&-\nsleep 30\n", true)] {
+        for (body, exit_waits) in [
+            ("#!/bin/sh\nsleep 30\n", false),
+            ("#!/bin/sh\nexec >&-\nsleep 30\n", true),
+        ] {
             let d = TestDir::new("gvfs-hang");
             let fake = fake_gio(&d, "gio", body);
             crate::backend::child::POLL_WAITS.with(|v| v.set(0));
             let t = Instant::now();
-            let e = list_via_gio("/run/user/1000/gvfs/smb-share:server=x,share=y/dir", false, &fake, Duration::from_millis(200)).unwrap_err();
+            let e = list_via_gio(
+                "/run/user/1000/gvfs/smb-share:server=x,share=y/dir",
+                false,
+                &fake,
+                Duration::from_millis(200),
+            )
+            .unwrap_err();
             assert!(e.contains("timed out"), "expected a timeout, got {}", e);
-            assert!(t.elapsed() < Duration::from_secs(10), "the deadline must fire, not the sleep");
-            assert_eq!(crate::backend::child::POLL_WAITS.with(|v| v.get()) > 0, exit_waits, "which deadline fired: {}", body);
+            assert!(
+                t.elapsed() < Duration::from_secs(10),
+                "the deadline must fire, not the sleep"
+            );
+            assert_eq!(
+                crate::backend::child::POLL_WAITS.with(|v| v.get()) > 0,
+                exit_waits,
+                "which deadline fired: {}",
+                body
+            );
         }
     }
 
@@ -416,11 +573,30 @@ mod tests {
             let fake = fake_gio(&d, "gio", &body);
             RECV_WAITS.with(|v| v.set(0));
             crate::backend::child::POLL_WAITS.with(|v| v.set(0));
-            let bytes = raw_output("/run/user/1000/gvfs/smb-share:server=x,share=y/dir", &fake, Duration::from_secs(5)).expect("fake gio");
-            assert_eq!(String::from_utf8(bytes).expect("fake gio is UTF-8").lines().count(), 2, "the drain answered both rows");
-            counts.push((RECV_WAITS.with(|v| v.get()), crate::backend::child::POLL_WAITS.with(|v| v.get())));
+            let bytes = raw_output(
+                "/run/user/1000/gvfs/smb-share:server=x,share=y/dir",
+                &fake,
+                Duration::from_secs(5),
+            )
+            .expect("fake gio");
+            assert_eq!(
+                String::from_utf8(bytes)
+                    .expect("fake gio is UTF-8")
+                    .lines()
+                    .count(),
+                2,
+                "the drain answered both rows"
+            );
+            counts.push((
+                RECV_WAITS.with(|v| v.get()),
+                crate::backend::child::POLL_WAITS.with(|v| v.get()),
+            ));
         }
-        assert_eq!(counts.as_slice(), &[(2, 1); 4], "one chunk plus EOF, then one exit wait, at every sleep and linger");
+        assert_eq!(
+            counts.as_slice(),
+            &[(2, 1); 4],
+            "one chunk plus EOF, then one exit wait, at every sleep and linger"
+        );
     }
 
     #[test]
@@ -429,16 +605,34 @@ mod tests {
         const EMFILE: i32 = 24;
         let fake = fake_gio(&d, "gio", "#!/bin/sh\nexec >&-\nsleep 30\n");
         crate::backend::child::test_fail_wait(Some(EMFILE));
-        let e = raw_output("/run/user/1000/gvfs/smb-share:server=x,share=y/dir", &fake, Duration::from_secs(5)).unwrap_err();
+        let e = raw_output(
+            "/run/user/1000/gvfs/smb-share:server=x,share=y/dir",
+            &fake,
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
         crate::backend::child::test_fail_wait(None);
-        assert_eq!(e, format!("gio wait failed: {}", std::io::Error::from_raw_os_error(EMFILE)), "the failure names the OS error it got");
+        assert_eq!(
+            e,
+            format!(
+                "gio wait failed: {}",
+                std::io::Error::from_raw_os_error(EMFILE)
+            ),
+            "the failure names the OS error it got"
+        );
     }
 
     #[test]
     fn a_gio_that_prints_garbage_falls_back() {
         let d = TestDir::new("gvfs-garbage");
         let fake = fake_gio(&d, "gio", "#!/bin/sh\necho 'this is not a gio line'\n");
-        let e = list_via_gio("/run/user/1000/gvfs/smb-share:server=x,share=y/dir", false, &fake, Duration::from_secs(5)).unwrap_err();
+        let e = list_via_gio(
+            "/run/user/1000/gvfs/smb-share:server=x,share=y/dir",
+            false,
+            &fake,
+            Duration::from_secs(5),
+        )
+        .unwrap_err();
         assert!(!e.is_empty(), "garbage must be a parse error");
     }
 
@@ -446,11 +640,20 @@ mod tests {
     fn a_successful_gio_run_builds_the_listing_and_its_cache() {
         let d = TestDir::new("gvfs-success");
         let fake = fake_gio(&d, "gio", "#!/bin/sh\nprintf '%s\\n' 'smb://h/share/a.txt\t3\t(regular)\ttime::modified=100' 'smb://h/share/sub\t4096\t(directory)\ttime::modified=200' 'smb://h/share/l\t1\t(symlink)\tstandard::is-symlink=TRUE standard::symlink-target=a.txt time::modified=300'\n");
-        let (l, _) = list_via_gio(d.path().to_str().unwrap(), false, &fake, Duration::from_secs(5)).unwrap();
+        let (l, _) = list_via_gio(
+            d.path().to_str().unwrap(),
+            false,
+            &fake,
+            Duration::from_secs(5),
+        )
+        .unwrap();
         assert_eq!(l.len(), 3);
         assert_eq!((l.name(0), l.name(1), l.name(2)), ("a.txt", "sub", "l"));
         assert!(l.is_dir(1) && !l.is_dir(0) && !l.is_dir(2));
-        assert!(l.spans[2].is_symlink, "the symlink bit rides in the span like the readdir path");
+        assert!(
+            l.spans[2].is_symlink,
+            "the symlink bit rides in the span like the readdir path"
+        );
         let cached = l.gio_for(2).expect("every row is cached by offset");
         assert_eq!((cached.size, cached.mtime, cached.mode), (1, 300, 0o120777));
         assert_eq!(l.gio_target(cached.name_off), "a.txt");
@@ -461,11 +664,32 @@ mod tests {
     fn a_gio_run_reporting_unix_mode_caches_real_modes() {
         let d = TestDir::new("gvfs-unixmode");
         let fake = fake_gio(&d, "gio", "#!/bin/sh\nprintf '%s\\n' 'smb://h/share/plain.txt\t6\t(regular)\ttime::modified=100 unix::mode=33188' 'smb://h/share/l\t6\t(symlink)\tstandard::is-symlink=TRUE standard::symlink-target=plain.txt time::modified=100 unix::mode=41471' 'smb://h/share/odd.txt\t6\t(regular)\ttime::modified=100 unix::mode=notanumber'\n");
-        let (l, _) = list_via_gio(d.path().to_str().unwrap(), false, &fake, Duration::from_secs(5)).unwrap();
-        assert_eq!(l.gio_for(0).expect("file cached").mode, 33188, "0644, not the 0700 fallback");
-        assert_eq!(l.gio_for(1).expect("link cached").mode, 41471, "the link's own 0o120777");
-        assert!(l.spans[1].is_symlink, "the symlink bit still rides in the span");
-        assert_eq!(l.gio_for(2).expect("odd row cached").mode, 0o100700, "a garbled mode keeps the fallback");
+        let (l, _) = list_via_gio(
+            d.path().to_str().unwrap(),
+            false,
+            &fake,
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(
+            l.gio_for(0).expect("file cached").mode,
+            33188,
+            "0644, not the 0700 fallback"
+        );
+        assert_eq!(
+            l.gio_for(1).expect("link cached").mode,
+            41471,
+            "the link's own 0o120777"
+        );
+        assert!(
+            l.spans[1].is_symlink,
+            "the symlink bit still rides in the span"
+        );
+        assert_eq!(
+            l.gio_for(2).expect("odd row cached").mode,
+            0o100700,
+            "a garbled mode keeps the fallback"
+        );
     }
 
     #[test]
@@ -478,10 +702,22 @@ mod tests {
         let text = "smb://h/share/realdir\t4096\t(directory)\ttime::modified=100 unix::mode=16832\nsmb://h/share/linkdir\t6\t(symlink)\tstandard::is-symlink=TRUE standard::symlink-target=realdir time::modified=100 unix::mode=41471\nsmb://h/share/broken\t6\t(symlink)\tstandard::is-symlink=TRUE standard::symlink-target=nowhere time::modified=100 unix::mode=41471\n";
         let l = build_listing(text, false, d.path().to_str().unwrap()).unwrap();
         let (metas, _) = crate::backend::meta::stat_range(d.path(), &l, 0, 3);
-        assert!(!metas[0].target_is_dir, "a real directory carries d itself, not the symlink flag");
-        assert!(metas[1].target_is_dir, "a cached symlink to a folder must draw the folder icon");
-        assert!(!metas[2].target_is_dir, "a broken cached link resolves to nothing");
-        assert_eq!(metas[1].mtime, 100, "the gio mtime, never the local link's own, so the cache branch answered");
+        assert!(
+            !metas[0].target_is_dir,
+            "a real directory carries d itself, not the symlink flag"
+        );
+        assert!(
+            metas[1].target_is_dir,
+            "a cached symlink to a folder must draw the folder icon"
+        );
+        assert!(
+            !metas[2].target_is_dir,
+            "a broken cached link resolves to nothing"
+        );
+        assert_eq!(
+            metas[1].mtime, 100,
+            "the gio mtime, never the local link's own, so the cache branch answered"
+        );
     }
 
     #[test]
@@ -490,18 +726,35 @@ mod tests {
         let d = TestDir::new("gvfs-compact-10k");
         let mut text = String::with_capacity(10000 * 72);
         for i in 0..10000 {
-            let _ = writeln!(text, "smb://h/share/file-{i:05}.txt\t{i}\t(regular)\ttime::modified={}", 1790537811 + (i as i64 % 100));
+            let _ = writeln!(
+                text,
+                "smb://h/share/file-{i:05}.txt\t{i}\t(regular)\ttime::modified={}",
+                1790537811 + (i as i64 % 100)
+            );
         }
         let l = build_listing(&text, false, d.path().to_str().unwrap()).unwrap();
-        assert_eq!(std::mem::size_of::<crate::backend::listing::GioMeta>(), 24, "one record per gio row is 24 bytes");
+        assert_eq!(
+            std::mem::size_of::<crate::backend::listing::GioMeta>(),
+            24,
+            "one record per gio row is 24 bytes"
+        );
         assert_eq!(l.gio_meta.len(), 10000);
-        assert_eq!(l.gio_meta.capacity(), l.gio_meta.len(), "the store is shrunk to its length");
-        assert!(l.gio_meta.windows(2).all(|w| w[0].name_off < w[1].name_off), "build order keeps offsets increasing for the binary search");
+        assert_eq!(
+            l.gio_meta.capacity(),
+            l.gio_meta.len(),
+            "the store is shrunk to its length"
+        );
+        assert!(
+            l.gio_meta.windows(2).all(|w| w[0].name_off < w[1].name_off),
+            "build order keeps offsets increasing for the binary search"
+        );
     }
 
     #[test]
     fn only_a_gvfs_path_takes_the_gio_branch() {
-        assert!(is_gvfs(Path::new("/run/user/1000/gvfs/smb-share:server=192.168.21.25,share=isos/dir")));
+        assert!(is_gvfs(Path::new(
+            "/run/user/1000/gvfs/smb-share:server=192.168.21.25,share=isos/dir"
+        )));
         assert!(!is_gvfs(Path::new("/home/gm")));
         assert!(!is_gvfs(Path::new("/run/user/1000/doc/x")));
     }

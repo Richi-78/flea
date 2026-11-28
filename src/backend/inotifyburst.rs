@@ -9,7 +9,8 @@ pub(crate) fn each_event(buf: &[u8], mut seen: impl FnMut(i32, u32)) {
     while at + EVENT_HEADER <= buf.len() {
         let wd = i32::from_ne_bytes([buf[at], buf[at + 1], buf[at + 2], buf[at + 3]]);
         let mask = u32::from_ne_bytes([buf[at + 4], buf[at + 5], buf[at + 6], buf[at + 7]]);
-        let len = u32::from_ne_bytes([buf[at + 12], buf[at + 13], buf[at + 14], buf[at + 15]]) as usize;
+        let len =
+            u32::from_ne_bytes([buf[at + 12], buf[at + 13], buf[at + 14], buf[at + 15]]) as usize;
         seen(wd, mask);
         // The loop condition is the bound that keeps this indexing inside the slice.
         at += EVENT_HEADER + len;

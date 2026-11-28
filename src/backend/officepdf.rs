@@ -48,26 +48,33 @@ const MAX_BYTES: u64 = 512 * 1024 * 1024;
 const KEY_HEX_CHARS: usize = 32;
 
 pub fn is_office(name: &str, mime: &Db, aliases: &Aliases) -> bool {
-    mime.lookup(name).is_some_and(|m| OFFICE_TYPES.contains(&aliases.canonical(m)))
+    mime.lookup(name)
+        .is_some_and(|m| OFFICE_TYPES.contains(&aliases.canonical(m)))
 }
 
 // A program counts only when it resolves to a regular executable under /usr, as a thumbnailer does.
 fn find_program(name: &str, path: &str) -> Option<String> {
     let runs = |candidate: &Path| {
         std::fs::canonicalize(candidate).is_ok_and(|real| {
-            real.starts_with("/usr") && std::fs::metadata(&real).is_ok_and(|m| m.is_file() && m.permissions().mode() & ANY_EXECUTE_BIT != 0)
+            real.starts_with("/usr")
+                && std::fs::metadata(&real)
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & ANY_EXECUTE_BIT != 0)
         })
     };
-    path.split(':').filter(|d| !d.is_empty()).map(|d| Path::new(d).join(name)).find(|c| runs(c)).map(|c| c.to_string_lossy().into_owned())
+    path.split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| Path::new(d).join(name))
+        .find(|c| runs(c))
+        .map(|c| c.to_string_lossy().into_owned())
 }
 
 #[path = "officepublish.rs"]
 mod publication;
 #[path = "officepdf_run.rs"]
 mod running;
-use running::Fail;
 #[cfg(test)]
 use running::produced_pdf;
+use running::Fail;
 #[path = "officesheets.rs"]
 mod sheets;
 pub use sheets::{is_sheet, sheets_argv, sheets_line, Sheets, SHEETS_SUFFIX};
@@ -93,7 +100,11 @@ pub struct Store {
 
 impl Store {
     pub fn new(cache: &Path) -> Store {
-        Store { dir: cache.join(CACHE_LEAF), entries: MAX_ENTRIES, bytes: MAX_BYTES }
+        Store {
+            dir: cache.join(CACHE_LEAF),
+            entries: MAX_ENTRIES,
+            bytes: MAX_BYTES,
+        }
     }
 
     pub fn key(path: &Path) -> String {
@@ -110,7 +121,8 @@ impl Store {
 
     // A planted symlink is not a regular file, so it is neither served nor read.
     fn stamped(path: &Path, mtime: SystemTime) -> bool {
-        std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t == mtime))
+        std::fs::symlink_metadata(path)
+            .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t == mtime))
     }
 
     pub fn lookup(&self, key: &str, mtime: SystemTime) -> Hit {
@@ -123,7 +135,11 @@ impl Store {
             }
         }
         let pdf = self.pdf_path(key);
-        if Store::stamped(&pdf, mtime) { Hit::Ready(pdf) } else { Hit::Miss }
+        if Store::stamped(&pdf, mtime) {
+            Hit::Ready(pdf)
+        } else {
+            Hit::Miss
+        }
     }
 
     fn publish(dest: &Path, mtime: SystemTime, body: &mut dyn Read) -> std::io::Result<()> {
@@ -140,10 +156,34 @@ impl Store {
 
     // The figure store's bound over one leaf, oldest conversion first: ctime is the publish time, the mtime being the source's.
     fn prune(&self, dir: &Path) {
-        let ours = |ext: &str| matches!(ext, "pdf" | "txt" | "sheets.txt") || head_extension(ext) || ext.strip_prefix("sheets.").and_then(|e| e.strip_suffix(".csv")).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-        let cached = |n: &str| n.split_once('.').is_some_and(|(stem, ext)| stem.len() == KEY_HEX_CHARS && stem.bytes().all(|b| b.is_ascii_hexdigit()) && ours(ext));
-        let age = |m: &std::fs::Metadata| SystemTime::UNIX_EPOCH + Duration::new(m.ctime().max(0) as u64, m.ctime_nsec() as u32);
-        evict_leaf(dir, self.entries, self.bytes, &Names { entry: &|name| cached(name) && crate::cachewrite::allowed(&dir.join(name)), scratch: &|_| false, age: &age });
+        let ours = |ext: &str| {
+            matches!(ext, "pdf" | "txt" | "sheets.txt")
+                || head_extension(ext)
+                || ext
+                    .strip_prefix("sheets.")
+                    .and_then(|e| e.strip_suffix(".csv"))
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        };
+        let cached = |n: &str| {
+            n.split_once('.').is_some_and(|(stem, ext)| {
+                stem.len() == KEY_HEX_CHARS
+                    && stem.bytes().all(|b| b.is_ascii_hexdigit())
+                    && ours(ext)
+            })
+        };
+        let age = |m: &std::fs::Metadata| {
+            SystemTime::UNIX_EPOCH + Duration::new(m.ctime().max(0) as u64, m.ctime_nsec() as u32)
+        };
+        evict_leaf(
+            dir,
+            self.entries,
+            self.bytes,
+            &Names {
+                entry: &|name| cached(name) && crate::cachewrite::allowed(&dir.join(name)),
+                scratch: &|_| false,
+                age: &age,
+            },
+        );
     }
 }
 
@@ -183,7 +223,8 @@ type Resolve = Box<dyn Fn() -> Option<String> + Send + Sync>;
 type Build = Box<dyn Fn(&str, &str, &Path, &Path) -> Vec<String> + Send + Sync>;
 type SheetBuild = Box<dyn Fn(&str, &Path, &Path, i32) -> Vec<String> + Send + Sync>;
 // The jail the argv runs in, a seam so a test can stand in a converter without bwrap.
-type Runner = Box<dyn Fn(Vec<String>, &Path, &mut Work, &AtomicBool) -> Result<(), FleaError> + Send + Sync>;
+type Runner =
+    Box<dyn Fn(Vec<String>, &Path, &mut Work, &AtomicBool) -> Result<(), FleaError> + Send + Sync>;
 
 pub struct Service {
     store: Store,
@@ -200,8 +241,24 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(store: Store, resolve: Resolve, build: Build, runner: Runner, timeout: Duration) -> Service {
-        Service { store, resolve, build, sheet_build: Box::new(sheets_argv), runner, timeout, seq: AtomicU64::new(0), quit: Arc::new(AtomicBool::new(false)), queue: Mutex::new(Queue::default()) }
+    pub fn new(
+        store: Store,
+        resolve: Resolve,
+        build: Build,
+        runner: Runner,
+        timeout: Duration,
+    ) -> Service {
+        Service {
+            store,
+            resolve,
+            build,
+            sheet_build: Box::new(sheets_argv),
+            runner,
+            timeout,
+            seq: AtomicU64::new(0),
+            quit: Arc::new(AtomicBool::new(false)),
+            queue: Mutex::new(Queue::default()),
+        }
     }
 
     fn locked(&self) -> MutexGuard<'_, Queue> {
@@ -209,24 +266,54 @@ impl Service {
     }
 
     // Off the loop: the stat, the cache lookup and the conversion wait on a worker; reg is the quit registry id claimed on the loop.
-    pub fn start(self: &Arc<Self>, wire: usize, reg: usize, path: PathBuf, sheets: bool, head: Option<&'static str>, tx: Sender<OpMsg>) {
+    pub fn start(
+        self: &Arc<Self>,
+        wire: usize,
+        reg: usize,
+        path: PathBuf,
+        sheets: bool,
+        head: Option<&'static str>,
+        tx: Sender<OpMsg>,
+    ) {
         let (me, seq) = (Arc::clone(self), self.seq.fetch_add(1, Ordering::Relaxed));
         std::thread::spawn(move || me.request(wire, reg, seq, &path, sheets, head, &tx));
     }
 
     // Every terminal line leaves as DetachedDone, which frees reg; a miss first says converting and the end line follows.
     #[allow(clippy::too_many_arguments)]
-    fn request(self: &Arc<Self>, wire: usize, reg: usize, seq: u64, path: &Path, sheets: bool, head: Option<&'static str>, tx: &Sender<OpMsg>) {
+    fn request(
+        self: &Arc<Self>,
+        wire: usize,
+        reg: usize,
+        seq: u64,
+        path: &Path,
+        sheets: bool,
+        head: Option<&'static str>,
+        tx: &Sender<OpMsg>,
+    ) {
         let end = |line: String| drop(tx.send(OpMsg::DetachedDone { id: reg, line }));
         let Some(program) = (self.resolve)() else {
-            return end(failed_line_of(sheets, wire, "LibreOffice is not installed on this box.", true));
+            return end(failed_line_of(
+                sheets,
+                wire,
+                "LibreOffice is not installed on this box.",
+                true,
+            ));
         };
         let (store, source) = (self.store.clone(), path.to_path_buf());
         let probed = iomount::call(path, &iomount::mount_body(), "office", move || {
             let io = |e: std::io::Error| crate::error::io_message(&e);
             let input = std::fs::canonicalize(&source).map_err(io)?;
-            let mtime = std::fs::metadata(&input).and_then(|m| m.modified()).map_err(io)?;
-            let suffix = if sheets { SHEETS_SUFFIX } else if head.is_some() { HEAD_SUFFIX } else { "" };
+            let mtime = std::fs::metadata(&input)
+                .and_then(|m| m.modified())
+                .map_err(io)?;
+            let suffix = if sheets {
+                SHEETS_SUFFIX
+            } else if head.is_some() {
+                HEAD_SUFFIX
+            } else {
+                ""
+            };
             let key = format!("{}{suffix}", Store::key(&source));
             let hit = store.find(&key, mtime, sheets);
             Ok::<_, String>((mtime, key, hit, input))
@@ -241,15 +328,35 @@ impl Service {
             Hit::Failed(message) => return end(failed_line_of(sheets, wire, &message, false)),
             Hit::Miss => {}
         }
-        let _ = tx.send(OpMsg::Meta { line: converting_line_of(sheets, wire) });
-        self.enqueue(Job { key, program, input, mtime, seq, waiters: vec![Waiter { wire, reg, tx: tx.clone() }], required: false, sheets, head, cancel: None });
+        let _ = tx.send(OpMsg::Meta {
+            line: converting_line_of(sheets, wire),
+        });
+        self.enqueue(Job {
+            key,
+            program,
+            input,
+            mtime,
+            seq,
+            waiters: vec![Waiter {
+                wire,
+                reg,
+                tx: tx.clone(),
+            }],
+            required: false,
+            sheets,
+            head,
+            cancel: None,
+        });
     }
 
     // The running job is never replaced; a request older than the newest started is answered replaced, as is the lower sequence of two queued, and the same file shares one job.
     fn enqueue(self: &Arc<Self>, mut job: Job) {
         let mut q = self.locked();
         if job.required {
-            if q.running.is_some() { q.required.push_back(job); return; }
+            if q.running.is_some() {
+                q.required.push_back(job);
+                return;
+            }
             q.running = Some(std::mem::take(&mut job.waiters));
             drop(q);
             let me = Arc::clone(self);
@@ -257,14 +364,26 @@ impl Service {
             return;
         }
         if job.seq < q.started {
-            return answer(job.waiters, job.sheets, Err("replaced by a newer request".to_string()));
+            return answer(
+                job.waiters,
+                job.sheets,
+                Err("replaced by a newer request".to_string()),
+            );
         }
         if let Some(old) = q.queued.take() {
-            let (mut keep, lose) = if job.seq > old.seq { (job, old) } else { (old, job) };
+            let (mut keep, lose) = if job.seq > old.seq {
+                (job, old)
+            } else {
+                (old, job)
+            };
             if keep.key == lose.key {
                 keep.waiters.extend(lose.waiters);
             } else {
-                answer(lose.waiters, lose.sheets, Err("replaced by a newer request".to_string()));
+                answer(
+                    lose.waiters,
+                    lose.sheets,
+                    Err("replaced by a newer request".to_string()),
+                );
             }
             job = keep;
         }
@@ -286,7 +405,9 @@ impl Service {
             let mut next = q.required.pop_front().or_else(|| q.queued.take());
             if let Some(n) = next.as_mut() {
                 q.running = Some(std::mem::take(&mut n.waiters));
-                if !n.required { q.started = n.seq; }
+                if !n.required {
+                    q.started = n.seq;
+                }
             }
             drop(q);
             answer(done, sheets, outcome);
@@ -299,7 +420,12 @@ impl Service {
 
     // A hit or a recorded failure made by another window since the request is served, so one file and mtime convert once.
     fn convert(&self, job: &Job) -> Result<Done, String> {
-        if self.quit.load(Ordering::Relaxed) || job.cancel.as_ref().is_some_and(|c| c.load(Ordering::Relaxed)) {
+        if self.quit.load(Ordering::Relaxed)
+            || job
+                .cancel
+                .as_ref()
+                .is_some_and(|c| c.load(Ordering::Relaxed))
+        {
             return Err("cancelled".to_string());
         }
         match self.store.find(&job.key, job.mtime, job.sheets) {
@@ -307,7 +433,11 @@ impl Service {
             Hit::Failed(message) => return Err(message),
             Hit::Miss => {}
         }
-        match if job.sheets { self.run_sheets(job).map(Done::Sheets) } else { self.run(job).map(Done::Pdf) } {
+        match if job.sheets {
+            self.run_sheets(job).map(Done::Sheets)
+        } else {
+            self.run(job).map(Done::Pdf)
+        } {
             Ok(done) => Ok(done),
             Err(Fail::Local(message)) => Err(message),
             Err(Fail::Converter(message)) => {
@@ -343,16 +473,31 @@ fn answer(waiters: Vec<Waiter>, sheets: bool, outcome: Result<Done, String>) {
 }
 
 // The production runner: the convert jail with the office address-space cap.
-pub(crate) fn jail(argv: Vec<String>, input: &Path, work: &mut Work, stop: &AtomicBool) -> Result<(), FleaError> {
+pub(crate) fn jail(
+    argv: Vec<String>,
+    input: &Path,
+    work: &mut Work,
+    stop: &AtomicBool,
+) -> Result<(), FleaError> {
     run_boxed_office(argv, input, work, stop)
 }
 
 // The production service over one cache root; the shared instance below uses the user's cache.
 fn service(cache: &Path) -> Arc<Service> {
     let resolve: Resolve = Box::new(|| {
-        if sandbox::available() { find_program(PROGRAM, &std::env::var("PATH").unwrap_or_default()) } else { None }
+        if sandbox::available() {
+            find_program(PROGRAM, &std::env::var("PATH").unwrap_or_default())
+        } else {
+            None
+        }
     });
-    Arc::new(Service::new(Store::new(cache), resolve, Box::new(convert_argv), Box::new(jail), CONVERT_TIMEOUT))
+    Arc::new(Service::new(
+        Store::new(cache),
+        resolve,
+        Box::new(convert_argv),
+        Box::new(jail),
+        CONVERT_TIMEOUT,
+    ))
 }
 
 fn production() -> &'static Arc<Service> {
@@ -362,9 +507,21 @@ fn production() -> &'static Arc<Service> {
 }
 
 // Sample input: {"c":"officepdf","id":4,"path":"/home/gm/Documents/report.docx"}; officesheets asks a spreadsheet's sheets.
-pub fn serve(out: &mut impl Write, ops: &mut Ops, mime: &Db, aliases: &Aliases, id: usize, path: &str, sheets: bool) {
+pub fn serve(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    mime: &Db,
+    aliases: &Aliases,
+    id: usize,
+    path: &str,
+    sheets: bool,
+) {
     if !is_office(path, mime, aliases) || (sheets && !is_sheet(path, mime, aliases)) {
-        let refusal = if sheets { "that file is not a spreadsheet" } else { "that file is not an office document" };
+        let refusal = if sheets {
+            "that file is not a spreadsheet"
+        } else {
+            "that file is not an office document"
+        };
         writeln!(out, "{}", failed_line_of(sheets, id, refusal, true)).ok();
         out.flush().ok();
         return;
@@ -395,6 +552,6 @@ pub(crate) use fetch::cached_pdf_in;
 
 #[path = "officepdf_lines.rs"]
 mod lines;
-pub use lines::{converting_line_of, failed_line_of, ready_line};
 #[cfg(test)]
 pub use lines::{converting_line, failed_line};
+pub use lines::{converting_line_of, failed_line_of, ready_line};

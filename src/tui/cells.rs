@@ -1,15 +1,16 @@
 use super::{icons, model::Row, theme::Theme};
 
-pub use crate::cellwidth::width;
 #[cfg(test)]
 use crate::cellwidth::wcwidth;
+pub use crate::cellwidth::width;
 #[path = "visual.rs"]
 pub mod visual;
 
 pub fn mirrors(role: &str) -> bool {
-    static POLICY: std::sync::LazyLock<Option<crate::jsondoc::Json>> = std::sync::LazyLock::new(|| {
-        crate::jsondoc::parse(include_str!("../../i18n/rtl-policy.json")).ok()
-    });
+    static POLICY: std::sync::LazyLock<Option<crate::jsondoc::Json>> =
+        std::sync::LazyLock::new(|| {
+            crate::jsondoc::parse(include_str!("../../i18n/rtl-policy.json")).ok()
+        });
     POLICY
         .as_ref()
         .and_then(|doc| doc.get("roles"))

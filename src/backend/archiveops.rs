@@ -6,10 +6,10 @@ use crate::backend::archive::Formats;
 use crate::backend::archiveenc;
 use crate::backend::archivefree;
 use crate::backend::archivepass;
+use crate::backend::archivework::workhome;
 use crate::backend::archivework::{
     is_empty_dir, run_boxed_cancellable, run_boxed_cancellable_capped, Work,
 };
-use crate::backend::archivework::workhome;
 use crate::backend::convert;
 use crate::backend::opsreq::op_err;
 use crate::error::{from_io, FleaError};
@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub const DISK_IMAGE_REFUSAL: &str = "a disk image opens as a listing and is never extracted";
 
 // The sentence an extract refuses a member with when it would land outside the folder.
-pub const ESCAPE_REFUSAL: &str = "an entry in this archive would land outside its folder, so nothing was extracted";
+pub const ESCAPE_REFUSAL: &str =
+    "an entry in this archive would land outside its folder, so nothing was extracted";
 
 // A password compress is a 7z job whatever the format: bsdtar writes no encryption at all.
 pub struct Password<'a> {
@@ -30,8 +31,15 @@ pub struct Password<'a> {
 }
 
 // One archive out of a selection that all shares a parent, which is what a listing selection is.
-pub fn compress(formats: &Formats, parent: &Path, names: &[String], format: &str,
-                dest: &Path, cancel: &AtomicBool, password: Option<Password>) -> Result<(), FleaError> {
+pub fn compress(
+    formats: &Formats,
+    parent: &Path,
+    names: &[String],
+    format: &str,
+    dest: &Path,
+    cancel: &AtomicBool,
+    password: Option<Password>,
+) -> Result<(), FleaError> {
     compress_leaving(formats, parent, names, format, dest, cancel, password).map(|_| ())
 }
 
@@ -51,13 +59,25 @@ pub(crate) fn compress_leaving(
     }
     if password.is_some() {
         if !formats.has_7z() {
-            return Err(op_err("archive", format, "a password needs 7-Zip, which is not installed"));
+            return Err(op_err(
+                "archive",
+                format,
+                "a password needs 7-Zip, which is not installed",
+            ));
         }
         if format != "7z" && format != "zip" {
-            return Err(op_err("archive", format, "a password needs the 7z or zip format"));
+            return Err(op_err(
+                "archive",
+                format,
+                "a password needs the 7z or zip format",
+            ));
         }
         if !formats.offers(format) {
-            return Err(op_err("archive", format, "no installed tool can create that format"));
+            return Err(op_err(
+                "archive",
+                format,
+                "no installed tool can create that format",
+            ));
         }
     }
     // A zip leaves pipes, sockets and devices out and refuses a backslash name, whichever tool writes it.
@@ -69,21 +89,41 @@ pub(crate) fn compress_leaving(
     let (names, skipped) = plan
         .as_ref()
         .map_or((names, &[][..]), |p| (&p.names[..], &p.skipped[..]));
-    let leaf = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let mut work = workhome::work_for(parent, "arc", "archive", &leaf, || workhome::tree_bytes(parent, names))?;
+    let leaf = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut work = workhome::work_for(parent, "arc", "archive", &leaf, || {
+        workhome::tree_bytes(parent, names)
+    })?;
     let staged = work.dir.join(format!("archive.{}", format));
     // The password arm builds its own 7z argv and runs it in the archive jail beside every other archive job.
     if let Some(password) = password {
-        let mut inner = archivepass::compress_argv(format, &staged, parent, names, password.encrypt_names);
+        let mut inner =
+            archivepass::compress_argv(format, &staged, parent, names, password.encrypt_names);
         zipplan::exclude(&mut inner, skipped);
-        match archivepass::run_boxed_cancellable_password("archive", &leaf, inner, parent, &mut work, Some(password.secret), cancel)? {
+        match archivepass::run_boxed_cancellable_password(
+            "archive",
+            &leaf,
+            inner,
+            parent,
+            &mut work,
+            Some(password.secret),
+            cancel,
+        )? {
             None => {}
             Some(f) => return Err(op_err("archive", format, &f.message)),
         }
     } else {
         let mut inner = match formats.compress_argv(format, &staged, parent, names) {
             Some(a) => a,
-            None => return Err(op_err("archive", format, "no installed tool can create that format")),
+            None => {
+                return Err(op_err(
+                    "archive",
+                    format,
+                    "no installed tool can create that format",
+                ))
+            }
         };
         // bsdtar's zip writer skips a special file itself; 7z opens one to read it, so it is told to leave each out.
         if formats.seven_writes(format) {
@@ -126,9 +166,16 @@ pub(crate) fn extract_reporting(
 ) -> Result<(bool, Option<String>), FleaError> {
     // A disk image lists and is never extracted, so it is refused before any staging or probing.
     if Formats::is_list_only(archive) {
-        return Err(op_err("archive", &archive.to_string_lossy(), DISK_IMAGE_REFUSAL));
+        return Err(op_err(
+            "archive",
+            &archive.to_string_lossy(),
+            DISK_IMAGE_REFUSAL,
+        ));
     }
-    let leaf = archive.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let leaf = archive
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     if password.is_some() && !archivepass::reads_password(formats, archive) {
         return Err(op_err("archive", &leaf, archivepass::NO_PASSWORD_READER));
     }
@@ -153,7 +200,10 @@ pub(crate) fn extract_reporting(
             return Err(op_err("archive", &archive.to_string_lossy(), &sentence));
         }
         // A name the drive refuses or a case twin it would fold onto another fails or loses data mid-extract, so it is refused here.
-        if let Some(sentence) = extractnames::refusal(index.members.keys(), &extractnames::Rules::of(dest.parent().unwrap_or(Path::new("/")))) {
+        if let Some(sentence) = extractnames::refusal(
+            index.members.keys(),
+            &extractnames::Rules::of(dest.parent().unwrap_or(Path::new("/"))),
+        ) {
             return Err(op_err("archive", &leaf, &sentence));
         }
     }
@@ -171,7 +221,13 @@ pub(crate) fn extract_reporting(
     };
     let inner = match argv {
         Some(a) => a,
-        None => return Err(op_err("archive", &archive.to_string_lossy(), "no installed tool can open that archive")),
+        None => {
+            return Err(op_err(
+                "archive",
+                &archive.to_string_lossy(),
+                "no installed tool can open that archive",
+            ))
+        }
     };
     // A cancel that landed while the job waited for the slot aborts before any child runs.
     if cancel.load(Ordering::Relaxed) {
@@ -219,7 +275,11 @@ pub(crate) fn extract_reporting(
         match progress.index.known.then_some(progress.index.total) {
             // The index named something and nothing arrived: the tool exited 0 having written nothing.
             Some(n) if n > 0 => {
-                return Err(op_err("archive", &archive.to_string_lossy(), "the archive tool wrote nothing"));
+                return Err(op_err(
+                    "archive",
+                    &archive.to_string_lossy(),
+                    "the archive tool wrote nothing",
+                ));
             }
             // Nothing to extract, so an empty destination is the correct result.
             Some(_) => {}
@@ -276,7 +336,12 @@ fn clear(mut work: Work) -> Option<String> {
 }
 
 #[cfg(test)]
-pub fn convert_one(input: &Path, dest: &Path, strip: bool, cancel: &AtomicBool) -> Result<(), FleaError> {
+pub fn convert_one(
+    input: &Path,
+    dest: &Path,
+    strip: bool,
+    cancel: &AtomicBool,
+) -> Result<(), FleaError> {
     convert_leaving(input, dest, strip, cancel).map(|_| ())
 }
 
@@ -288,21 +353,37 @@ pub(crate) fn convert_leaving(
     cancel: &AtomicBool,
 ) -> Result<Option<String>, FleaError> {
     if dest.symlink_metadata().is_ok() {
-        return Err(op_err("convert", &dest.to_string_lossy(), "that destination already exists"));
+        return Err(op_err(
+            "convert",
+            &dest.to_string_lossy(),
+            "that destination already exists",
+        ));
     }
     // Absolute, so ImageMagick can never read the input as an option (a file named "-write ...").
     // The staged destination is already absolute under the work directory beside dest.
-    let input = std::fs::canonicalize(input).map_err(|e| from_io("convert", &input.to_string_lossy(), &e))?;
+    let input = std::fs::canonicalize(input)
+        .map_err(|e| from_io("convert", &input.to_string_lossy(), &e))?;
     let input = input.as_path();
     // A quit sets this flag; the converter keeps its CPU cap on the cancellable runner.
     if cancel.load(Ordering::Relaxed) {
         return Err(op_err("convert", &dest.to_string_lossy(), "cancelled"));
     }
     let parent = dest.parent().unwrap_or(Path::new("/"));
-    let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    let mut work = workhome::work_for(parent, "cvt", "convert", &name, || workhome::files_bytes(&[input.to_path_buf()]))?;
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut work = workhome::work_for(parent, "cvt", "convert", &name, || {
+        workhome::files_bytes(&[input.to_path_buf()])
+    })?;
     let staged = work.dir.join(dest.file_name().unwrap_or_default());
-    run_boxed_cancellable_capped("convert", convert::argv(input, &staged, strip), input, &mut work, cancel)?;
+    run_boxed_cancellable_capped(
+        "convert",
+        convert::argv(input, &staged, strip),
+        input,
+        &mut work,
+        cancel,
+    )?;
     if staged.symlink_metadata().is_err() {
         return Err(op_err("convert", &name, "the converter wrote nothing"));
     }
@@ -329,10 +410,10 @@ pub fn split_paths(paths: &[String]) -> Option<(PathBuf, Vec<String>)> {
     Some((parent, names))
 }
 
-#[path = "archivezip.rs"]
-pub(crate) mod zipplan;
 #[path = "extractnames.rs"]
 mod extractnames;
+#[path = "archivezip.rs"]
+pub(crate) mod zipplan;
 
 #[path = "archivename.rs"]
 pub(crate) mod freename;

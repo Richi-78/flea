@@ -56,7 +56,9 @@ pub fn list_path() -> Option<PathBuf> {
 
 // The page-cache half the combined launch helper shares: the same bounded read and advice, no fork.
 pub(crate) fn do_warm(list: &Path) {
-    let Some(text) = read_bounded(list) else { return };
+    let Some(text) = read_bounded(list) else {
+        return;
+    };
     let mut open: Option<(&str, Option<fs::File>)> = None;
     for range in parse_list(&text) {
         if open.as_ref().map(|(path, _)| *path) != Some(range.path) {
@@ -65,7 +67,12 @@ pub(crate) fn do_warm(list: &Path) {
         if let Some((_, Some(file))) = &open {
             // The advice queues and returns; a refusal costs nothing but the read it would have saved.
             unsafe {
-                posix_fadvise(file.as_raw_fd(), range.offset as i64, range.length as i64, POSIX_FADV_WILLNEED);
+                posix_fadvise(
+                    file.as_raw_fd(),
+                    range.offset as i64,
+                    range.length as i64,
+                    POSIX_FADV_WILLNEED,
+                );
             }
         }
     }
@@ -86,7 +93,11 @@ fn open_regular(path: &str) -> Option<fs::File> {
 
 // Whatever a swap put at the path since the check: a final symlink fails to open, a FIFO opens without blocking.
 fn open_checked(path: &str) -> Option<fs::File> {
-    let file = fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path).ok()?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW | O_NONBLOCK)
+        .open(path)
+        .ok()?;
     // Again on the open file, which is the one the advice goes to.
     file.metadata().ok()?.is_file().then_some(file)
 }
@@ -106,12 +117,22 @@ fn parse_list(text: &str) -> Vec<ListRange<'_>> {
     let mut ranges = Vec::new();
     for line in lines {
         let mut fields = line.splitn(3, ' ');
-        let (Some(offset), Some(length), Some(path)) = (fields.next(), fields.next(), fields.next()) else { continue };
-        let (Ok(offset), Ok(length)) = (offset.parse::<u64>(), length.parse::<u64>()) else { continue };
+        let (Some(offset), Some(length), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        let (Ok(offset), Ok(length)) = (offset.parse::<u64>(), length.parse::<u64>()) else {
+            continue;
+        };
         if !path.starts_with('/') || length == 0 || length > MAX_RANGE_BYTES {
             continue;
         }
-        ranges.push(ListRange { path, offset, length });
+        ranges.push(ListRange {
+            path,
+            offset,
+            length,
+        });
         if ranges.len() == MAX_RANGES {
             break;
         }
@@ -124,7 +145,9 @@ static FIRST_ROWS: OnceLock<mpsc::Sender<()>> = OnceLock::new();
 
 // The backend's side: the shell's pages at the launch's first rows become the next launch's list; AGENTS.md says why then.
 pub fn record_after_first_rows() {
-    let Some(list) = crate::userfile::env_dir(LIST_ENV) else { return };
+    let Some(list) = crate::userfile::env_dir(LIST_ENV) else {
+        return;
+    };
     let parent = std::os::unix::process::parent_id();
     // A TUI or test backend under a Flea terminal inherits both variables, but its parent is not the shell.
     if !is_launch_shell(parent, std::env::var(SHELL_ENV).ok().as_deref()) {
@@ -135,22 +158,33 @@ pub fn record_after_first_rows() {
         return;
     }
     std::thread::spawn(move || {
-        if first_rows.recv_timeout(Duration::from_millis(RECORD_TIMEOUT_MS)).is_err() {
+        if first_rows
+            .recv_timeout(Duration::from_millis(RECORD_TIMEOUT_MS))
+            .is_err()
+        {
             return;
         }
         // A shell that exited handed this process to a reaper, whose pages say nothing about the shell.
         if std::os::unix::process::parent_id() != parent {
             return;
         }
-        let Some(shell) = shell_identity(parent) else { return };
+        let Some(shell) = shell_identity(parent) else {
+            return;
+        };
         // A pane or window the shell opens later has first rows of its own, long after the launch's.
         if recorded_by(&list).as_deref() == Some(shell.as_str()) {
             return;
         }
-        let Ok(maps) = fs::read_to_string(format!("/proc/{parent}/maps")) else { return };
-        let Ok(pagemap) = fs::File::open(format!("/proc/{parent}/pagemap")) else { return };
+        let Ok(maps) = fs::read_to_string(format!("/proc/{parent}/maps")) else {
+            return;
+        };
+        let Ok(pagemap) = fs::File::open(format!("/proc/{parent}/pagemap")) else {
+            return;
+        };
         let page = page_size();
-        let ranges = ranges_from(&maps, page, |start, count| present_pages(&pagemap, start, count, page));
+        let ranges = ranges_from(&maps, page, |start, count| {
+            present_pages(&pagemap, start, count, page)
+        });
         if !ranges.is_empty() {
             write_list(&list, &shell, &ranges);
         }
@@ -170,7 +204,10 @@ fn shell_identity(pid: u32) -> Option<String> {
 
 // Sample input: "4242 (qs (x) y) S 1 4242 ... 0 5561234 ...", proc(5)'s stat line; the name can hold spaces and parentheses.
 fn start_time(stat: &str) -> Option<&str> {
-    stat.rsplit_once(')')?.1.split_whitespace().nth(STAT_STARTTIME_AFTER_NAME)
+    stat.rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(STAT_STARTTIME_AFTER_NAME)
 }
 
 // Sample input: "flea-prefetch 2\nshell 4242 5561234\n0 4096 /usr/lib/libc.so.6\n"; the second line, which parse_list skips.
@@ -195,13 +232,20 @@ pub fn first_rows_sent() {
 fn page_size() -> u64 {
     let size = unsafe { sysconf(SC_PAGESIZE) };
     // corner: sysconf cannot fail for this name on Linux, and 4 KiB is the smallest page any target has.
-    if size > 0 { size as u64 } else { 4096 }
+    if size > 0 {
+        size as u64
+    } else {
+        4096
+    }
 }
 
 // One bit per page of the mapping that starts at `start`, read from the shell's pagemap.
 fn present_pages(pagemap: &fs::File, start: u64, count: u64, page: u64) -> Vec<bool> {
     let mut bytes = vec![0u8; (count * PAGEMAP_ENTRY_BYTES) as usize];
-    if pagemap.read_exact_at(&mut bytes, start / page * PAGEMAP_ENTRY_BYTES).is_err() {
+    if pagemap
+        .read_exact_at(&mut bytes, start / page * PAGEMAP_ENTRY_BYTES)
+        .is_err()
+    {
         return Vec::new();
     }
     bytes
@@ -213,25 +257,38 @@ fn present_pages(pagemap: &fs::File, start: u64, count: u64, page: u64) -> Vec<b
 }
 
 // Sample input, one maps line: "7f3c1e200000-7f3c1e5b1000 r--p 00001000 00:1f 1234      /usr/lib/libQt6Qml.so.6.11.2"
-fn ranges_from(maps: &str, page: u64, mut present: impl FnMut(u64, u64) -> Vec<bool>) -> Vec<Range> {
+fn ranges_from(
+    maps: &str,
+    page: u64,
+    mut present: impl FnMut(u64, u64) -> Vec<bool>,
+) -> Vec<Range> {
     let max_pages = MAX_RANGE_BYTES / page;
     // Files in the order the shell first mapped them, each with the file pages it had.
     let mut files: Vec<(String, Vec<u64>)> = Vec::new();
     for line in maps.lines() {
         let mut fields = line.splitn(6, ' ');
-        let (Some(span), _, Some(offset), _, _, Some(path)) =
-            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
-        else {
+        let (Some(span), _, Some(offset), _, _, Some(path)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
             continue;
         };
         let path = path.trim_start();
         if !path.starts_with('/') || path.ends_with(" (deleted)") {
             continue;
         }
-        let Some((start, end)) = span.split_once('-') else { continue };
-        let (Ok(start), Ok(end), Ok(offset)) =
-            (u64::from_str_radix(start, 16), u64::from_str_radix(end, 16), u64::from_str_radix(offset, 16))
-        else {
+        let Some((start, end)) = span.split_once('-') else {
+            continue;
+        };
+        let (Ok(start), Ok(end), Ok(offset)) = (
+            u64::from_str_radix(start, 16),
+            u64::from_str_radix(end, 16),
+            u64::from_str_radix(offset, 16),
+        ) else {
             continue;
         };
         let count = (end.saturating_sub(start) / page).min(max_pages);
@@ -256,7 +313,11 @@ fn ranges_from(maps: &str, page: u64, mut present: impl FnMut(u64, u64) -> Vec<b
             match (run, page_index) {
                 (Some((first, last)), Some(next)) if next == last + 1 => run = Some((first, next)),
                 (Some((first, last)), next) => {
-                    ranges.push(Range { path: path.clone(), offset: first * page, length: (last + 1 - first) * page });
+                    ranges.push(Range {
+                        path: path.clone(),
+                        offset: first * page,
+                        length: (last + 1 - first) * page,
+                    });
                     run = next.map(|p| (p, p));
                 }
                 (None, next) => run = next.map(|p| (p, p)),
@@ -269,16 +330,24 @@ fn ranges_from(maps: &str, page: u64, mut present: impl FnMut(u64, u64) -> Vec<b
 
 // The write AGENTS.md "Predictable path writes" describes: our own temp file, created exclusively at 0600, then a rename.
 fn write_list(list: &Path, shell: &str, ranges: &[Range]) {
-    if !crate::persistdoc::replaceable(list, MAX_LIST_BYTES, format!("{HEADER}\n").as_bytes(), |bytes| {
-        std::str::from_utf8(bytes).is_ok_and(valid_list)
-    }) { return; }
+    if !crate::persistdoc::replaceable(
+        list,
+        MAX_LIST_BYTES,
+        format!("{HEADER}\n").as_bytes(),
+        |bytes| std::str::from_utf8(bytes).is_ok_and(valid_list),
+    ) {
+        return;
+    }
     let Some(dir) = list.parent() else { return };
     if fs::create_dir_all(dir).is_err() {
         return;
     }
     let mut text = format!("{HEADER}\n{shell}");
     for range in ranges {
-        text.push_str(&format!("\n{} {} {}", range.offset, range.length, range.path));
+        text.push_str(&format!(
+            "\n{} {} {}",
+            range.offset, range.length, range.path
+        ));
     }
     text.push('\n');
     let tmp = PathBuf::from(format!("{}.{}.tmp", list.display(), std::process::id()));
@@ -297,16 +366,26 @@ fn write_list(list: &Path, shell: &str, ranges: &[Range]) {
 
 fn valid_list(text: &str) -> bool {
     let mut lines = text.lines();
-    if lines.next() != Some(HEADER) { return false; }
-    let Some(shell) = lines.next() else { return false };
+    if lines.next() != Some(HEADER) {
+        return false;
+    }
+    let Some(shell) = lines.next() else {
+        return false;
+    };
     let parts: Vec<_> = shell.split(' ').collect();
-    if parts.len() != 3 || parts[0] != "shell" || parts[1..].iter().any(|s| s.parse::<u64>().is_err()) {
+    if parts.len() != 3
+        || parts[0] != "shell"
+        || parts[1..].iter().any(|s| s.parse::<u64>().is_err())
+    {
         return false;
     }
     lines.all(|line| {
         let mut parts = line.splitn(3, ' ');
         parts.next().is_some_and(|s| s.parse::<u64>().is_ok())
-            && parts.next().is_some_and(|s| s.parse::<u64>().is_ok_and(|n| n > 0 && n <= MAX_RANGE_BYTES))
+            && parts.next().is_some_and(|s| {
+                s.parse::<u64>()
+                    .is_ok_and(|n| n > 0 && n <= MAX_RANGE_BYTES)
+            })
             && parts.next().is_some_and(|s| s.starts_with('/'))
     })
 }

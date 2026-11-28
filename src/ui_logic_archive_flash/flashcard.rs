@@ -35,8 +35,11 @@ pub struct Part {
 
 // Sample input: "Flashing 128GB" while writing; "Verifying 128GB" while verifying.
 pub fn head(i18n: &I18n, transfer: &Transfer) -> String {
-    let key =
-        if transfer.phase == "verify" { "archive.flash.head_verifying" } else { "archive.flash.head_writing" };
+    let key = if transfer.phase == "verify" {
+        "archive.flash.head_verifying"
+    } else {
+        "archive.flash.head_writing"
+    };
     i18n.tr_args(key, &[&transfer.drive])
 }
 
@@ -65,14 +68,20 @@ pub fn total(transfer: &Transfer) -> u64 {
 pub fn parts(i18n: &I18n, transfer: &Transfer, rate: u64) -> Vec<Part> {
     let locale = i18n.locale();
     if transfer.phase == "prepare" || transfer.phase == "password" {
-        return vec![Part { text: i18n.tr("archive.flash.wait_password"), figure: false }];
+        return vec![Part {
+            text: i18n.tr("archive.flash.wait_password"),
+            figure: false,
+        }];
     }
     let figure = |text: String| Part { text, figure: true };
     if transfer.phase == "flush" {
         if transfer.bytes == 0 {
             return Vec::new();
         }
-        return lined(&i18n.tr("archive.flash.flush"), &[figure(locale.format_size(transfer.bytes))]);
+        return lined(
+            &i18n.tr("archive.flash.flush"),
+            &[figure(locale.format_size(transfer.bytes))],
+        );
     }
     if transfer.bytes == 0 {
         return Vec::new();
@@ -82,21 +91,35 @@ pub fn parts(i18n: &I18n, transfer: &Transfer, rate: u64) -> Vec<Part> {
     let speed = figure(locale.format_size(rate));
     let unit = figure("/s".into());
     let left = if whole > 0 && rate > 0 {
-        Some(figure(duration(whole.saturating_sub(transfer.bytes).saturating_mul(1000) / rate)))
+        Some(figure(duration(
+            whole.saturating_sub(transfer.bytes).saturating_mul(1000) / rate,
+        )))
     } else {
         None
     };
     if transfer.known && transfer.total > 0 {
         let total = figure(locale.format_size(whole));
         if let Some(left) = left {
-            return lined(&i18n.tr("archive.flash.known"), &[moved, total, speed, unit, left]);
+            return lined(
+                &i18n.tr("archive.flash.known"),
+                &[moved, total, speed, unit, left],
+            );
         }
-        return lined(&i18n.tr("archive.flash.known_stalled"), &[moved, total, speed, unit]);
+        return lined(
+            &i18n.tr("archive.flash.known_stalled"),
+            &[moved, total, speed, unit],
+        );
     }
     if let Some(left) = left {
-        return lined(&i18n.tr("archive.flash.unknown"), &[moved, speed, unit, left]);
+        return lined(
+            &i18n.tr("archive.flash.unknown"),
+            &[moved, speed, unit, left],
+        );
     }
-    lined(&i18n.tr("archive.flash.unknown_stalled"), &[moved, speed, unit])
+    lined(
+        &i18n.tr("archive.flash.unknown_stalled"),
+        &[moved, speed, unit],
+    )
 }
 
 // Sample input: "%1 of %2" with figures "1.2 GB" and "4.0 GB" reads figure, " of ", figure.
@@ -107,12 +130,18 @@ pub(super) fn lined(template: &str, args: &[Part]) -> Vec<Part> {
     while let Some(at) = rest.find('%') {
         text.push_str(&rest[..at]);
         rest = &rest[at..];
-        let end = 1 + rest.as_bytes()[1..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let end = 1 + rest.as_bytes()[1..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count();
         let index = rest[1..end].parse::<usize>().ok().filter(|n| *n > 0);
         match index.and_then(|n| args.get(n - 1)) {
             Some(part) => {
                 if !text.is_empty() {
-                    out.push(Part { text: std::mem::take(&mut text), figure: false });
+                    out.push(Part {
+                        text: std::mem::take(&mut text),
+                        figure: false,
+                    });
                 }
                 out.push(part.clone());
             }
@@ -122,7 +151,10 @@ pub(super) fn lined(template: &str, args: &[Part]) -> Vec<Part> {
     }
     text.push_str(rest);
     if !text.is_empty() {
-        out.push(Part { text, figure: false });
+        out.push(Part {
+            text,
+            figure: false,
+        });
     }
     out
 }

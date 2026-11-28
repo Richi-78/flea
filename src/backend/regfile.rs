@@ -8,7 +8,10 @@ use std::path::Path;
 
 pub fn open_regular(path: &Path) -> Option<File> {
     // Refused before any open, so the only fifo whose blocked writer this wakes is one swapped in after this stat.
-    if !std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false) {
+    if !std::fs::metadata(path)
+        .map(|m| m.is_file())
+        .unwrap_or(false)
+    {
         return None;
     }
     open_if_regular(path, 0).ok()
@@ -21,12 +24,23 @@ pub fn open_if_regular(path: &Path, extra_flags: i32) -> std::io::Result<File> {
 }
 
 // The same open, handing back the fstat its own check took, so a caller needing the mode never stats it twice.
-pub fn open_if_regular_with_meta(path: &Path, extra_flags: i32) -> std::io::Result<(File, std::fs::Metadata)> {
-    let f = std::fs::OpenOptions::new().read(true).custom_flags(O_NONBLOCK | extra_flags).open(path)?;
+pub fn open_if_regular_with_meta(
+    path: &Path,
+    extra_flags: i32,
+) -> std::io::Result<(File, std::fs::Metadata)> {
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NONBLOCK | extra_flags)
+        .open(path)?;
     // corner: this second check is what closes that window, and no test can schedule the swap that opens it.
-    let meta = f.metadata().map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"))?;
+    let meta = f
+        .metadata()
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"))?;
     if !meta.is_file() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a regular file"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
     }
     Ok((f, meta))
 }
@@ -41,7 +55,10 @@ pub fn read_text(path: &Path, limit: u64) -> std::io::Result<String> {
         let (file, meta) = open_if_regular_with_meta(path, 0)?;
         let mut text = String::new();
         if meta.len() > limit || file.take(limit + 1).read_to_string(&mut text)? as u64 > limit {
-            return Err(Error::new(ErrorKind::InvalidData, format!("larger than {limit} bytes")));
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                format!("larger than {limit} bytes"),
+            ));
         }
         Ok(text)
     };
@@ -57,8 +74,12 @@ mod tests {
 
     // Sample input, /proc/self/fdinfo/7: "pos:\t0\nflags:\t02004000\nmnt_id:\t29\nino:\t1234\n".
     fn open_flags(f: &File) -> i32 {
-        let text = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", f.as_raw_fd())).expect("fdinfo");
-        let row = text.lines().find(|l| l.starts_with("flags:")).expect("a flags row");
+        let text = std::fs::read_to_string(format!("/proc/self/fdinfo/{}", f.as_raw_fd()))
+            .expect("fdinfo");
+        let row = text
+            .lines()
+            .find(|l| l.starts_with("flags:"))
+            .expect("a flags row");
         let octal = row.split_whitespace().nth(1).expect("a flags value");
         i32::from_str_radix(octal, 8).expect("octal flags")
     }
@@ -66,8 +87,13 @@ mod tests {
     #[test]
     fn the_open_that_closes_the_stat_window_is_the_non_blocking_one() {
         let d = TestDir::new("regfileflags");
-        let f = open_regular(&d.file("real.txt", "body\n")).expect("a regular file is what this opens");
-        assert_eq!(open_flags(&f) & O_NONBLOCK, O_NONBLOCK, "without O_NONBLOCK the racy open is the hang this exists to stop");
+        let f =
+            open_regular(&d.file("real.txt", "body\n")).expect("a regular file is what this opens");
+        assert_eq!(
+            open_flags(&f) & O_NONBLOCK,
+            O_NONBLOCK,
+            "without O_NONBLOCK the racy open is the hang this exists to stop"
+        );
     }
 
     #[test]
@@ -75,12 +101,24 @@ mod tests {
         let d = TestDir::new("regfilekinds");
         let fifo = d.join("pipe");
         mkfifo(&fifo);
-        assert!(within("open_regular", move || open_regular(&fifo)).is_none(), "a fifo is refused, and before the open rather than inside it");
-        assert!(open_regular(&d.dir("sub")).is_none(), "a directory opens fine and reads EISDIR");
-        assert!(open_regular(&d.join("never-existed")).is_none(), "a row that vanished has nothing to open");
+        assert!(
+            within("open_regular", move || open_regular(&fifo)).is_none(),
+            "a fifo is refused, and before the open rather than inside it"
+        );
+        assert!(
+            open_regular(&d.dir("sub")).is_none(),
+            "a directory opens fine and reads EISDIR"
+        );
+        assert!(
+            open_regular(&d.join("never-existed")).is_none(),
+            "a row that vanished has nothing to open"
+        );
         let real = d.file("real.txt", "body\n");
         std::os::unix::fs::symlink(&real, d.join("toreal")).unwrap();
-        assert!(open_regular(&d.join("toreal")).is_some(), "the open follows a link, so the check has to as well");
+        assert!(
+            open_regular(&d.join("toreal")).is_some(),
+            "the open follows a link, so the check has to as well"
+        );
     }
 
     #[test]
@@ -90,12 +128,31 @@ mod tests {
         let fifo = d.join("pipe");
         mkfifo(&fifo);
         let kind = |r: std::io::Result<String>| r.map_err(|e| e.kind());
-        assert_eq!(kind(within("read_text", move || read_text(&fifo, 64))), Err(ErrorKind::InvalidInput));
-        assert_eq!(kind(read_text(Path::new("/dev/zero"), 64)), Err(ErrorKind::InvalidInput), "a device is never opened");
-        assert_eq!(kind(read_text(&d.join("never-existed"), 64)), Err(ErrorKind::NotFound));
-        assert_eq!(kind(read_text(&d.file("big.txt", &"x".repeat(65)), 64)), Err(ErrorKind::InvalidData));
+        assert_eq!(
+            kind(within("read_text", move || read_text(&fifo, 64))),
+            Err(ErrorKind::InvalidInput)
+        );
+        assert_eq!(
+            kind(read_text(Path::new("/dev/zero"), 64)),
+            Err(ErrorKind::InvalidInput),
+            "a device is never opened"
+        );
+        assert_eq!(
+            kind(read_text(&d.join("never-existed"), 64)),
+            Err(ErrorKind::NotFound)
+        );
+        assert_eq!(
+            kind(read_text(&d.file("big.txt", &"x".repeat(65)), 64)),
+            Err(ErrorKind::InvalidData)
+        );
         std::fs::write(d.join("bin"), [0xff_u8, 0xfe]).unwrap();
-        assert_eq!(kind(read_text(&d.join("bin"), 64)), Err(ErrorKind::InvalidData));
-        assert_eq!(kind(read_text(&d.file("fits.txt", &"x".repeat(64)), 64)), Ok("x".repeat(64)));
+        assert_eq!(
+            kind(read_text(&d.join("bin"), 64)),
+            Err(ErrorKind::InvalidData)
+        );
+        assert_eq!(
+            kind(read_text(&d.file("fits.txt", &"x".repeat(64)), 64)),
+            Ok("x".repeat(64))
+        );
     }
 }

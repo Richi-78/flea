@@ -26,13 +26,27 @@ pub struct Seen {
 
 // Every process the host shows, the jail's pid namespace included; a pid that vanishes mid-scan is skipped.
 pub fn table() -> Vec<Proc> {
-    let found = std::fs::read_dir("/proc").expect("/proc").flatten().filter_map(|entry| {
-        let pid = entry.file_name().to_string_lossy().parse::<i32>().ok()?;
-        let stat = String::from_utf8_lossy(&std::fs::read(entry.path().join("stat")).ok()?).to_string();
-        // The command name may hold spaces and parentheses, so the fields are counted from the last ')': state, then the parent.
-        let ppid = stat.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse().ok()?;
-        Some(Proc { pid, ppid, argv: std::fs::read(entry.path().join("cmdline")).ok()? })
-    });
+    let found = std::fs::read_dir("/proc")
+        .expect("/proc")
+        .flatten()
+        .filter_map(|entry| {
+            let pid = entry.file_name().to_string_lossy().parse::<i32>().ok()?;
+            let stat = String::from_utf8_lossy(&std::fs::read(entry.path().join("stat")).ok()?)
+                .to_string();
+            // The command name may hold spaces and parentheses, so the fields are counted from the last ')': state, then the parent.
+            let ppid = stat
+                .rsplit_once(')')?
+                .1
+                .split_whitespace()
+                .nth(1)?
+                .parse()
+                .ok()?;
+            Some(Proc {
+                pid,
+                ppid,
+                argv: std::fs::read(entry.path().join("cmdline")).ok()?,
+            })
+        });
     found.collect()
 }
 
@@ -55,18 +69,26 @@ pub fn tree(procs: &[Proc], root: i32) -> Vec<&Proc> {
 // The stub's `sleep 20`, told by its own argv and not by the marker, which only the shell and the jail carry.
 fn is_sleeper(argv: &[u8]) -> bool {
     let mut parts = argv.split(|b| *b == 0);
-    parts.next().is_some_and(|name| name.ends_with(b"sleep")) && parts.next() == Some(b"20".as_slice())
+    parts.next().is_some_and(|name| name.ends_with(b"sleep"))
+        && parts.next() == Some(b"20".as_slice())
 }
 
 // Sets `flag` once the jail this process spawned for a stub holding `marker` has its sleep running, so the cancel always lands on a live tree.
-pub fn cancel_when_sleeping(marker: String, flag: Arc<AtomicBool>, note: Option<(PathBuf, String)>) -> std::thread::JoinHandle<Seen> {
+pub fn cancel_when_sleeping(
+    marker: String,
+    flag: Arc<AtomicBool>,
+    note: Option<(PathBuf, String)>,
+) -> std::thread::JoinHandle<Seen> {
     std::thread::spawn(move || {
         let me = std::process::id() as i32;
         let bound = Instant::now() + BOUND;
         let mut pids: Vec<i32> = Vec::new();
         let slept = loop {
             let procs = table();
-            let below = procs.iter().find(|p| p.ppid == me && holds(&p.argv, &marker)).map(|root| tree(&procs, root.pid));
+            let below = procs
+                .iter()
+                .find(|p| p.ppid == me && holds(&p.argv, &marker))
+                .map(|root| tree(&procs, root.pid));
             let below = below.unwrap_or_default();
             for p in &below {
                 if !pids.contains(&p.pid) {
@@ -80,10 +102,22 @@ pub fn cancel_when_sleeping(marker: String, flag: Arc<AtomicBool>, note: Option<
             std::thread::sleep(STEP);
         };
         // The work directory dies with the job, so the file is read here, before the cancel lets the job end.
-        let noted = note.is_some_and(|(root, file)| std::fs::read_dir(root).into_iter().flatten().flatten().any(|e| {
-            e.file_name().to_string_lossy().starts_with(WORK_PREFIX) && e.path().join(&file).exists()
-        }));
+        let noted = note.is_some_and(|(root, file)| {
+            std::fs::read_dir(root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| {
+                    e.file_name().to_string_lossy().starts_with(WORK_PREFIX)
+                        && e.path().join(&file).exists()
+                })
+        });
         flag.store(true, Ordering::Relaxed);
-        Seen { pids, slept, noted, at: Instant::now() }
+        Seen {
+            pids,
+            slept,
+            noted,
+            at: Instant::now(),
+        }
     })
 }

@@ -18,13 +18,32 @@ fn a_new_subfolder_cut_short_in_a_merge_leaves_nothing_under_its_name() {
     d.file("to/trip/old.txt", "theirs");
     // One whole file and a chunk land, then the fifth write fails half written.
     crate::backend::copyfile::test_fail_write(Some((4, ENOSPC)));
-    let (ok, failed, _, errors, ..) = transfer(false, &[&trip], &to, merged_policy(7, &[&trip], &to, "keep"));
+    let (ok, failed, _, errors, ..) = transfer(
+        false,
+        &[&trip],
+        &to,
+        merged_policy(7, &[&trip], &to, "keep"),
+    );
     crate::backend::copyfile::test_fail_write(None);
     assert_eq!((ok, failed), (0, 1), "the merge reports its one failure");
-    assert!(errors.iter().any(|e| e.contains("full")), "and it is the injected write: {errors:?}");
-    assert!(!to.join("trip/newsub").exists(), "no part of the new subfolder took its name");
-    let names: Vec<String> = std::fs::read_dir(to.join("trip")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(names, vec!["old.txt"], "nothing hidden stays beside what the folder held");
+    assert!(
+        errors.iter().any(|e| e.contains("full")),
+        "and it is the injected write: {errors:?}"
+    );
+    assert!(
+        !to.join("trip/newsub").exists(),
+        "no part of the new subfolder took its name"
+    );
+    let names: Vec<String> = std::fs::read_dir(to.join("trip"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["old.txt"],
+        "nothing hidden stays beside what the folder held"
+    );
 }
 
 // A merge lands new files and a new subfolder whole beside what the folder held, with nothing hidden left.
@@ -38,12 +57,22 @@ fn a_merge_lands_new_files_and_subfolders_whole() {
     d.file("from/trip/newsub/inner.txt", "inner");
     d.dir("to/trip");
     d.file("to/trip/old.txt", "theirs");
-    let (ok, failed, ..) = transfer(false, &[&trip], &to, merged_policy(7, &[&trip], &to, "keep"));
+    let (ok, failed, ..) = transfer(
+        false,
+        &[&trip],
+        &to,
+        merged_policy(7, &[&trip], &to, "keep"),
+    );
     assert_eq!((ok, failed), (1, 0));
     assert_eq!(text(&to.join("trip/new.txt")), "new");
     assert_eq!(text(&to.join("trip/newsub/inner.txt")), "inner");
     assert_eq!(text(&to.join("trip/old.txt")), "theirs");
-    let hidden = |dir: &std::path::Path| std::fs::read_dir(dir).unwrap().flatten()
-        .any(|e| e.file_name().to_string_lossy().starts_with(crate::backend::copystage::PREFIX));
+    let hidden = |dir: &std::path::Path| {
+        std::fs::read_dir(dir).unwrap().flatten().any(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .starts_with(crate::backend::copystage::PREFIX)
+        })
+    };
     assert!(!hidden(&to.join("trip")) && !hidden(&to.join("trip/newsub")));
 }

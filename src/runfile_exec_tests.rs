@@ -24,8 +24,14 @@ fn executables_written_beside_forking_siblings_exec() {
         .expect("the repro child starts");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "the repro child failed:\n{stdout}{stderr}");
-    assert!(stdout.contains(&format!("test {INNER} ... ok")), "the inner repro ran and passed:\n{stdout}");
+    assert!(
+        out.status.success(),
+        "the repro child failed:\n{stdout}{stderr}"
+    );
+    assert!(
+        stdout.contains(&format!("test {INNER} ... ok")),
+        "the inner repro ran and passed:\n{stdout}"
+    );
 }
 
 #[test]

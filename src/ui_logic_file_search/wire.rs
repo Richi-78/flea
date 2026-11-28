@@ -11,9 +11,24 @@ pub struct Wire {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
-    Contents { path: String, query: String, hidden: bool, gen: u64, count: usize },
-    Open { scope: String, folder: String, hidden: bool },
-    Query { query: String, gen: u64, count: usize, sizes: usize },
+    Contents {
+        path: String,
+        query: String,
+        hidden: bool,
+        gen: u64,
+        count: usize,
+    },
+    Open {
+        scope: String,
+        folder: String,
+        hidden: bool,
+    },
+    Query {
+        query: String,
+        gen: u64,
+        count: usize,
+        sizes: usize,
+    },
     Cancel,
     Close,
 }
@@ -22,17 +37,36 @@ impl Request {
     // Sample output: {"c":"searchquery","query":"not","gen":3,"count":40,"sizes":0}
     pub fn line(&self) -> String {
         match self {
-            Self::Contents { path, query, hidden, gen, count } => format!(
+            Self::Contents {
+                path,
+                query,
+                hidden,
+                gen,
+                count,
+            } => format!(
                 r#"{{"c":"searchcontents","path":"{}","query":"{}","hidden":{},"gen":{},"count":{}}}"#,
-                escape(path), escape(query), hidden, gen, count
+                escape(path),
+                escape(query),
+                hidden,
+                gen,
+                count
             ),
-            Self::Open { scope, folder, hidden } => format!(
+            Self::Open {
+                scope,
+                folder,
+                hidden,
+            } => format!(
                 r#"{{"c":"searchopen","path":"{}","folder":"{}","hidden":{}}}"#,
                 escape(scope),
                 escape(folder),
                 hidden
             ),
-            Self::Query { query, gen, count, sizes } => format!(
+            Self::Query {
+                query,
+                gen,
+                count,
+                sizes,
+            } => format!(
                 r#"{{"c":"searchquery","query":"{}","gen":{},"count":{},"sizes":{}}}"#,
                 escape(query),
                 gen,
@@ -50,32 +84,60 @@ impl Request {
 pub enum Line {
     ContentsMatches(super::contents::ContentsMatches),
     // partial names the producer's reason when its index was incomplete, None for a complete one.
-    Searched { n: usize, scanned: usize, ms: f64, cancelled: bool, gen: u64, walking: bool, partial: Option<String> },
-    Searching { n: usize, scanned: usize, ms: f64 },
-    Opened { path: String },
-    Closed { path: String },
+    Searched {
+        n: usize,
+        scanned: usize,
+        ms: f64,
+        cancelled: bool,
+        gen: u64,
+        walking: bool,
+        partial: Option<String>,
+    },
+    Searching {
+        n: usize,
+        scanned: usize,
+        ms: f64,
+    },
+    Opened {
+        path: String,
+    },
+    Closed {
+        path: String,
+    },
 }
 
 fn uint(value: &Json, key: &str) -> Result<usize, String> {
     match value.get(key) {
-        Some(Json::Num(number)) => number.parse().map_err(|_| format!("{key} must be an unsigned integer")),
+        Some(Json::Num(number)) => number
+            .parse()
+            .map_err(|_| format!("{key} must be an unsigned integer")),
         _ => Err(format!("{key} must be an unsigned integer")),
     }
 }
 
 fn float(value: &Json, key: &str) -> Result<f64, String> {
-    value.get(key).and_then(Json::as_f64).filter(|ms| ms.is_finite() && *ms >= 0.).ok_or_else(|| format!("{key} must be a number"))
+    value
+        .get(key)
+        .and_then(Json::as_f64)
+        .filter(|ms| ms.is_finite() && *ms >= 0.)
+        .ok_or_else(|| format!("{key} must be a number"))
 }
 
 fn flag(value: &Json, key: &str) -> Result<bool, String> {
     match value.get(key) {
         None => Ok(false),
-        Some(found) => found.as_bool().ok_or_else(|| format!("{key} must be a boolean")),
+        Some(found) => found
+            .as_bool()
+            .ok_or_else(|| format!("{key} must be a boolean")),
     }
 }
 
 fn text(value: &Json, key: &str) -> Result<String, String> {
-    value.get(key).and_then(Json::as_str).map(str::to_owned).ok_or_else(|| format!("{key} must be a string"))
+    value
+        .get(key)
+        .and_then(Json::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| format!("{key} must be a string"))
 }
 
 // A partial answer must say why; an older producer's line without the field is a complete one.
@@ -98,7 +160,9 @@ pub fn parse_line(line: &str) -> Result<Option<Line>, String> {
         None => return Err("t must be a string".into()),
     };
     Ok(Some(match kind {
-        "contentsmatches" => Line::ContentsMatches(super::contents::ContentsMatches::parse(&document)?),
+        "contentsmatches" => {
+            Line::ContentsMatches(super::contents::ContentsMatches::parse(&document)?)
+        }
         "searched" => Line::Searched {
             n: uint(&document, "n")?,
             scanned: uint(&document, "scanned")?,
@@ -117,8 +181,12 @@ pub fn parse_line(line: &str) -> Result<Option<Line>, String> {
             scanned: uint(&document, "scanned")?,
             ms: float(&document, "ms")?,
         },
-        "searchopened" => Line::Opened { path: text(&document, "path")? },
-        "searchclosed" => Line::Closed { path: text(&document, "path")? },
+        "searchopened" => Line::Opened {
+            path: text(&document, "path")?,
+        },
+        "searchclosed" => Line::Closed {
+            path: text(&document, "path")?,
+        },
         _ => return Ok(None),
     }))
 }

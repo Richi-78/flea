@@ -57,7 +57,12 @@ fn layout<S: Src>(
     } else if head.starts_with(b"OLYMP\x00") {
         (loc.base, loc.little_endian, file_ifd(OLYMP_IFD_AT)?, true)
     } else if head.starts_with(b"AOC\x00") {
-        (loc.base, order_at(head, 4)?, file_ifd(PENTAX_IFD_AT)?, false)
+        (
+            loc.base,
+            order_at(head, 4)?,
+            file_ifd(PENTAX_IFD_AT)?,
+            false,
+        )
     } else {
         return None;
     };

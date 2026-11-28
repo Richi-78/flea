@@ -24,7 +24,9 @@ pub(crate) fn manifest_paths(dirs: &[PathBuf]) -> Option<Vec<PathBuf>> {
     let mut found = Vec::new();
     for dir in dirs {
         // A directory that is not there, or that the loader could not read either, holds nothing to compare.
-        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
         for entry in entries {
             let entry = entry.ok()?;
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -46,11 +48,19 @@ pub(super) type Manifest = (String, Option<u32>, bool);
 // Every manifest in those directories, or None when the inventory cannot be had whole.
 pub(super) fn manifests_in(dirs: &[PathBuf]) -> Option<Vec<Manifest>> {
     let found = manifest_paths(dirs)?;
-    Some(found.into_iter().map(|path| {
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let (vendor, hasvk) = manifest_identity(&path);
-        (name, vendor, hasvk)
-    }).collect())
+    Some(
+        found
+            .into_iter()
+            .map(|path| {
+                let name = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let (vendor, hasvk) = manifest_identity(&path);
+                (name, vendor, hasvk)
+            })
+            .collect(),
+    )
 }
 
 // A manifest's (vendor of its library, whether that library is hasvk), read once, since both come from the one library_path.
@@ -68,7 +78,9 @@ pub(crate) fn manifest_library_path(path: &Path) -> Option<String> {
     // Only a regular file, and opened non-blocking, so a fifo swapped in after the check cannot hold the launch.
     let file = regfile::open_regular(path)?;
     let mut body = String::new();
-    file.take(MANIFEST_BYTES as u64 + 1).read_to_string(&mut body).ok()?;
+    file.take(MANIFEST_BYTES as u64 + 1)
+        .read_to_string(&mut body)
+        .ok()?;
     icd_library(&body)
 }
 
@@ -80,5 +92,8 @@ fn manifest_library(path: &Path) -> Option<String> {
 
 // Sample input: libGLX_nvidia.so.0 names NVIDIA, and libvulkan_lvp.so names no vendor at all.
 fn manifest_vendor(library: &str) -> Option<u32> {
-    KNOWN_LIBRARIES.iter().find(|(known, _)| *known == library).map(|(_, vendor)| *vendor)
+    KNOWN_LIBRARIES
+        .iter()
+        .find(|(known, _)| *known == library)
+        .map(|(_, vendor)| *vendor)
 }

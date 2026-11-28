@@ -44,7 +44,10 @@ pub fn ending_for(i18n: &I18n, err: &str, ctx: &Ctx) -> Ending {
         ),
         "cancelled" if ctx.phase == "verify" => (
             i18n.tr("archive.flash.verify_cancelled"),
-            i18n.tr_args("archive.flash.verify_cancelled_hint", &[&ctx.image, &ctx.drive]),
+            i18n.tr_args(
+                "archive.flash.verify_cancelled_hint",
+                &[&ctx.image, &ctx.drive],
+            ),
             "foreground",
             "x",
             true,
@@ -207,7 +210,10 @@ pub fn status_for(i18n: &I18n, err: &str, ctx: &Ctx) -> Status {
     }
     if err == "cancelled" {
         let ending = ending_for(i18n, err, ctx);
-        return Status { text: ending.line, is_error: false };
+        return Status {
+            text: ending.line,
+            is_error: false,
+        };
     }
     if err == "verify" {
         return Status {
@@ -216,7 +222,10 @@ pub fn status_for(i18n: &I18n, err: &str, ctx: &Ctx) -> Status {
         };
     }
     let ending = ending_for(i18n, err, ctx);
-    Status { text: ending.line, is_error: true }
+    Status {
+        text: ending.line,
+        is_error: true,
+    }
 }
 
 // Sample input: "Ejected 128GB. It is safe to unplug."

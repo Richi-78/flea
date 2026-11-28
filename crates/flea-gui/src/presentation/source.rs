@@ -282,13 +282,11 @@ mod tests {
         assert_eq!(launch, [None, None, None, None, None, None, None]);
         assert_eq!(failures.len(), 7);
         let valid = sources(std::array::from_fn(|_| PathBuf::from("/proc/self/status")));
-        assert!(
-            valid
-                .read()
-                .unwrap()
-                .iter()
-                .all(|value| value.as_ref().is_some_and(|text| !text.is_empty()))
-        );
+        assert!(valid
+            .read()
+            .unwrap()
+            .iter()
+            .all(|value| value.as_ref().is_some_and(|text| !text.is_empty())));
     }
 
     #[test]

@@ -1,10 +1,10 @@
 // Trash joins the listing's thumbnail queue only after its backing identity reads back.
-use flea::bytename::ExactText as _;
 use super::state::{State, Tables};
 use super::thumbcache::{Cache, Hit};
 use super::thumbs::{Job, Pool};
 use super::trashdelete::Reviewed;
 use crate::json::{escape, field_bool, field_str, field_usize};
+use flea::bytename::ExactText as _;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 

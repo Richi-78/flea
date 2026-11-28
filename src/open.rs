@@ -85,7 +85,13 @@ fn open_inner(path: &str, ask: bool, images: &[String]) -> i32 {
 }
 
 // The run decision and its answer off one snapshot; the mount table is the caller's, so a test can name a noexec volume the box does not hold.
-fn open_snapshot(target: &Path, opened: &crate::runid::Opened, ask: bool, mounts: &str, images: &[String]) -> i32 {
+fn open_snapshot(
+    target: &Path,
+    opened: &crate::runid::Opened,
+    ask: bool,
+    mounts: &str,
+    images: &[String],
+) -> i32 {
     match runfile::decide_opened(opened, target, mounts) {
         runfile::Decision::Ask(kind) => {
             if !ask {

@@ -91,7 +91,11 @@ fn a_newer_local_take_survives_a_stale_fallback_read() {
         let want = if moving { "move:/get/b" } else { "copy:/get/b" };
         assert_eq!(pane.pasted(), want);
         pane.set_ok("get-b");
-        pane.changed(if moving { "cut" } else { "copy" }, paths(&["/get/b"]), "get-b");
+        pane.changed(
+            if moving { "cut" } else { "copy" },
+            paths(&["/get/b"]),
+            "get-b",
+        );
         let asked = pane.asked.len();
         let sent = pane.sent.len();
         pane.paste(&en, super::PendingPaste::transfer("/dest"));

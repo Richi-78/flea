@@ -1,5 +1,5 @@
-use super::*;
 use super::tests::{expect, fake_hello, fake_selection};
+use super::*;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
 
@@ -31,8 +31,11 @@ fn queued_replacements_survive_token_and_cut_clear() {
         wire::put_u32(&mut payload, 11);
         conn.send(6, 0, &payload, &[]).unwrap();
         conn.send(6, 1, &payload, &[]).unwrap();
-        let bytes = if cut { format::build_gnome("cut", &["/tmp/a".into()]) }
-            else { format::build_flea("copy", "ab12cd34ab12cd34ab12cd34ab12cd34") };
+        let bytes = if cut {
+            format::build_gnome("cut", &["/tmp/a".into()])
+        } else {
+            format::build_flea("copy", "ab12cd34ab12cd34ab12cd34ab12cd34")
+        };
         std::fs::File::from(fd).write_all(&bytes).unwrap();
         let mut null_seen = false;
         while let Some(event) = conn.next_raw(TEST_WAIT_MS).unwrap() {
@@ -46,5 +49,9 @@ fn queued_replacements_survive_token_and_cut_clear() {
         }
         results.push((cut, null_seen, worker.join().unwrap()));
     }
-    assert_eq!(results, vec![(false, false, false), (true, false, false)], "queued replacements must never receive a null selection");
+    assert_eq!(
+        results,
+        vec![(false, false, false), (true, false, false)],
+        "queued replacements must never receive a null selection"
+    );
 }

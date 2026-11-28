@@ -21,9 +21,21 @@ fn only_present_file_pages_are_kept_in_first_mapped_order_and_merged() {
     };
     let ranges = ranges_from(maps, 0x1000, present);
     let want = vec![
-        Range { path: "/usr/share/fonts/a b.ttf".into(), offset: 0x3000, length: 0x1000 },
-        Range { path: "/usr/lib/libQt6Qml.so.6".into(), offset: 0, length: 0x2000 },
-        Range { path: "/usr/lib/libQt6Qml.so.6".into(), offset: 0x3000, length: 0x2000 },
+        Range {
+            path: "/usr/share/fonts/a b.ttf".into(),
+            offset: 0x3000,
+            length: 0x1000,
+        },
+        Range {
+            path: "/usr/lib/libQt6Qml.so.6".into(),
+            offset: 0,
+            length: 0x2000,
+        },
+        Range {
+            path: "/usr/lib/libQt6Qml.so.6".into(),
+            offset: 0x3000,
+            length: 0x2000,
+        },
     ];
     assert_eq!(ranges, want);
 }
@@ -31,9 +43,17 @@ fn only_present_file_pages_are_kept_in_first_mapped_order_and_merged() {
 #[test]
 fn a_list_needs_its_header_skips_bad_lines_and_is_capped() {
     assert!(parse_list("0 4096 /usr/lib/libc.so.6\n").is_empty());
-    let text = format!("{HEADER}\n0 4096 /usr/lib/libc.so.6\nx 1 /a\n0 0 /b\n0 4096 relative\n8192 4096 /a b\n");
-    let parsed: Vec<(&str, u64, u64)> = parse_list(&text).iter().map(|r| (r.path, r.offset, r.length)).collect();
-    assert_eq!(parsed, vec![("/usr/lib/libc.so.6", 0, 4096), ("/a b", 8192, 4096)]);
+    let text = format!(
+        "{HEADER}\n0 4096 /usr/lib/libc.so.6\nx 1 /a\n0 0 /b\n0 4096 relative\n8192 4096 /a b\n"
+    );
+    let parsed: Vec<(&str, u64, u64)> = parse_list(&text)
+        .iter()
+        .map(|r| (r.path, r.offset, r.length))
+        .collect();
+    assert_eq!(
+        parsed,
+        vec![("/usr/lib/libc.so.6", 0, 4096), ("/a b", 8192, 4096)]
+    );
     let mut long = String::from(HEADER);
     for i in 0..(MAX_RANGES + 10) {
         long.push_str(&format!("\n0 4096 /usr/lib/lib{i}.so"));
@@ -45,13 +65,35 @@ fn a_list_needs_its_header_skips_bad_lines_and_is_capped() {
 fn the_list_is_written_whole_private_and_read_back() {
     let dir = crate::backend::testdir::TestDir::new("prefetch-write");
     let list = dir.path().join("cache/flea/prefetch");
-    write_list(&list, "shell 4242 1234567", &[Range { path: "/usr/lib/libc.so.6".into(), offset: 0, length: 4096 }]);
+    write_list(
+        &list,
+        "shell 4242 1234567",
+        &[Range {
+            path: "/usr/lib/libc.so.6".into(),
+            offset: 0,
+            length: 4096,
+        }],
+    );
     let text = read_bounded(&list).unwrap();
-    let parsed: Vec<(&str, u64, u64)> = parse_list(&text).iter().map(|r| (r.path, r.offset, r.length)).collect();
-    assert_eq!(parsed, vec![("/usr/lib/libc.so.6", 0, 4096)], "the shell line is not read as a range");
+    let parsed: Vec<(&str, u64, u64)> = parse_list(&text)
+        .iter()
+        .map(|r| (r.path, r.offset, r.length))
+        .collect();
+    assert_eq!(
+        parsed,
+        vec![("/usr/lib/libc.so.6", 0, 4096)],
+        "the shell line is not read as a range"
+    );
     assert_eq!(recorded_by(&list).as_deref(), Some("shell 4242 1234567"));
-    assert_eq!(fs::metadata(&list).unwrap().permissions().mode() & 0o777, 0o600);
-    assert_eq!(fs::read_dir(list.parent().unwrap()).unwrap().count(), 1, "no temp file is left behind");
+    assert_eq!(
+        fs::metadata(&list).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        fs::read_dir(list.parent().unwrap()).unwrap().count(),
+        1,
+        "no temp file is left behind"
+    );
 }
 
 #[test]
@@ -61,11 +103,24 @@ fn only_a_regular_file_is_opened() {
     let link = dir.join("link.so");
     std::os::unix::fs::symlink(&file, &link).unwrap();
     let fifo = dir.join("fifo");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
     assert!(open_regular(file.to_str().unwrap()).is_some());
-    assert!(open_regular(link.to_str().unwrap()).is_none(), "a symlink is refused");
-    assert!(open_regular(fifo.to_str().unwrap()).is_none(), "a FIFO is refused without blocking");
-    assert!(open_regular(dir.path().to_str().unwrap()).is_none(), "a directory is refused");
+    assert!(
+        open_regular(link.to_str().unwrap()).is_none(),
+        "a symlink is refused"
+    );
+    assert!(
+        open_regular(fifo.to_str().unwrap()).is_none(),
+        "a FIFO is refused without blocking"
+    );
+    assert!(
+        open_regular(dir.path().to_str().unwrap()).is_none(),
+        "a directory is refused"
+    );
 }
 
 #[test]
@@ -75,23 +130,38 @@ fn the_open_itself_refuses_what_a_swap_can_leave_at_the_path() {
     let file = dir.file("real.so", "x");
     let link = dir.join("link.so");
     std::os::unix::fs::symlink(&file, &link).unwrap();
-    assert!(open_checked(link.to_str().unwrap()).is_none(), "O_NOFOLLOW refuses a final symlink");
+    assert!(
+        open_checked(link.to_str().unwrap()).is_none(),
+        "O_NOFOLLOW refuses a final symlink"
+    );
     let fifo = dir.join("fifo");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
     let (done, refused) = mpsc::channel();
     let path = fifo.to_str().unwrap().to_string();
     // Without O_NONBLOCK the open waits for a writer forever, so it runs aside and a timeout reads as red.
     std::thread::spawn(move || {
         let _ = done.send(open_checked(&path).is_none());
     });
-    assert_eq!(refused.recv_timeout(Duration::from_secs(5)), Ok(true), "a FIFO opens without blocking and is refused");
+    assert_eq!(
+        refused.recv_timeout(Duration::from_secs(5)),
+        Ok(true),
+        "a FIFO opens without blocking and is refused"
+    );
 }
 
 #[test]
 fn a_fifo_left_at_the_list_path_is_never_waited_on() {
     let dir = crate::backend::testdir::TestDir::new("prefetch-listfifo");
     let fifo = dir.join("prefetch");
-    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success());
+    assert!(Command::new("mkfifo")
+        .arg(&fifo)
+        .status()
+        .unwrap()
+        .success());
     let (done, read) = mpsc::channel();
     // The launcher reads the list before the window, so a blocking open here is a launch with no window.
     std::thread::spawn(move || {
@@ -103,7 +173,10 @@ fn a_fifo_left_at_the_list_path_is_never_waited_on() {
 #[test]
 fn only_the_shell_the_launcher_named_records() {
     assert!(is_launch_shell(4242, Some("4242")));
-    assert!(!is_launch_shell(4242, Some("4241")), "a backend under another parent");
+    assert!(
+        !is_launch_shell(4242, Some("4241")),
+        "a backend under another parent"
+    );
     assert!(!is_launch_shell(4242, None), "no shell named");
     assert!(!is_launch_shell(4242, Some("shell")), "not a pid");
 }
@@ -113,7 +186,11 @@ fn start_time_is_stat_field_22_even_when_the_name_holds_parentheses() {
     // Every field before starttime differs, so an index off by one reads another number.
     let stat = "4242 (qs (x) y) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 0 5561234 123456 789\n";
     assert_eq!(start_time(stat), Some("5561234"));
-    assert_eq!(start_time("4242 no name"), None, "a line with no closing parenthesis names no field");
+    assert_eq!(
+        start_time("4242 no name"),
+        None,
+        "a line with no closing parenthesis names no field"
+    );
 }
 
 #[test]
@@ -125,21 +202,42 @@ fn a_live_shell_is_named_by_its_pid_and_a_real_start_time() {
     // itrealvalue, the field before starttime, is always 0 on Linux.
     assert!(start > 0, "{identity}");
     let mut later = Command::new("sleep").arg("5").spawn().unwrap();
-    let theirs: u64 = shell_identity(later.id()).unwrap().rsplit(' ').next().unwrap().parse().unwrap();
+    let theirs: u64 = shell_identity(later.id())
+        .unwrap()
+        .rsplit(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
     let _ = later.kill();
     let _ = later.wait();
-    assert!(theirs >= start, "a process started after this one read {theirs}, before {start}");
+    assert!(
+        theirs >= start,
+        "a process started after this one read {theirs}, before {start}"
+    );
 }
 
 #[test]
 fn foreign_and_newer_lists_survive_warm_and_first_record() {
     let d = crate::backend::testdir::TestDir::new("prefetch-preserve");
     let path = d.join("prefetch");
-    for original in ["{\"foreign\":true}\n", "flea-prefetch 999\nshell 1 1\n0 4096 /a\n", "unparsable"] {
+    for original in [
+        "{\"foreign\":true}\n",
+        "flea-prefetch 999\nshell 1 1\n0 4096 /a\n",
+        "unparsable",
+    ] {
         std::fs::write(&path, original).unwrap();
         do_warm(&path);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-        write_list(&path, "shell 1 1", &[Range { path: "/a".into(), offset: 0, length: 4096 }]);
+        write_list(
+            &path,
+            "shell 1 1",
+            &[Range {
+                path: "/a".into(),
+                offset: 0,
+                length: 4096,
+            }],
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     }
 }

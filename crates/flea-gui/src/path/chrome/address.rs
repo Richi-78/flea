@@ -15,6 +15,8 @@ impl ChromeView {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let present = self.inputs.view != View::Dual && !self.path.read(cx).editing();
+        // Address starts after the left controls and both toolbar gaps; align its text, not its box, to the rail edge.
+        let inset = (self.path_inset - sizes.pad - 2. * sizes.slot - 2. * sizes.gap).max(0.);
         let mark = present.then(|| {
             let control = self.frame.borrow().controls[COPY];
             // Nothing draws at rest: the pointer over the slot, the keyboard or a held press shows the mark.
@@ -34,6 +36,7 @@ impl ChromeView {
                 path: self.path.clone(),
                 button,
                 sizes,
+                inset,
             }
         });
         div()
@@ -51,7 +54,14 @@ impl ChromeView {
                     cx.notify();
                 }
             }))
-            .child(self.path.clone())
+            .child(
+                div()
+                    .size_full()
+                    .flex()
+                    .min_w_0()
+                    .child(div().w(px(inset)).flex_none())
+                    .child(div().h_full().flex_1().min_w_0().child(self.path.clone())),
+            )
             .children(mark)
     }
 }
@@ -61,6 +71,7 @@ struct Follow {
     path: Entity<PathView>,
     button: AnyElement,
     sizes: Sizes,
+    inset: f32,
 }
 
 impl IntoElement for Follow {
@@ -109,7 +120,10 @@ impl Element for Follow {
         let Some(end) = self.path.read(cx).paint.borrow().chrome_end else {
             return false;
         };
-        let origin = point(bounds.origin.x + px(end + self.sizes.gap), bounds.origin.y);
+        let origin = point(
+            bounds.origin.x + px(self.inset + end + self.sizes.gap),
+            bounds.origin.y,
+        );
         let room = size(px(self.sizes.slot), px(self.sizes.band)).map(AvailableSpace::Definite);
         self.button.prepaint_as_root(origin, room, window, cx);
         true

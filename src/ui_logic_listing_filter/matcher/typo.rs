@@ -46,7 +46,10 @@ const NEVER: u16 = u16::MAX / 4;
 impl Matcher {
     /// Whether the unit-cost bound admits a name within the budget; a name it rejects is past the budget in the band too.
     pub(in crate::ui_logic_listing_filter) fn admits_typo(&self, name: Name) -> bool {
-        self.bound.admits(name.bytes().map(|b| char::from(b.to_ascii_lowercase())), u32::from(self.budget))
+        self.bound.admits(
+            name.bytes().map(|b| char::from(b.to_ascii_lowercase())),
+            u32::from(self.budget),
+        )
     }
 
     /// The query's letters only, so the bound alone counts its typo edits (test builds read it).
@@ -84,7 +87,14 @@ impl Matcher {
     // An edit breaks at most two of 2k+1 pieces, so a match holds one piece verbatim and keeps within k diagonals of it.
     fn band(&mut self) {
         let k = isize::from(self.budget);
-        let Self { needle, hay, pieces, diags, scans, .. } = self;
+        let Self {
+            needle,
+            hay,
+            pieces,
+            diags,
+            scans,
+            ..
+        } = self;
         diags.clear();
         for piece in pieces.iter() {
             let want = &needle[piece.from..piece.to];
@@ -111,7 +121,10 @@ impl Matcher {
                     matched = piece.fail[matched - 1];
                     // An occurrence leaving too little name before or after it for the rest of the query within k edits holds no match.
                     let start = (at + 1 - want.len()) as isize;
-                    let (before, after) = (start - piece.from as isize, (hay.len() - at - 1) as isize - (needle.len() - piece.to) as isize);
+                    let (before, after) = (
+                        start - piece.from as isize,
+                        (hay.len() - at - 1) as isize - (needle.len() - piece.to) as isize,
+                    );
                     if before < -k || after < -k {
                         continue;
                     }
@@ -167,18 +180,47 @@ impl Matcher {
                 let narrower = slot > 0 && self.diags[slot - 1] == diagonal - 1;
                 let mut best = (NEVER, 0);
                 if wider {
-                    best = (self.rows[prev][slot + 1].saturating_add(delete), self.starts[prev][slot + 1]);
+                    best = (
+                        self.rows[prev][slot + 1].saturating_add(delete),
+                        self.starts[prev][slot + 1],
+                    );
                 }
                 if j > 0 {
                     let h = self.hay[j - 1].lower;
-                    let same = if q == h { 0 } else if letter(q) && letter(h) { 1 } else { NEVER };
-                    let mut options = [(self.rows[prev][slot].saturating_add(same), self.starts[prev][slot]), (NEVER, 0), (NEVER, 0)];
+                    let same = if q == h {
+                        0
+                    } else if letter(q) && letter(h) {
+                        1
+                    } else {
+                        NEVER
+                    };
+                    let mut options = [
+                        (
+                            self.rows[prev][slot].saturating_add(same),
+                            self.starts[prev][slot],
+                        ),
+                        (NEVER, 0),
+                        (NEVER, 0),
+                    ];
                     if narrower {
                         let insert = if letter(h) { 1 } else { NEVER };
-                        options[1] = (self.rows[cur][slot - 1].saturating_add(insert), self.starts[cur][slot - 1]);
+                        options[1] = (
+                            self.rows[cur][slot - 1].saturating_add(insert),
+                            self.starts[cur][slot - 1],
+                        );
                     }
-                    if i > 1 && j > 1 && q != h && q == self.hay[j - 2].lower && self.needle[i - 2] == h && letter(q) && letter(h) {
-                        options[2] = (self.rows[back][slot].saturating_add(1), self.starts[back][slot]);
+                    if i > 1
+                        && j > 1
+                        && q != h
+                        && q == self.hay[j - 2].lower
+                        && self.needle[i - 2] == h
+                        && letter(q)
+                        && letter(h)
+                    {
+                        options[2] = (
+                            self.rows[back][slot].saturating_add(1),
+                            self.starts[back][slot],
+                        );
                     }
                     // The diagonal step is weighed first, then the gap, then the insert, then the swap, as the full table weighed them.
                     let (diag, rest) = (options[0], [best, options[1], options[2]]);
@@ -201,12 +243,20 @@ impl Matcher {
             was_over = over;
         }
         let last = m % 3;
-        let ends = (0..w).map(|slot| (slot, m as isize + self.diags[slot])).filter(|&(_, j)| (1..=n).contains(&j));
+        let ends = (0..w)
+            .map(|slot| (slot, m as isize + self.diags[slot]))
+            .filter(|&(_, j)| (1..=n).contains(&j));
         let (slot, end) = ends.min_by_key(|&(slot, j)| (self.rows[last][slot], j))?;
         let edits = self.rows[last][slot];
         (edits <= budget).then(|| {
             let start = self.starts[last][slot];
-            (edits as u8, Run { start, len: end as usize - start })
+            (
+                edits as u8,
+                Run {
+                    start,
+                    len: end as usize - start,
+                },
+            )
         })
     }
 }

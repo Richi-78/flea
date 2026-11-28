@@ -28,14 +28,22 @@ impl Summon {
 
     pub fn at(state_dir: &Path) -> Summon {
         let dir = state_dir.join(DIR);
-        Summon { piles: dir.join(PILES), summon: dir.join(SUMMON), lock: dir.join(LOCK) }
+        Summon {
+            piles: dir.join(PILES),
+            summon: dir.join(SUMMON),
+            lock: dir.join(LOCK),
+        }
     }
 
     // The bind writes a count rather than a state, so the card and the file can never disagree about
     // whether the shelf is open: every write is one ring of the bell. The read and the write are one
     // step under the lock, or two presses in flight both read the same count and one press is lost.
     pub fn ring(&self) -> Result<u64, String> {
-        uistore::make_dir(self.summon.parent().ok_or("the shelf has no folder to write in")?)?;
+        uistore::make_dir(
+            self.summon
+                .parent()
+                .ok_or("the shelf has no folder to write in")?,
+        )?;
         let lock = self.take()?;
         crate::persistdoc::read(&self.summon, crate::persistdoc::summon)?;
         let next = self.rings() + 1;
@@ -54,12 +62,20 @@ impl Summon {
     // is not the answer to that question. The lock goes when this process does, either way.
     fn give_back(&self, lock: fs::File) {
         if let Err(e) = uistore::unlock(&lock) {
-            eprintln!("flea: {} could not be unlocked: {}", self.lock.display(), io_message(&e));
+            eprintln!(
+                "flea: {} could not be unlocked: {}",
+                self.lock.display(),
+                io_message(&e)
+            );
         }
     }
 
     pub fn rings(&self) -> u64 {
-        read_doc(&self.summon, crate::persistdoc::summon).get("summon").and_then(Json::as_f64).map(|n| n as u64).unwrap_or(0)
+        read_doc(&self.summon, crate::persistdoc::summon)
+            .get("summon")
+            .and_then(Json::as_f64)
+            .map(|n| n as u64)
+            .unwrap_or(0)
     }
 
     // Read by this file's own tests, which write a pile file the verbs then have to survive.
@@ -81,11 +97,21 @@ impl Summon {
         if items.is_empty() {
             return Ok(());
         }
-        uistore::make_dir(self.piles.parent().ok_or("the shelf has no folder to write in")?)?;
+        uistore::make_dir(
+            self.piles
+                .parent()
+                .ok_or("the shelf has no folder to write in")?,
+        )?;
         let lock = self.take()?;
         crate::persistdoc::read(&self.piles, crate::persistdoc::piles)?;
         let mut piles = self.piles();
-        piles.insert(0, Json::Obj(vec![("at".to_string(), Json::Num(at_ms.to_string())), ("items".to_string(), Json::Arr(items))]));
+        piles.insert(
+            0,
+            Json::Obj(vec![
+                ("at".to_string(), Json::Num(at_ms.to_string())),
+                ("items".to_string(), Json::Arr(items)),
+            ]),
+        );
         piles.truncate(KEPT_PILES);
         let written = self.write(piles);
         self.give_back(lock);
@@ -95,7 +121,11 @@ impl Summon {
     // Taking a pile out of the history is what restoring it means: the same pile cannot be restored
     // twice from one entry, and what it replaces takes its place in the list.
     pub fn restore_pile(&self, index: usize) -> Result<Vec<Json>, String> {
-        uistore::make_dir(self.piles.parent().ok_or("the shelf has no folder to write in")?)?;
+        uistore::make_dir(
+            self.piles
+                .parent()
+                .ok_or("the shelf has no folder to write in")?,
+        )?;
         let lock = self.take()?;
         crate::persistdoc::read(&self.piles, crate::persistdoc::piles)?;
         let mut piles = self.piles();
@@ -107,7 +137,11 @@ impl Summon {
         let written = self.write(piles);
         self.give_back(lock);
         written?;
-        Ok(taken.get("items").and_then(Json::as_array).map(<[Json]>::to_vec).unwrap_or_default())
+        Ok(taken
+            .get("items")
+            .and_then(Json::as_array)
+            .map(<[Json]>::to_vec)
+            .unwrap_or_default())
     }
 
     fn write(&self, piles: Vec<Json>) -> Result<(), String> {
@@ -138,10 +172,16 @@ pub fn clear() -> i32 {
             // The pile lock was given up between the two writes, so anything added in that window
             // is named rather than quietly replaced by the pile going back.
             Ok(added) if !added.is_empty() => {
-                eprintln!("flea: the pile went back over {} the shelf had taken since", added.len());
+                eprintln!(
+                    "flea: the pile went back over {} the shelf had taken since",
+                    added.len()
+                );
             }
             Ok(_) => {}
-            Err(back) => eprintln!("flea: the pile could not be kept and could not be put back ({})", back),
+            Err(back) => eprintln!(
+                "flea: the pile could not be kept and could not be put back ({})",
+                back
+            ),
         }
         return failed(&e);
     }
@@ -189,22 +229,33 @@ pub fn restore_at(index: usize) -> Result<usize, String> {
         }
     };
     if let Err(e) = summon.keep(was, now_ms()) {
-        return Err(format!("the pile is on the shelf, and what it replaced could not be kept ({})", e));
+        return Err(format!(
+            "the pile is on the shelf, and what it replaced could not be kept ({})",
+            e
+        ));
     }
     Ok(count)
 }
 
 // Both halves refused the pile: the shelf would not take it and the history would not keep it either.
 fn pile_lost(back: &str) -> String {
-    format!("the pile could not be restored, and it could not go back into the history ({})", back)
+    format!(
+        "the pile could not be restored, and it could not go back into the history ({})",
+        back
+    )
 }
 
 // The card's menu numbers its rows from one, so the argument is 1-based and the history is not.
 pub fn chosen_index(rest: &[String]) -> Result<usize, String> {
-    let Some(asked) = rest.first() else { return Ok(0) };
+    let Some(asked) = rest.first() else {
+        return Ok(0);
+    };
     match asked.parse::<usize>() {
         Ok(n) if n >= 1 => Ok(n - 1),
-        _ => Err(format!("shelf restore takes a pile number from 1, and {} is not one", asked)),
+        _ => Err(format!(
+            "shelf restore takes a pile number from 1, and {} is not one",
+            asked
+        )),
     }
 }
 
@@ -216,7 +267,11 @@ pub fn piles() -> i32 {
     };
     for pile in summon.piles() {
         let at = pile.get("at").and_then(Json::as_f64).unwrap_or(0.0) as u64;
-        let count = pile.get("items").and_then(Json::as_array).map(<[Json]>::len).unwrap_or(0);
+        let count = pile
+            .get("items")
+            .and_then(Json::as_array)
+            .map(<[Json]>::len)
+            .unwrap_or(0);
         println!("{} {}", at, count);
     }
     0
@@ -252,8 +307,14 @@ pub fn summon_chord(config: &str) -> Option<String> {
         if line.starts_with("--") || !line.contains("shelf toggle") {
             continue;
         }
-        let Some(chord) = line.split('"').nth(1) else { continue };
-        let spelled: String = chord.split('+').map(|part| part.trim().to_lowercase()).collect::<Vec<_>>().join("+");
+        let Some(chord) = line.split('"').nth(1) else {
+            continue;
+        };
+        let spelled: String = chord
+            .split('+')
+            .map(|part| part.trim().to_lowercase())
+            .collect::<Vec<_>>()
+            .join("+");
         if !spelled.is_empty() {
             return Some(spelled);
         }

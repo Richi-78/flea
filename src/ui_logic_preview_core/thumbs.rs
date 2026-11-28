@@ -13,7 +13,9 @@ pub enum Entry {
 
 impl Entry {
     // Asked and not answered yet; only these have a job to cancel.
-    pub fn pending(&self) -> bool { matches!(self, Entry::Asked | Entry::CacheAsked) }
+    pub fn pending(&self) -> bool {
+        matches!(self, Entry::Asked | Entry::CacheAsked)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -71,7 +73,9 @@ pub fn allowed(row: Option<&Row>, mode: Mode) -> bool {
     mode != Mode::Images || row.icon == "image-x-generic" || row.appimage
 }
 
-fn row_at(rows: &[Row], held: usize, at: usize) -> Option<&Row> { at.checked_sub(held).and_then(|i| rows.get(i)) }
+fn row_at(rows: &[Row], held: usize, at: usize) -> Option<&Row> {
+    at.checked_sub(held).and_then(|i| rows.get(i))
+}
 
 impl Map {
     // Only visible rows, only rows the backend called thumbnailable, only rows never asked.
@@ -85,10 +89,18 @@ impl Map {
             }
             at += 1;
         }
-        let mut pending: Vec<usize> = self.file.iter().filter(|(_, e)| e.pending()).map(|(k, _)| *k).collect();
+        let mut pending: Vec<usize> = self
+            .file
+            .iter()
+            .filter(|(_, e)| e.pending())
+            .map(|(k, _)| *k)
+            .collect();
         pending.sort_unstable();
         for at in pending {
-            if (at as i64) < first as i64 || at as i64 > last || !allowed(row_at(rows, held, at), mode) {
+            if (at as i64) < first as i64
+                || at as i64 > last
+                || !allowed(row_at(rows, held, at), mode)
+            {
                 plan.drop.push(at);
             }
         }
@@ -114,7 +126,11 @@ impl Map {
         for row in &work.drop {
             self.forget(*row);
         }
-        let mark = if work.cache_only { Entry::CacheAsked } else { Entry::Asked };
+        let mark = if work.cache_only {
+            Entry::CacheAsked
+        } else {
+            Entry::Asked
+        };
         for row in &work.ask {
             self.file.insert(*row, mark.clone());
             self.order.push(*row);
@@ -147,15 +163,29 @@ impl Map {
     }
 
     // Answered with nothing, which is not the same as not answered yet.
-    pub fn refused(&self, row: usize) -> bool { matches!(self.file.get(&row), Some(Entry::File(f)) if f.is_empty()) }
+    pub fn refused(&self, row: usize) -> bool {
+        matches!(self.file.get(&row), Some(Entry::File(f)) if f.is_empty())
+    }
 
     // A live answer re-lists rows: each finished thumbnail follows its row, by name, to its new index.
-    pub fn carried(&self, old_rows: &[Row], old_held: usize, new_rows: &[Row], new_held: usize) -> Map {
-        let at: HashMap<&str, usize> =
-            new_rows.iter().enumerate().filter(|(_, r)| r.thumbnailable).map(|(j, r)| (r.name.as_str(), new_held + j)).collect();
+    pub fn carried(
+        &self,
+        old_rows: &[Row],
+        old_held: usize,
+        new_rows: &[Row],
+        new_held: usize,
+    ) -> Map {
+        let at: HashMap<&str, usize> = new_rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.thumbnailable)
+            .map(|(j, r)| (r.name.as_str(), new_held + j))
+            .collect();
         let mut next = Map::default();
         for index in &self.order {
-            let (Some(Entry::File(file)), Some(row)) = (self.file.get(index), row_at(old_rows, old_held, *index)) else {
+            let (Some(Entry::File(file)), Some(row)) =
+                (self.file.get(index), row_at(old_rows, old_held, *index))
+            else {
                 continue;
             };
             if file.is_empty() {
@@ -182,8 +212,19 @@ impl Map {
     }
 
     // The thumbed line's record: a cache-only miss on a generating class returns to unasked.
-    pub fn thumb_reply(&mut self, row: usize, file: &str, cap: usize, known: bool, storage_class: &str, switches: &ClassSwitches) -> bool {
-        if file.is_empty() && self.file.get(&row) == Some(&Entry::CacheAsked) && (!known || !cache_only(storage_class, switches)) {
+    pub fn thumb_reply(
+        &mut self,
+        row: usize,
+        file: &str,
+        cap: usize,
+        known: bool,
+        storage_class: &str,
+        switches: &ClassSwitches,
+    ) -> bool {
+        if file.is_empty()
+            && self.file.get(&row) == Some(&Entry::CacheAsked)
+            && (!known || !cache_only(storage_class, switches))
+        {
             self.miss(row, true, cap);
             return true;
         }
@@ -194,7 +235,9 @@ impl Map {
 
 // How much a picture may be enlarged to fit its box, and never past limit.
 pub fn fit_scale(box_w: f64, box_h: f64, width: f64, height: f64, limit: f64) -> f64 {
-    limit.min(box_w / width.max(1.0)).min(box_h / height.max(1.0))
+    limit
+        .min(box_w / width.max(1.0))
+        .min(box_h / height.max(1.0))
 }
 
 // A cache file stands in for its original, so it is enlarged at most to the original's own size.
@@ -212,7 +255,14 @@ pub fn thumb_limit(thumb_w: f64, thumb_h: f64, original_w: f64, original_h: f64)
 }
 
 // A video poster and a vector fill the frame; a raster image keeps the never-enlarge cap (v0.3.12).
-pub fn preview_limit(is_video: bool, vector: bool, thumb_w: f64, thumb_h: f64, original_w: f64, original_h: f64) -> f64 {
+pub fn preview_limit(
+    is_video: bool,
+    vector: bool,
+    thumb_w: f64,
+    thumb_h: f64,
+    original_w: f64,
+    original_h: f64,
+) -> f64 {
     if is_video || vector {
         return f64::INFINITY;
     }

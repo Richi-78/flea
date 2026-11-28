@@ -6,8 +6,13 @@ use crate::jsondoc::Json;
 
 /// The whole-disk node a partition powers off through, or "" for a path that names none.
 pub fn power_off_disk(device: &str) -> String {
-    for split in (0..device.len()).rev().filter(|at| device.is_char_boundary(*at)) {
-        let Some(end) = disk_name_end(&device[..split]) else { continue };
+    for split in (0..device.len())
+        .rev()
+        .filter(|at| device.is_char_boundary(*at))
+    {
+        let Some(end) = disk_name_end(&device[..split]) else {
+            continue;
+        };
         if end != split {
             continue;
         }
@@ -52,7 +57,10 @@ fn disk_name_end(text: &str) -> Option<usize> {
 
 /// The sysfs block name of a disk path, "" when it is not under /dev.
 pub fn sys_base(disk: &str) -> String {
-    disk.strip_prefix("/dev/").filter(|s| !s.is_empty() && !s.contains('\n')).unwrap_or("").to_string()
+    disk.strip_prefix("/dev/")
+        .filter(|s| !s.is_empty() && !s.contains('\n'))
+        .unwrap_or("")
+        .to_string()
 }
 
 /// The written-sector counter, field seven of /sys/block/<disk>/stat, "" when short.
@@ -74,23 +82,40 @@ pub fn power_off_queue(listing: &str, disk: &str, entries: &[RailEntry]) -> Vec<
         None => entries
             .iter()
             .filter(|r| r.kind == Kind::Volume && r.mounted && power_off_disk(&r.device) == disk)
-            .map(|r| RailEntry { device: r.device.clone(), path: r.path.clone(), ..RailEntry::default() })
+            .map(|r| RailEntry {
+                device: r.device.clone(),
+                path: r.path.clone(),
+                ..RailEntry::default()
+            })
             .collect(),
         Some(nodes) => {
             let mut out = Vec::new();
-            for node in nodes.iter().filter(|n| has(n, "name") && power_off_disk(&device_path(n)) == disk) {
+            for node in nodes
+                .iter()
+                .filter(|n| has(n, "name") && power_off_disk(&device_path(n)) == disk)
+            {
                 collect_mounted(node, &mut out);
             }
             out
         }
     };
-    dedupe(rows).into_iter().map(|r| Queued { device: r.device, path: r.path }).collect()
+    dedupe(rows)
+        .into_iter()
+        .map(|r| Queued {
+            device: r.device,
+            path: r.path,
+        })
+        .collect()
 }
 
 fn collect_mounted(node: &Json, out: &mut Vec<RailEntry>) {
     let point = mount_of(node);
     if !point.is_empty() && !holds_root(node) && !is_system_mount_only(node) {
-        out.push(RailEntry { device: device_path(node), path: point, ..RailEntry::default() });
+        out.push(RailEntry {
+            device: device_path(node),
+            path: point,
+            ..RailEntry::default()
+        });
     }
     for kid in children(node) {
         collect_mounted(kid, out);
@@ -100,8 +125,14 @@ fn collect_mounted(node: &Json, out: &mut Vec<RailEntry>) {
 /// Every top lsblk node whose tree holds `device`, so an open crypt or a spanned array names each drive it sits on.
 /// {"blockdevices":[{"path":"/dev/sdb","children":[{"path":"/dev/sdb2","children":[{"path":"/dev/mapper/luks-x"}]}]}]}
 pub fn drives_holding(listing: &str, device: &str) -> Vec<String> {
-    let Some(nodes) = parse_nodes(listing) else { return Vec::new() };
-    nodes.iter().filter(|n| holds_device(n, device)).map(device_path).collect()
+    let Some(nodes) = parse_nodes(listing) else {
+        return Vec::new();
+    };
+    nodes
+        .iter()
+        .filter(|n| holds_device(n, device))
+        .map(device_path)
+        .collect()
 }
 
 fn holds_device(node: &Json, device: &str) -> bool {
@@ -118,7 +149,9 @@ pub fn eject_command(entry: &RailEntry) -> Vec<String> {
     if !entry.loop_device {
         return owned(&["gio", "mount", "-e", path]);
     }
-    let Some(name) = loop_name(&entry.device) else { return owned(&["gio", "mount", "-u", path]) };
+    let Some(name) = loop_name(&entry.device) else {
+        return owned(&["gio", "mount", "-u", path]);
+    };
     let script = format!(
         "{}{}{}{}{}",
         "autoclear=$(cat -- \"$4\" 2>/dev/null) || autoclear=; before=$(cat -- \"$3\" 2>/dev/null); ",
@@ -135,12 +168,18 @@ pub fn eject_command(entry: &RailEntry) -> Vec<String> {
 
 fn loop_name(device: &str) -> Option<&str> {
     let rest = device.strip_prefix("/dev/")?;
-    let digits = rest.strip_prefix("loop")?.bytes().take_while(u8::is_ascii_digit).count();
+    let digits = rest
+        .strip_prefix("loop")?
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
     if digits == 0 {
         return None;
     }
     let (name, tail) = rest.split_at(4 + digits);
-    let part = tail.strip_prefix('p').map(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
+    let part = tail
+        .strip_prefix('p')
+        .map(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
     (tail.is_empty() || part == Some(true)).then_some(name)
 }
 
@@ -163,14 +202,25 @@ pub fn mount_error(op: Op, exit_code: i32, stderr: &str, label: &str) -> Option<
         return None;
     } else if any(&["busy", "in use"]) {
         "device.busy"
-    } else if any(&["not authorized", "not allowed", "refused", "dismissed", "no authentication", "auth"]) {
+    } else if any(&[
+        "not authorized",
+        "not allowed",
+        "refused",
+        "dismissed",
+        "no authentication",
+        "auth",
+    ]) {
         match op {
             Op::Unmount => "device.unmount_refused",
             Op::Eject => "device.eject_refused",
             Op::Mount => "device.mount_refused",
         }
     } else if any(&["no volume", "no medium", "no media", "empty", "no device"]) {
-        if any(&["medium", "media", "empty"]) { "device.no_disc" } else { "device.not_mountable" }
+        if any(&["medium", "media", "empty"]) {
+            "device.no_disc"
+        } else {
+            "device.not_mountable"
+        }
     } else if op == Op::Mount && (any(&DAMAGED) || cant_read_superblock(&text)) {
         "device.damaged"
     } else {
@@ -183,7 +233,12 @@ pub fn mount_error(op: Op, exit_code: i32, stderr: &str, label: &str) -> Option<
     Some(Note::new(key, &[label]))
 }
 
-const DAMAGED: [&str; 4] = ["wrong fs type", "bad superblock", "unknown filesystem type", "structure needs cleaning"];
+const DAMAGED: [&str; 4] = [
+    "wrong fs type",
+    "bad superblock",
+    "unknown filesystem type",
+    "structure needs cleaning",
+];
 
 fn cant_read_superblock(text: &str) -> bool {
     text.match_indices("can").any(|(at, _)| {
@@ -194,8 +249,16 @@ fn cant_read_superblock(text: &str) -> bool {
 
 /// gio's own reason as one detail line, its gio, uri and "Error mounting X at Y" leads stripped.
 pub fn mount_detail(stderr: &str) -> String {
-    let joined = stderr.split('\n').map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
-    let text = joined.strip_prefix("gio:").map(str::trim_start).unwrap_or(&joined);
+    let joined = stderr
+        .split('\n')
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let text = joined
+        .strip_prefix("gio:")
+        .map(str::trim_start)
+        .unwrap_or(&joined);
     let text = strip_uri_lead(text);
     strip_error_lead(text).trim().to_string()
 }
@@ -204,10 +267,14 @@ fn strip_uri_lead(text: &str) -> &str {
     let scheme = text.find("://").filter(|&mark| {
         let head = &text[..mark];
         head.starts_with(|c: char| c.is_ascii_alphabetic())
-            && head.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+            && head
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
     });
     let Some(mark) = scheme else { return text };
-    let Some(space) = text.find(char::is_whitespace) else { return text };
+    let Some(space) = text.find(char::is_whitespace) else {
+        return text;
+    };
     if space < mark + 4 || !text[..space].ends_with(':') {
         return text;
     }
@@ -216,12 +283,16 @@ fn strip_uri_lead(text: &str) -> &str {
 
 fn strip_error_lead(text: &str) -> &str {
     let lead = ["Error mounting ", "Error unmounting ", "Error ejecting "];
-    let Some(rest) = lead.iter().find_map(|l| text.strip_prefix(l)) else { return text };
+    let Some(rest) = lead.iter().find_map(|l| text.strip_prefix(l)) else {
+        return text;
+    };
     let token = rest.find(char::is_whitespace).unwrap_or(rest.len());
     for end in (1..=token).rev().filter(|e| rest.is_char_boundary(*e)) {
         let after = &rest[end..];
         if let Some(tail) = after.strip_prefix(" at ") {
-            let found = tail.match_indices(':').find(|(at, _)| tail[at + 1..].starts_with(char::is_whitespace));
+            let found = tail
+                .match_indices(':')
+                .find(|(at, _)| tail[at + 1..].starts_with(char::is_whitespace));
             if let Some((at, _)) = found {
                 return tail[at + 1..].trim_start();
             }

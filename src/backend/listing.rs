@@ -1,8 +1,8 @@
 // One buffer plus a span each, see AGENTS.md "Why the listing is an arena".
+use super::scan::{S_IFMT, S_IFREG};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
-use super::scan::{S_IFMT, S_IFREG};
 
 // One gio row's figures in 24 bytes, keyed by its span's name offset, which every sort carries along.
 #[derive(Clone, Copy, Debug)]
@@ -54,8 +54,16 @@ impl Listing {
 
     // A result list sized to its rows: a short answer's arena stays under the mmap threshold, so it costs no mmap.
     pub fn with_reserve(names: usize, rows: usize) -> Listing {
-        Listing { outline_open: Default::default(), outline_watches: Vec::new(), names: String::with_capacity(names), spans: Vec::with_capacity(rows),
-            gio_meta: Vec::new(), gio_targets: Vec::new(), base_dev: 0, thread_hint: OnceLock::new() }
+        Listing {
+            outline_open: Default::default(),
+            outline_watches: Vec::new(),
+            names: String::with_capacity(names),
+            spans: Vec::with_capacity(rows),
+            gio_meta: Vec::new(),
+            gio_targets: Vec::new(),
+            base_dev: 0,
+            thread_hint: OnceLock::new(),
+        }
     }
 
     // corner: u32 offsets cap the arena at 4 GiB of names, see AGENTS.md.
@@ -95,18 +103,29 @@ impl Listing {
     // A cached gio row by its listing index: the span's offset binary searched in build order.
     pub fn gio_for(&self, i: usize) -> Option<&GioMeta> {
         let off = self.spans.get(i)?.off;
-        self.gio_meta.binary_search_by_key(&off, |m| m.name_off).ok().map(|at| &self.gio_meta[at])
+        self.gio_meta
+            .binary_search_by_key(&off, |m| m.name_off)
+            .ok()
+            .map(|at| &self.gio_meta[at])
     }
 
     // A cached symlink's target by the same offset; empty for every other row.
     pub fn gio_target(&self, name_off: u32) -> &str {
-        self.gio_targets.binary_search_by_key(&name_off, |t| t.name_off).ok().map(|at| self.gio_targets[at].target.as_str()).unwrap_or("")
+        self.gio_targets
+            .binary_search_by_key(&name_off, |t| t.name_off)
+            .ok()
+            .map(|at| self.gio_targets[at].target.as_str())
+            .unwrap_or("")
     }
 
     // The first row that is a plain file, never a folder, symlink or special file a gvfs row names by its mode.
     pub fn first_plain_file(&self) -> Option<&str> {
         (0..self.len())
-            .find(|&i| !self.spans[i].is_dir && !self.spans[i].is_symlink && self.gio_for(i).is_none_or(|m| m.mode & S_IFMT == S_IFREG))
+            .find(|&i| {
+                !self.spans[i].is_dir
+                    && !self.spans[i].is_symlink
+                    && self.gio_for(i).is_none_or(|m| m.mode & S_IFMT == S_IFREG)
+            })
             .map(|i| self.name(i))
     }
 
@@ -124,18 +143,28 @@ impl Listing {
     // Sample input: on 668 rows with first 330, "/d/north-300.txt" at row 667 answers 338 and a name at row 167 answers 0.
     pub fn first_start(&self, base: &Path, select: Option<&str>, first: usize) -> usize {
         match select.and_then(|path| self.index_of(base, Path::new(path))) {
-            Some(at) if first > 0 && at >= first => at.saturating_sub(first / 2).min(self.len() - first),
+            Some(at) if first > 0 && at >= first => {
+                at.saturating_sub(first / 2).min(self.len() - first)
+            }
             _ => 0,
         }
     }
 
     pub fn indices_of<'a>(&self, base: &Path, paths: &'a [String]) -> Vec<(&'a str, usize)> {
-        let mut wanted: HashMap<std::borrow::Cow<'a, str>, &str> = paths.iter().filter_map(|path|
-            relative_name(base, Path::new(path)).map(|name| (name, path.as_str()))).collect();
+        let mut wanted: HashMap<std::borrow::Cow<'a, str>, &str> = paths
+            .iter()
+            .filter_map(|path| {
+                relative_name(base, Path::new(path)).map(|name| (name, path.as_str()))
+            })
+            .collect();
         let mut found = Vec::new();
         for index in 0..self.len() {
-            if let Some(path) = wanted.remove(self.name(index)) { found.push((path, index)); }
-            if wanted.is_empty() { break; }
+            if let Some(path) = wanted.remove(self.name(index)) {
+                found.push((path, index));
+            }
+            if wanted.is_empty() {
+                break;
+            }
         }
         found
     }
@@ -177,7 +206,9 @@ impl Listing {
     // Cached per listing, and only a slow pass asks: one stat of the folder and one mountinfo read, never a statfs.
     pub fn threaded_cached(&self, base: &Path) -> bool {
         *self.thread_hint.get_or_init(|| {
-            let dev = std::fs::metadata(base).map(|m| std::os::unix::fs::MetadataExt::dev(&m)).unwrap_or(0);
+            let dev = std::fs::metadata(base)
+                .map(|m| std::os::unix::fs::MetadataExt::dev(&m))
+                .unwrap_or(0);
             let body = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
             decide(dev, &body)
         })
@@ -217,8 +248,15 @@ mod tests {
     #[test]
     fn symlink_type_uses_the_existing_span_padding() {
         #[allow(dead_code)]
-        struct OriginalSpan { off: u32, len: u32, is_dir: bool }
-        assert_eq!(std::mem::size_of::<Span>(), std::mem::size_of::<OriginalSpan>());
+        struct OriginalSpan {
+            off: u32,
+            len: u32,
+            is_dir: bool,
+        }
+        assert_eq!(
+            std::mem::size_of::<Span>(),
+            std::mem::size_of::<OriginalSpan>()
+        );
     }
 
     #[test]
@@ -241,12 +279,26 @@ mod tests {
         l.push("link", false);
         l.spans[2].is_symlink = true;
         l.push("notes.txt", false);
-        l.gio_meta.push(GioMeta { name_off: l.spans[1].off, mode: 0o10644, size: 0, mtime: 0 });
-        l.gio_meta.push(GioMeta { name_off: l.spans[3].off, mode: 0o100644, size: 3, mtime: 0 });
+        l.gio_meta.push(GioMeta {
+            name_off: l.spans[1].off,
+            mode: 0o10644,
+            size: 0,
+            mtime: 0,
+        });
+        l.gio_meta.push(GioMeta {
+            name_off: l.spans[3].off,
+            mode: 0o100644,
+            size: 3,
+            mtime: 0,
+        });
         assert_eq!(l.first_plain_file(), Some("notes.txt"));
         let mut folders = Listing::new();
         folders.push("only", true);
-        assert_eq!(folders.first_plain_file(), None, "a folder of folders has no file to open");
+        assert_eq!(
+            folders.first_plain_file(),
+            None,
+            "a folder of folders has no file to open"
+        );
     }
 
     #[test]
@@ -261,42 +313,92 @@ mod tests {
         let mut listing = Listing::new();
         listing.push("first.txt", false);
         listing.push("sub/selected.txt", false);
-        assert_eq!(listing.index_of(base, Path::new("/listing/sub/selected.txt")), Some(1));
+        assert_eq!(
+            listing.index_of(base, Path::new("/listing/sub/selected.txt")),
+            Some(1)
+        );
         listing.spans.reverse();
-        assert_eq!(listing.index_of(base, Path::new("/listing/sub/selected.txt")), Some(0));
-        for path in ["", "sub/selected.txt", "/listing", "/listing/missing", "/listing-other/first.txt", "/listing/../listing/first.txt"] {
+        assert_eq!(
+            listing.index_of(base, Path::new("/listing/sub/selected.txt")),
+            Some(0)
+        );
+        for path in [
+            "",
+            "sub/selected.txt",
+            "/listing",
+            "/listing/missing",
+            "/listing-other/first.txt",
+            "/listing/../listing/first.txt",
+        ] {
             assert_eq!(listing.index_of(base, Path::new(path)), None, "{path}");
         }
-        assert_eq!(listing.index_of(Path::new(""), Path::new("/first.txt")), None);
+        assert_eq!(
+            listing.index_of(Path::new(""), Path::new("/first.txt")),
+            None
+        );
     }
 
     #[test]
     fn a_select_past_the_first_window_moves_the_window_onto_it() {
         let base = Path::new("/d");
         let mut listing = Listing::new();
-        for i in 0..668 { listing.push(&format!("row-{i:03}"), false); }
+        for i in 0..668 {
+            listing.push(&format!("row-{i:03}"), false);
+        }
         assert_eq!(listing.first_start(base, None, 330), 0);
-        assert_eq!(listing.first_start(base, Some("/d/row-167"), 330), 0, "a row inside the first window keeps row 0");
+        assert_eq!(
+            listing.first_start(base, Some("/d/row-167"), 330),
+            0,
+            "a row inside the first window keeps row 0"
+        );
         assert_eq!(listing.first_start(base, Some("/d/row-329"), 330), 0);
-        assert_eq!(listing.first_start(base, Some("/d/row-330"), 330), 165, "the first row past it sits mid-window");
+        assert_eq!(
+            listing.first_start(base, Some("/d/row-330"), 330),
+            165,
+            "the first row past it sits mid-window"
+        );
         assert_eq!(listing.first_start(base, Some("/d/row-400"), 330), 235);
-        assert_eq!(listing.first_start(base, Some("/d/row-667"), 330), 338, "the last row clamps to a full window");
+        assert_eq!(
+            listing.first_start(base, Some("/d/row-667"), 330),
+            338,
+            "the last row clamps to a full window"
+        );
         for path in ["/d/missing", "/e/row-400", "row-400", ""] {
             assert_eq!(listing.first_start(base, Some(path), 330), 0, "{path}");
         }
-        assert_eq!(listing.first_start(base, Some("/d/row-400"), 0), 0, "a list asking no rows starts nowhere else");
+        assert_eq!(
+            listing.first_start(base, Some("/d/row-400"), 0),
+            0,
+            "a list asking no rows starts nowhere else"
+        );
         assert_eq!(listing.first_start(base, Some("/d/row-400"), 1), 400);
     }
 
     #[test]
     fn batched_lookup_scans_names_once_and_deduplicates_matches() {
         let mut listing = Listing::new();
-        for name in ["a", "sub/b", "quote\"\n"] { listing.push(name, false); }
-        let paths = ["/listing/sub/b", "/listing/missing", "/listing/a", "/listing/a",
-            "/listing/../listing/a", "/listing-other/a", "a", "/listing/quote\"\n"]
-            .map(String::from);
-        assert_eq!(listing.indices_of(Path::new("/listing"), &paths),
-            vec![("/listing/a", 0), ("/listing/sub/b", 1), ("/listing/quote\"\n", 2)]);
+        for name in ["a", "sub/b", "quote\"\n"] {
+            listing.push(name, false);
+        }
+        let paths = [
+            "/listing/sub/b",
+            "/listing/missing",
+            "/listing/a",
+            "/listing/a",
+            "/listing/../listing/a",
+            "/listing-other/a",
+            "a",
+            "/listing/quote\"\n",
+        ]
+        .map(String::from);
+        assert_eq!(
+            listing.indices_of(Path::new("/listing"), &paths),
+            vec![
+                ("/listing/a", 0),
+                ("/listing/sub/b", 1),
+                ("/listing/quote\"\n", 2)
+            ]
+        );
         assert!(listing.indices_of(Path::new("/listing"), &[]).is_empty());
         assert!(listing.indices_of(Path::new("relative"), &paths).is_empty());
     }
@@ -352,13 +454,22 @@ mod tests {
         let fuse = "32 1 0:46 / /media/cloud rw - fuse.rclone remote: rw\n";
         let mut l = Listing::new();
         l.base_dev = 0x811;
-        assert!(!l.threaded_cached_with(vfat), "a slow vfat pass stays serial");
+        assert!(
+            !l.threaded_cached_with(vfat),
+            "a slow vfat pass stays serial"
+        );
         let mut l = Listing::new();
         l.base_dev = 45;
-        assert!(l.threaded_cached_with(nfs), "a slow nfs pass keeps today's threads");
+        assert!(
+            l.threaded_cached_with(nfs),
+            "a slow nfs pass keeps today's threads"
+        );
         let mut l = Listing::new();
         l.base_dev = 46;
-        assert!(l.threaded_cached_with(fuse), "a slow fuse pass keeps today's threads");
+        assert!(
+            l.threaded_cached_with(fuse),
+            "a slow fuse pass keeps today's threads"
+        );
         let l = Listing::new();
         assert!(l.threaded_cached_with(vfat), "no match threads as today");
     }
@@ -367,10 +478,22 @@ mod tests {
     fn only_vfat_and_exfat_fstypes_stay_serial() {
         assert!(!threaded_for_fstype(Some("vfat")), "vfat stays serial");
         assert!(!threaded_for_fstype(Some("exfat")), "exfat stays serial");
-        assert!(threaded_for_fstype(Some("fuse")), "fuse keeps today's threads");
-        assert!(threaded_for_fstype(Some("cifs")), "cifs keeps today's threads");
-        assert!(threaded_for_fstype(Some("nfs")), "nfs keeps today's threads");
-        assert!(threaded_for_fstype(Some("ext4")), "ext4 keeps today's threads");
+        assert!(
+            threaded_for_fstype(Some("fuse")),
+            "fuse keeps today's threads"
+        );
+        assert!(
+            threaded_for_fstype(Some("cifs")),
+            "cifs keeps today's threads"
+        );
+        assert!(
+            threaded_for_fstype(Some("nfs")),
+            "nfs keeps today's threads"
+        );
+        assert!(
+            threaded_for_fstype(Some("ext4")),
+            "ext4 keeps today's threads"
+        );
         assert!(threaded_for_fstype(None), "unknown keeps today's threads");
     }
 
@@ -389,7 +512,11 @@ mod tests {
         for name in ["a", "b", "d"] {
             renamed.push(name, false);
         }
-        assert_eq!(changed_count(&old, &renamed), 2, "one added plus one removed");
+        assert_eq!(
+            changed_count(&old, &renamed),
+            2,
+            "one added plus one removed"
+        );
         let mut grown = Listing::new();
         for name in ["a", "b", "c", "d", "e"] {
             grown.push(name, false);

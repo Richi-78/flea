@@ -52,6 +52,8 @@ impl Shell {
 
     pub(crate) fn sync_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let side = self.focus_side;
+        let geometry = self.geometry(window);
+        let path_inset = geometry.rail.width;
         let Some(host) = self.panes[side].as_ref() else {
             return;
         };
@@ -134,7 +136,10 @@ impl Shell {
             }
             view.sync_frame(path_inputs);
         });
-        chrome.update(cx, |view, _| view.inputs = inputs);
+        chrome.update(cx, |view, _| {
+            view.inputs = inputs;
+            view.path_inset = path_inset;
+        });
         for side in 0..2 {
             if self.view == View::Dual && self.chrome.panes[side].is_none() {
                 let strip = cx.new(|_| PanePath {

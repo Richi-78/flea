@@ -1,9 +1,9 @@
 //! A depth-buffered software rasterizer for the 3D view, the rendered thumbnail and the terminal preview alike; faces are flat-shaded in 10% tone steps, lines are coverage anti-aliased, and every buffer is reused frame to frame.
 use super::camera::View;
 use super::color::{from_bytes, mix, tone_index, Ink, Palette, Rgb};
-use pixels::{pack, unpack};
 use super::scene::{Edge, PlateRect, Scene, CELL_MM};
 use super::vec::{dot, V3};
+use pixels::{pack, unpack};
 use std::collections::HashMap;
 
 #[cfg(test)]
@@ -46,13 +46,19 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn new(scene: &Scene, palette: Palette) -> Self {
-        let normals = (0..scene.triangles.len()).map(|t| scene.normal(t)).collect();
+        let normals = (0..scene.triangles.len())
+            .map(|t| scene.normal(t))
+            .collect();
         let mut inks = vec![Ink::from_lit(palette.foreground)];
         let mut index: HashMap<[u8; 3], u32> = HashMap::new();
         let ink_of = (0..scene.triangles.len())
             .map(|t| match scene.colors.get(t).copied().flatten() {
                 Some(c) => {
-                    let key = if index.contains_key(&c) || index.len() < EXACT_INKS { c } else { c.map(|v| (v & 0xf0) | 0x08) };
+                    let key = if index.contains_key(&c) || index.len() < EXACT_INKS {
+                        c
+                    } else {
+                        c.map(|v| (v & 0xf0) | 0x08)
+                    };
                     *index.entry(key).or_insert_with(|| {
                         inks.push(Ink::from_lit(from_bytes(key)));
                         (inks.len() - 1) as u32
@@ -62,7 +68,12 @@ impl Prepared {
             })
             .collect();
         let tones = inks.iter().map(tone_table).collect();
-        Self { normals, ink_of, inks, tones }
+        Self {
+            normals,
+            ink_of,
+            inks,
+            tones,
+        }
     }
 }
 
@@ -121,19 +132,37 @@ pub struct Raster {
 
 // Whether face `f` of the plate starting at triangle `first` faces the viewer; an open edge's missing face never does.
 fn faces_front(front: &[bool], f: u32, first: usize) -> bool {
-    f != u32::MAX && (f as usize).checked_sub(first).and_then(|k| front.get(k).copied()).unwrap_or(false)
+    f != u32::MAX
+        && (f as usize)
+            .checked_sub(first)
+            .and_then(|k| front.get(k).copied())
+            .unwrap_or(false)
 }
 
 // The spacing in millimetres between drawn hairlines across `side`, stepping `across` with lines running `along`: a whole number of cells at least `GRID_MIN_PX` apart on screen and at most `GRID_MAX_LINES` a side; `None` draws only the plate's edge.
-fn grid_step(view: &View, basis: &super::camera::Basis, side: f32, across: V3, along: V3, ss: f32) -> Option<f32> {
+fn grid_step(
+    view: &View,
+    basis: &super::camera::Basis,
+    side: f32,
+    across: V3,
+    along: V3,
+    ss: f32,
+) -> Option<f32> {
     if !(side.is_finite() && side > 0.) {
         return None;
     }
     let screen = |v: V3| [view.scale * dot(v, basis.r), view.scale * dot(v, basis.u)];
     let (step, run) = (screen(across), screen(along));
     let length = (run[0] * run[0] + run[1] * run[1]).sqrt();
-    let apart = if length > 1e-6 { (step[0] * run[1] - step[1] * run[0]).abs() / length } else { (step[0] * step[0] + step[1] * step[1]).sqrt() } * CELL_MM;
-    let cells = (GRID_MIN_PX * ss / apart).max(side / CELL_MM / GRID_MAX_LINES).ceil().max(1.);
+    let apart = if length > 1e-6 {
+        (step[0] * run[1] - step[1] * run[0]).abs() / length
+    } else {
+        (step[0] * step[0] + step[1] * step[1]).sqrt()
+    } * CELL_MM;
+    let cells = (GRID_MIN_PX * ss / apart)
+        .max(side / CELL_MM / GRID_MAX_LINES)
+        .ceil()
+        .max(1.);
     (cells.is_finite() && apart.is_finite() && apart > 0.).then_some(cells * CELL_MM)
 }
 
@@ -151,7 +180,10 @@ impl Raster {
         let ss = ss.clamp(1, 4);
         let n = w * h * ss * ss;
         (self.w, self.h, self.ss) = (w, h, ss);
-        self.stats = Stats { samples: n, ..Stats::default() };
+        self.stats = Stats {
+            samples: n,
+            ..Stats::default()
+        };
         let grows = |cap: usize| usize::from(n > cap);
         self.stats.allocations += grows(self.color.capacity() / 4) + grows(self.depth.capacity());
         self.color.resize(n * 4, 0);
@@ -164,7 +196,14 @@ impl Raster {
     }
 
     /// Draws plate `plate` of `scene` through `view` into the sized buffers.
-    pub fn render(&mut self, scene: &Scene, prepared: &Prepared, plate: usize, view: &View, style: &Style) {
+    pub fn render(
+        &mut self,
+        scene: &Scene,
+        prepared: &Prepared,
+        plate: usize,
+        view: &View,
+        style: &Style,
+    ) {
         let view = self.sampled(view);
         self.clear(style);
         let basis = view.basis();
@@ -187,7 +226,12 @@ impl Raster {
     // The view in sample units.
     fn sampled(&self, view: &View) -> View {
         let ss = self.ss as f32;
-        View { scale: view.scale * ss, cx: view.cx * ss, cy: view.cy * ss, ..*view }
+        View {
+            scale: view.scale * ss,
+            cx: view.cx * ss,
+            cy: view.cy * ss,
+            ..*view
+        }
     }
 
     fn clear(&mut self, style: &Style) {
@@ -205,18 +249,39 @@ impl Raster {
     }
 
     // Projects every point and marks which of the plate's faces look at the viewer; answers the plate's triangles.
-    fn project(&mut self, scene: &Scene, prepared: &Prepared, plate: usize, view: &View, basis: &super::camera::Basis) -> std::ops::Range<usize> {
-        let grown = usize::from(scene.positions.len() > self.proj.capacity()) + usize::from(scene.triangles.len() > self.front.capacity());
+    fn project(
+        &mut self,
+        scene: &Scene,
+        prepared: &Prepared,
+        plate: usize,
+        view: &View,
+        basis: &super::camera::Basis,
+    ) -> std::ops::Range<usize> {
+        let grown = usize::from(scene.positions.len() > self.proj.capacity())
+            + usize::from(scene.triangles.len() > self.front.capacity());
         self.stats.allocations += grown;
         self.proj.clear();
-        self.proj.extend(scene.positions.iter().map(|&p| view.project(basis, p)));
+        self.proj
+            .extend(scene.positions.iter().map(|&p| view.project(basis, p)));
         let range = scene.plate_triangles(plate);
         self.front.clear();
-        self.front.extend(range.clone().map(|t| prepared.normals.get(t).is_some_and(|&n| dot(n, basis.d) > 1e-4)));
+        self.front.extend(range.clone().map(|t| {
+            prepared
+                .normals
+                .get(t)
+                .is_some_and(|&n| dot(n, basis.d) > 1e-4)
+        }));
         range
     }
 
-    fn faces(&mut self, scene: &Scene, prepared: &Prepared, range: std::ops::Range<usize>, view: &View, style: &Style) {
+    fn faces(
+        &mut self,
+        scene: &Scene,
+        prepared: &Prepared,
+        range: std::ops::Range<usize>,
+        view: &View,
+        style: &Style,
+    ) {
         let light = view.light();
         let role = tone_table(&Ink::from_lit(style.palette.foreground));
         // A NaN light mixes a NaN tone, which packs to black.
@@ -230,7 +295,8 @@ impl Raster {
                 i => prepared.tones.get(i as usize).unwrap_or(&role),
             };
             self.stats.triangles += 1;
-            let color = tone_index(dot(prepared.normals[t], light)).map_or(unlit, |step| tones[step]);
+            let color =
+                tone_index(dot(prepared.normals[t], light)).map_or(unlit, |step| tones[step]);
             let [a, b, c] = scene.triangles[t].map(|i| self.proj[i as usize]);
             self.triangle(a, b, c, color);
         }
@@ -262,15 +328,32 @@ impl Raster {
         }
     }
 
-    fn wire(&mut self, edges: &[Edge], view: &View, basis: &super::camera::Basis, first: usize, ink: Rgb) {
+    fn wire(
+        &mut self,
+        edges: &[Edge],
+        view: &View,
+        basis: &super::camera::Basis,
+        first: usize,
+        ink: Rgb,
+    ) {
         let ss = self.ss as f32;
         for pass in [false, true] {
             for e in edges {
-                let (f1, f2) = (faces_front(&self.front, e.f1, first), faces_front(&self.front, e.f2, first));
+                let (f1, f2) = (
+                    faces_front(&self.front, e.f1, first),
+                    faces_front(&self.front, e.f2, first),
+                );
                 let outline = e.f2 != u32::MAX && f1 != f2;
                 if (e.feature || outline) && (f1 || f2) == pass {
                     let (p, q) = (view.project(basis, e.a), view.project(basis, e.b));
-                    self.line(p, q, ss, ink, if pass { WIRE_SEEN } else { WIRE_HIDDEN }, false);
+                    self.line(
+                        p,
+                        q,
+                        ss,
+                        ink,
+                        if pass { WIRE_SEEN } else { WIRE_HIDDEN },
+                        false,
+                    );
                 }
             }
         }
@@ -317,8 +400,16 @@ impl Raster {
             return;
         }
         let steep = dy.abs() > dx.abs();
-        let (major, minor, (a0, a1), (b0, b1)) = if steep { (dy, dx, (p[1], q[1]), (p[0], q[0])) } else { (dx, dy, (p[0], q[0]), (p[1], q[1])) };
-        let slope = if major.abs() > 1e-6 { minor / major } else { 0. };
+        let (major, minor, (a0, a1), (b0, b1)) = if steep {
+            (dy, dx, (p[1], q[1]), (p[0], q[0]))
+        } else {
+            (dx, dy, (p[0], q[0]), (p[1], q[1]))
+        };
+        let slope = if major.abs() > 1e-6 {
+            minor / major
+        } else {
+            0.
+        };
         let half = width / 2. * (1. + slope * slope).sqrt();
         let (lo, hi) = (a0.min(a1), a0.max(a1));
         let limit = if steep { sh } else { sw } as f32;
@@ -327,15 +418,29 @@ impl Raster {
         let mut m = lo.floor().max(0.);
         while m < hi.ceil().min(limit) {
             let centre = m + 0.5;
-            let t = if major.abs() > 1e-6 { ((centre - a0) / (a1 - a0)).clamp(0., 1.) } else { 0. };
+            let t = if major.abs() > 1e-6 {
+                ((centre - a0) / (a1 - a0)).clamp(0., 1.)
+            } else {
+                0.
+            };
             let mid = b0 + (b1 - b0) * t;
             let z = p[2] + (q[2] - p[2]) * t;
             let mut n = (mid - half - 1.).floor().max(0.);
             while n <= (mid + half + 1.).ceil().min(across - 1.) {
                 let cover = (half + 0.5 - (n + 0.5 - mid).abs()).clamp(0., 1.);
                 if cover > 0. {
-                    let (x, y) = if steep { (n as usize, m as usize) } else { (m as usize, n as usize) };
-                    self.blend(y * sw + x, color, alpha * cover, depth.then_some(z), solid.filter(|_| cover == 1.));
+                    let (x, y) = if steep {
+                        (n as usize, m as usize)
+                    } else {
+                        (m as usize, n as usize)
+                    };
+                    self.blend(
+                        y * sw + x,
+                        color,
+                        alpha * cover,
+                        depth.then_some(z),
+                        solid.filter(|_| cover == 1.),
+                    );
                 }
                 n += 1.;
             }
@@ -360,7 +465,11 @@ impl Raster {
             return;
         }
         let (dst, da) = unpack(self.get(at));
-        let out = if da == 0. { color } else { mix(dst, color, alpha) };
+        let out = if da == 0. {
+            color
+        } else {
+            mix(dst, color, alpha)
+        };
         self.set(at, pack(out, da + alpha * (1. - da)));
     }
 }

@@ -1,6 +1,6 @@
+use super::sandbox::{BWRAP, BWRAP_FLAGS, CPU_SECONDS, PRLIMIT};
 use flea::bytename::ExactText as _;
 use std::path::Path;
-use super::sandbox::{BWRAP, BWRAP_FLAGS, CPU_SECONDS, PRLIMIT};
 
 // Chromium reserves large virtual ranges, so this still-image helper keeps the CPU cap without an address-space cap.
 pub fn wrap_html(inner: &[String], page: &Path, writable: &Path) -> Vec<String> {

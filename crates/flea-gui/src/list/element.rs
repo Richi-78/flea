@@ -6,7 +6,7 @@ use super::{
     columns::{Column, Layout},
     pane::Held,
     ListState, Metrics, Palette, RowStates, CACHE_SCREENS, CURSOR_WASH, CUT_DIM, GREY_CURSOR,
-    HOVER, MATCH_WASH,
+    HAIRLINE, HOVER, MATCH_WASH,
 };
 use crate::palette::Theme;
 use crate::row::{
@@ -89,6 +89,40 @@ pub struct Frame {
     // The row's span left of the scroll lane, and the caption size the loading bar takes its height from.
     row_width: f32,
     caption: f32,
+}
+
+// The first non-contiguous filename match is the visual seam between the literal and fuzzy groups.
+fn literal_name_match(name: &str, query: &str) -> bool {
+    !query.is_empty() && name.to_lowercase().contains(&query.to_lowercase())
+}
+
+fn fuzzy_section_starts(held: &Held, visible: &[Shown], at: usize, query: &str) -> bool {
+    if query.is_empty() || query.to_ascii_lowercase().contains("tag:") {
+        return false;
+    }
+    let literal = |name: &str| literal_name_match(name, query);
+    let current = visible[at].index;
+    if held.row(current).is_none_or(|row| literal(&row.name)) {
+        return false;
+    }
+    if at > 0 {
+        return held
+            .row(visible[at - 1].index)
+            .is_some_and(|row| literal(&row.name));
+    }
+    current > 0 && held.row(current - 1).is_none_or(|row| !literal(&row.name))
+}
+
+#[cfg(test)]
+mod fuzzy_section_tests {
+    use super::*;
+
+    #[test]
+    fn literal_filename_match_is_contiguous_and_case_insensitive() {
+        assert!(literal_name_match("_DSF5042.jpg", "_dsf5042"));
+        assert!(!literal_name_match("my_D_S_F_5_0_4_2.jpg", "_dsf5042"));
+        assert!(!literal_name_match("_DSF5042.jpg", ""));
+    }
 }
 
 // Whole cells of this advance in a width, the unit Format.middleElide() budgets in.
@@ -403,9 +437,21 @@ impl Element for ListElement {
                 bounds: state.drawn.mask,
             }),
             |window| {
-                for shown in &state.visible {
+                for (at, shown) in state.visible.iter().enumerate() {
                     let top = top_of(shown.view);
                     let height = px(grow.height(shown.view, row));
+                    if self.search_feedback.is_some()
+                        && fuzzy_section_starts(&self.held, &state.visible, at, &view.query)
+                    {
+                        let rule = px(1.0 / window.scale_factor());
+                        window.paint_quad(fill(
+                            Bounds::new(
+                                point(left + px(12.), top),
+                                size(bounds.size.width - px(24.), rule),
+                            ),
+                            palette.muted_frame.opacity(HAIRLINE),
+                        ));
+                    }
                     let ground = Bounds::new(point(left, top), size(bounds.size.width, height));
                     let s = shown.state;
                     // The cursor draws its rung alone on a marked row, so no plate stacks into a brighter band.

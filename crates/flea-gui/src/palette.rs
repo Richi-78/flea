@@ -143,11 +143,15 @@ impl Theme {
                 let state = std::env::var_os("XDG_STATE_HOME")
                     .filter(|value| !value.is_empty())
                     .map(std::path::PathBuf::from)
-                    .or_else(|| std::env::var_os("HOME").filter(|value| !value.is_empty())
-                        .map(|home| std::path::PathBuf::from(home).join(".local/state")))?;
+                    .or_else(|| {
+                        std::env::var_os("HOME")
+                            .filter(|value| !value.is_empty())
+                            .map(|home| std::path::PathBuf::from(home).join(".local/state"))
+                    })?;
                 Some(state.join("flea"))
             });
-        let text = root.map(|path| std::fs::read_to_string(path.join("theme/colors.toml")).unwrap_or_default())
+        let text = root
+            .map(|path| std::fs::read_to_string(path.join("theme/colors.toml")).unwrap_or_default())
             .unwrap_or_default();
         Self::from_text_observed(&text)
     }

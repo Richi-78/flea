@@ -2,37 +2,69 @@
 use super::thumbs::*;
 
 fn row(name: &str, thumbnailable: bool) -> Row {
-    Row { name: name.into(), thumbnailable, ..Default::default() }
+    Row {
+        name: name.into(),
+        thumbnailable,
+        ..Default::default()
+    }
 }
 
 fn image(thumbnailable: bool) -> Row {
-    Row { thumbnailable, icon: "image-x-generic".into(), ..Default::default() }
+    Row {
+        thumbnailable,
+        icon: "image-x-generic".into(),
+        ..Default::default()
+    }
 }
 
 fn video(thumbnailable: bool) -> Row {
-    Row { thumbnailable, icon: "video-x-generic".into(), ..Default::default() }
+    Row {
+        thumbnailable,
+        icon: "video-x-generic".into(),
+        ..Default::default()
+    }
 }
 
 fn ids(v: &[usize]) -> String {
-    v.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")
+    v.iter()
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 // A held window starting at 10, four rows, the third of which no thumbnailer declares.
 fn held_rows() -> Vec<Row> {
-    vec![row("a", true), row("b", true), row("c", false), row("d", true)]
+    vec![
+        row("a", true),
+        row("b", true),
+        row("c", false),
+        row("d", true),
+    ]
 }
 
 // JS Math.round for the non-negative sizes these checks use.
 fn drawn(scale: f64, w: f64, h: f64) -> String {
-    format!("{}x{}", (w * scale + 0.5).floor(), (h * scale + 0.5).floor())
+    format!(
+        "{}x{}",
+        (w * scale + 0.5).floor(),
+        (h * scale + 0.5).floor()
+    )
 }
 
 fn asked(ask: &[usize]) -> Plan {
-    Plan { ask: ask.to_vec(), drop: Vec::new(), cache_only: false }
+    Plan {
+        ask: ask.to_vec(),
+        drop: Vec::new(),
+        cache_only: false,
+    }
 }
 
 fn cache_asked(ask: &[usize]) -> Plan {
-    Plan { ask: ask.to_vec(), drop: Vec::new(), cache_only: true }
+    Plan {
+        ask: ask.to_vec(),
+        drop: Vec::new(),
+        cache_only: true,
+    }
 }
 
 // A state built from entries, in the order given, the way the JS checks build {file, order}.
@@ -76,7 +108,10 @@ fn switching_policy_cancels_only_what_it_must() {
     // policy changes preserve completed cached thumbnails
     assert_eq!(pending.file_for(402), "/cache/402.png");
     // reenabling media requests cancelled work without regenerating completed work
-    assert_eq!(ids(&pending.plan(&policy_rows, 400, 400, 402, Mode::Media).ask), "400,401");
+    assert_eq!(
+        ids(&pending.plan(&policy_rows, 400, 400, 402, Mode::Media).ask),
+        "400,401"
+    );
 }
 
 #[test]
@@ -113,7 +148,10 @@ fn viewport_asks_each_visible_thumbnailable_row_once() {
     let mut cache = Map::default();
     cache.applied(&cache_asked(&[10, 11]));
     // a cache-only ask the viewport left is cancelled too
-    assert_eq!(ids(&cache.plan(&rows, 10, 12, 13, Mode::Media).drop), "10,11");
+    assert_eq!(
+        ids(&cache.plan(&rows, 10, 12, 13, Mode::Media).drop),
+        "10,11"
+    );
     // and a cache-only ask counts as pending
     assert!(cache.file[&10].pending());
     s.remember(11, "", 240);
@@ -124,9 +162,15 @@ fn viewport_asks_each_visible_thumbnailable_row_once() {
     // an unknown row reports nothing
     assert_eq!(Map::default().file_for(4), "");
     // a row outside the held window is not asked for
-    assert_eq!(Map::default().plan(&rows, 10, 0, 3, Mode::Media).ask.len(), 0);
+    assert_eq!(
+        Map::default().plan(&rows, 10, 0, 3, Mode::Media).ask.len(),
+        0
+    );
     // a row above the viewport is not asked for
-    assert_eq!(ids(&Map::default().plan(&rows, 0, 2, 3, Mode::Media).ask), "3");
+    assert_eq!(
+        ids(&Map::default().plan(&rows, 0, 2, 3, Mode::Media).ask),
+        "3"
+    );
 }
 
 #[test]
@@ -222,42 +266,171 @@ fn viewport_clamps_to_listing() {
 #[test]
 fn small_originals_draw_at_their_own_size() {
     // a 120x68 original in the 754x471 frame draws at its own size
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 120.0, 68.0, 1.0), 120.0, 68.0), "120x68");
+    assert_eq!(
+        drawn(fit_scale(754.0, 471.0, 120.0, 68.0, 1.0), 120.0, 68.0),
+        "120x68"
+    );
     // an original decoded to fit is drawn as decoded
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 707.0, 471.0, 1.0), 707.0, 471.0), "707x471");
+    assert_eq!(
+        drawn(fit_scale(754.0, 471.0, 707.0, 471.0, 1.0), 707.0, 471.0),
+        "707x471"
+    );
     // so is one that fits the width
-    assert_eq!(drawn(fit_scale(2099.0, 1156.0, 2099.0, 700.0, 1.0), 2099.0, 700.0), "2099x700");
+    assert_eq!(
+        drawn(fit_scale(2099.0, 1156.0, 2099.0, 700.0, 1.0), 2099.0, 700.0),
+        "2099x700"
+    );
     // a full-size cache file of a photo whose size is not known yet fills the frame
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 256.0, 171.0, thumb_limit(256.0, 171.0, 0.0, 0.0)), 256.0, 171.0), "705x471");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                754.0,
+                471.0,
+                256.0,
+                171.0,
+                thumb_limit(256.0, 171.0, 0.0, 0.0)
+            ),
+            256.0,
+            171.0
+        ),
+        "705x471"
+    );
     // of a 6000x4000 photo too
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 256.0, 171.0, thumb_limit(256.0, 171.0, 6000.0, 4000.0)), 256.0, 171.0), "705x471");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                754.0,
+                471.0,
+                256.0,
+                171.0,
+                thumb_limit(256.0, 171.0, 6000.0, 4000.0)
+            ),
+            256.0,
+            171.0
+        ),
+        "705x471"
+    );
     // of a 300x200 picture only up to its own size
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 256.0, 171.0, thumb_limit(256.0, 171.0, 300.0, 200.0)), 256.0, 171.0), "300x200");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                754.0,
+                471.0,
+                256.0,
+                171.0,
+                thumb_limit(256.0, 171.0, 300.0, 200.0)
+            ),
+            256.0,
+            171.0
+        ),
+        "300x200"
+    );
     // and an EXIF-turned one by its longest side
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 171.0, 256.0, thumb_limit(171.0, 256.0, 300.0, 200.0)), 171.0, 256.0), "200x300");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                754.0,
+                471.0,
+                171.0,
+                256.0,
+                thumb_limit(171.0, 256.0, 300.0, 200.0)
+            ),
+            171.0,
+            256.0
+        ),
+        "200x300"
+    );
     // a cache file smaller than the cache size is the original's own size, never enlarged
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 64.0, 48.0, thumb_limit(64.0, 48.0, 0.0, 0.0)), 64.0, 48.0), "64x48");
+    assert_eq!(
+        drawn(
+            fit_scale(754.0, 471.0, 64.0, 48.0, thumb_limit(64.0, 48.0, 0.0, 0.0)),
+            64.0,
+            48.0
+        ),
+        "64x48"
+    );
     // a frame smaller than the picture still shrinks it
-    assert_eq!(drawn(fit_scale(200.0, 125.0, 256.0, 171.0, thumb_limit(256.0, 171.0, 6000.0, 4000.0)), 256.0, 171.0), "187x125");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                200.0,
+                125.0,
+                256.0,
+                171.0,
+                thumb_limit(256.0, 171.0, 6000.0, 4000.0)
+            ),
+            256.0,
+            171.0
+        ),
+        "187x125"
+    );
 }
 
 #[test]
 fn vector_preview_fills_and_raster_preview_caps() {
     // EY-64: a 60x40 vector in the 274x171 Columns frame fills along the limiting axis.
-    assert_eq!(preview_limit(false, true, 60.0, 40.0, 60.0, 40.0), f64::INFINITY);
-    assert_eq!(drawn(fit_scale(274.0, 171.0, 60.0, 40.0, preview_limit(false, true, 60.0, 40.0, 60.0, 40.0)), 60.0, 40.0), "257x171");
+    assert_eq!(
+        preview_limit(false, true, 60.0, 40.0, 60.0, 40.0),
+        f64::INFINITY
+    );
+    assert_eq!(
+        drawn(
+            fit_scale(
+                274.0,
+                171.0,
+                60.0,
+                40.0,
+                preview_limit(false, true, 60.0, 40.0, 60.0, 40.0)
+            ),
+            60.0,
+            40.0
+        ),
+        "257x171"
+    );
     // A 60x40 raster keeps the cap: drawn at its own pixels.
-    assert_eq!(drawn(fit_scale(274.0, 171.0, 60.0, 40.0, preview_limit(false, false, 60.0, 40.0, 60.0, 40.0)), 60.0, 40.0), "60x40");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                274.0,
+                171.0,
+                60.0,
+                40.0,
+                preview_limit(false, false, 60.0, 40.0, 60.0, 40.0)
+            ),
+            60.0,
+            40.0
+        ),
+        "60x40"
+    );
 }
 
 #[test]
 fn video_poster_fills_and_image_poster_caps() {
     // a video poster is uncapped
-    assert_eq!(preview_limit(true, false, 256.0, 256.0, 64.0, 64.0), f64::INFINITY);
+    assert_eq!(
+        preview_limit(true, false, 256.0, 256.0, 64.0, 64.0),
+        f64::INFINITY
+    );
     // an image poster keeps its cap
-    assert_eq!(preview_limit(false, false, 256.0, 256.0, 64.0, 64.0), 64.0 / 256.0);
+    assert_eq!(
+        preview_limit(false, false, 256.0, 256.0, 64.0, 64.0),
+        64.0 / 256.0
+    );
     // a 64x64 clip poster in the 754x471 frame fills it
-    assert_eq!(drawn(fit_scale(754.0, 471.0, 256.0, 256.0, preview_limit(true, false, 256.0, 256.0, 64.0, 64.0)), 256.0, 256.0), "471x471");
+    assert_eq!(
+        drawn(
+            fit_scale(
+                754.0,
+                471.0,
+                256.0,
+                256.0,
+                preview_limit(true, false, 256.0, 256.0, 64.0, 64.0)
+            ),
+            256.0,
+            256.0
+        ),
+        "471x471"
+    );
 }
 
 #[test]
@@ -278,8 +451,14 @@ fn prefetch_miss_on_generating_class_returns_to_unasked() {
 
 #[test]
 fn planner_asks_a_missed_row_once_then_never_again() {
-    let rows: Vec<Row> = (0..5).map(|i| Row { name: format!("f{i}"), ..image(true) }).collect();
-    let planned = |entries: &[(usize, Entry)]| ids(&map_of(entries).plan(&rows, 0, 0, 4, Mode::Media).ask);
+    let rows: Vec<Row> = (0..5)
+        .map(|i| Row {
+            name: format!("f{i}"),
+            ..image(true)
+        })
+        .collect();
+    let planned =
+        |entries: &[(usize, Entry)]| ids(&map_of(entries).plan(&rows, 0, 0, 4, Mode::Media).ask);
     let mut answered = vec![
         (0, Entry::File("/c/0.png".into())),
         (1, Entry::File("/c/1.png".into())),
@@ -300,32 +479,70 @@ fn carried_answers_follow_their_names() {
     live.remember(10, "/cache/a.png", 240);
     live.remember(12, "/cache/c.png", 240);
     live.remember(13, "", 240);
-    let old_rows = vec![row("a", true), row("b", true), row("c", true), row("d", true)];
-    let new_rows = vec![row("x", true), row("c", true), row("a", false), row("b", true), row("d", true)];
+    let old_rows = vec![
+        row("a", true),
+        row("b", true),
+        row("c", true),
+        row("d", true),
+    ];
+    let new_rows = vec![
+        row("x", true),
+        row("c", true),
+        row("a", false),
+        row("b", true),
+        row("d", true),
+    ];
     let moved = live.carried(&old_rows, 10, &new_rows, 20);
     // a finished thumbnail follows its name to its new index
     assert_eq!(moved.file_for(21), "/cache/c.png");
     // a row no longer thumbnailable carries nothing
     assert_eq!(moved.file_for(22), "");
     // an asked row is not carried and is asked again
-    assert_eq!(ids(&moved.plan(&[row("b", true)], 23, 23, 23, Mode::Media).ask), "23");
+    assert_eq!(
+        ids(&moved.plan(&[row("b", true)], 23, 23, 23, Mode::Media).ask),
+        "23"
+    );
     // an answer of nothing is not carried either
     assert!(!moved.refused(24));
     // a row new to the answer is asked for
-    assert_eq!(ids(&moved.plan(&[row("x", true)], 20, 20, 20, Mode::Media).ask), "20");
+    assert_eq!(
+        ids(&moved.plan(&[row("x", true)], 20, 20, 20, Mode::Media).ask),
+        "20"
+    );
     // a carried row is answered, so never asked for
-    assert_eq!(moved.plan(&[row("c", true)], 21, 21, 21, Mode::Media).ask.len(), 0);
+    assert_eq!(
+        moved
+            .plan(&[row("c", true)], 21, 21, 21, Mode::Media)
+            .ask
+            .len(),
+        0
+    );
     // the carried order holds only the carried rows
     assert_eq!(ids(&moved.order), "21");
 }
 
 #[test]
 fn cache_asks_and_misses_are_not_carried() {
-    let old_rows = vec![row("a", true), row("b", true), row("c", true), row("d", true)];
+    let old_rows = vec![
+        row("a", true),
+        row("b", true),
+        row("c", true),
+        row("d", true),
+    ];
     let marks = map_of(&[(10, Entry::CacheAsked), (11, Entry::CacheMissed)]);
     // a cache-only ask and a cache miss are not carried
     assert_eq!(marks.carried(&old_rows, 10, &old_rows, 10).order.len(), 0);
-    let live = map_of(&[(10, Entry::File("/cache/a.png".into())), (11, Entry::Asked), (12, Entry::File("/cache/c.png".into())), (13, Entry::File(String::new()))]);
+    let live = map_of(&[
+        (10, Entry::File("/cache/a.png".into())),
+        (11, Entry::Asked),
+        (12, Entry::File("/cache/c.png".into())),
+        (13, Entry::File(String::new())),
+    ]);
     // a name like a prototype key carries nothing it was not given
-    assert_eq!(live.carried(&[row("a", true)], 10, &[row("constructor", true)], 0).order.len(), 0);
+    assert_eq!(
+        live.carried(&[row("a", true)], 10, &[row("constructor", true)], 0)
+            .order
+            .len(),
+        0
+    );
 }

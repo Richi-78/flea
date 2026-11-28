@@ -1,5 +1,5 @@
-use super::*;
 use super::super::Reviewed;
+use super::*;
 use crate::backend::testdir::TestDir;
 use crate::backend::trashmanifest::{logged, Cancellation};
 use std::os::unix::fs::MetadataExt;
@@ -9,8 +9,12 @@ fn logged_after(seen: usize, detail: &str) -> bool {
 }
 
 fn guard(d: &TestDir, path: &Path) {
-    assert!(path.is_absolute() && !path.as_os_str().is_empty()
-        && path.starts_with(d.path()) && path != d.path());
+    assert!(
+        path.is_absolute()
+            && !path.as_os_str().is_empty()
+            && path.starts_with(d.path())
+            && path != d.path()
+    );
 }
 fn move_path(d: &TestDir, from: &Path, to: &Path) {
     guard(d, from);
@@ -21,7 +25,11 @@ fn remove_file(d: &TestDir, path: &Path) {
     guard(d, path);
     std::fs::remove_file(path).unwrap();
 }
-fn fixture(d: &TestDir, child: Option<&str>, destination: Option<&Path>) -> (Reviewed, PathBuf, Recovery) {
+fn fixture(
+    d: &TestDir,
+    child: Option<&str>,
+    destination: Option<&Path>,
+) -> (Reviewed, PathBuf, Recovery) {
     d.dir("files");
     d.dir("info");
     let source = if let Some(child) = child {
@@ -31,26 +39,60 @@ fn fixture(d: &TestDir, child: Option<&str>, destination: Option<&Path>) -> (Rev
         std::fs::create_dir_all(child.parent().unwrap()).unwrap();
         std::fs::write(child, "payload").unwrap();
         source
-    } else { d.file("files/item", "payload") };
+    } else {
+        d.file("files/item", "payload")
+    };
     d.file("info/item.trashinfo", "[Trash Info]\nPath=/original\n");
     let metadata = source.symlink_metadata().unwrap();
-    let mut reviewed = Reviewed::inspect(source.clone(), &format!("l{}:{}", metadata.dev(), metadata.ino())).unwrap();
-    reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &Cancellation::default()).unwrap();
+    let mut reviewed = Reviewed::inspect(
+        source.clone(),
+        &format!("l{}:{}", metadata.dev(), metadata.ino()),
+    )
+    .unwrap();
+    reviewed
+        .snapshot(
+            &mut Manifest::new(d.path()).unwrap(),
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
     let quarantine = d.dir("files/.flea-delete-test");
     let recovery_root = d.dir("recovery");
-    for path in [&source, &reviewed.info, &quarantine, &recovery_root] { guard(d, path); }
-    if let Some(destination) = destination { guard(d, destination); }
-    let journal = Recovery::begin(&recovery_root, RecordInput {
-        source: &source, parent: &open_dir(&d.join("files")).unwrap(), payload: &reviewed.payload,
-        paired: Some((&reviewed.info, &reviewed.metadata, &open_dir(&d.join("info")).unwrap())),
-        quarantine_path: &quarantine, quarantine: &open_dir(&quarantine).unwrap(),
-        tree: if destination.is_none() { reviewed.tree.as_ref() } else { None }, destination,
-    }).unwrap();
+    for path in [&source, &reviewed.info, &quarantine, &recovery_root] {
+        guard(d, path);
+    }
+    if let Some(destination) = destination {
+        guard(d, destination);
+    }
+    let journal = Recovery::begin(
+        &recovery_root,
+        RecordInput {
+            source: &source,
+            parent: &open_dir(&d.join("files")).unwrap(),
+            payload: &reviewed.payload,
+            paired: Some((
+                &reviewed.info,
+                &reviewed.metadata,
+                &open_dir(&d.join("info")).unwrap(),
+            )),
+            quarantine_path: &quarantine,
+            quarantine: &open_dir(&quarantine).unwrap(),
+            tree: if destination.is_none() {
+                reviewed.tree.as_ref()
+            } else {
+                None
+            },
+            destination,
+        },
+    )
+    .unwrap();
     (reviewed, quarantine, journal)
 }
 fn claim(d: &TestDir, reviewed: &Reviewed, quarantine: &Path, metadata: bool) {
     move_path(d, &reviewed.path, &quarantine.join("payload"));
-    if metadata { move_path(d, &reviewed.info, &quarantine.join("metadata")); }
+    if metadata {
+        move_path(d, &reviewed.info, &quarantine.join("metadata"));
+    }
 }
 fn claim_node(d: &TestDir, reviewed: &Reviewed, quarantine: &Path, relative: &Path) -> PathBuf {
     let tree = reviewed.tree.as_ref().unwrap();
@@ -61,7 +103,11 @@ fn claim_node(d: &TestDir, reviewed: &Reviewed, quarantine: &Path, relative: &Pa
         if node.relative == relative {
             let claimed = quarantine.join(format!("entry-{}", offset));
             let payload = quarantine.join("payload");
-            let source = if relative.as_os_str().is_empty() { payload } else { payload.join(relative) };
+            let source = if relative.as_os_str().is_empty() {
+                payload
+            } else {
+                payload.join(relative)
+            };
             move_path(d, &source, &claimed);
             return claimed;
         }
@@ -120,14 +166,22 @@ fn recovery_returns_payload_only_and_paired_root_claims() {
 fn recovery_returns_interrupted_child_and_entry_zero_claims() {
     for relative in [Path::new("child"), Path::new("")] {
         let d = TestDir::new("recovery-child");
-        let (reviewed, quarantine, journal) = fixture(&d, (!relative.as_os_str().is_empty()).then_some("child"), None);
+        let (reviewed, quarantine, journal) = fixture(
+            &d,
+            (!relative.as_os_str().is_empty()).then_some("child"),
+            None,
+        );
         claim(&d, &reviewed, &quarantine, true);
         let interrupted = claim_node(&d, &reviewed, &quarantine, relative);
         let record = journal.path.clone();
         drop(journal);
         clean(&d, &quarantine, &record);
         assert!(!interrupted.exists());
-        let source = if relative.as_os_str().is_empty() { reviewed.path.clone() } else { reviewed.path.join(relative) };
+        let source = if relative.as_os_str().is_empty() {
+            reviewed.path.clone()
+        } else {
+            reviewed.path.join(relative)
+        };
         assert_eq!(std::fs::read_to_string(source).unwrap(), "payload");
         assert!(reviewed.info.exists());
     }
@@ -144,9 +198,20 @@ fn recovery_never_overwrites_an_original_name_collision() {
     let seen = logged().len();
     let report = replay(&d);
     assert_eq!(report.recovered, 0);
-    assert!(report.failures.len() == 1 && report.failures[0].contains("Flea found an interrupted Trash operation; its items are kept at ") && logged_after(seen, "without overwriting"));
-    assert_eq!(std::fs::read_to_string(&reviewed.path).unwrap(), "later arrival");
-    assert_eq!(std::fs::read_to_string(quarantine.join("payload")).unwrap(), "payload");
+    assert!(
+        report.failures.len() == 1
+            && report.failures[0]
+                .contains("Flea found an interrupted Trash operation; its items are kept at ")
+            && logged_after(seen, "without overwriting")
+    );
+    assert_eq!(
+        std::fs::read_to_string(&reviewed.path).unwrap(),
+        "later arrival"
+    );
+    assert_eq!(
+        std::fs::read_to_string(quarantine.join("payload")).unwrap(),
+        "payload"
+    );
     assert!(quarantine.join("metadata").exists());
     assert!(record.exists());
 }
@@ -162,7 +227,10 @@ fn recovery_never_overwrites_an_interrupted_child_collision() {
     let report = replay(&d);
     assert_eq!(report.failures.len(), 1);
     assert_eq!(std::fs::read_to_string(interrupted).unwrap(), "payload");
-    assert_eq!(std::fs::read_to_string(quarantine.join("payload/child")).unwrap(), "later arrival");
+    assert_eq!(
+        std::fs::read_to_string(quarantine.join("payload/child")).unwrap(),
+        "later arrival"
+    );
 }
 
 #[test]
@@ -176,8 +244,14 @@ fn recovery_refuses_a_replaced_quarantine() {
     std::fs::write(quarantine.join("payload"), "replacement").unwrap();
     drop(journal);
     assert_eq!(replay(&d).failures.len(), 1);
-    assert_eq!(std::fs::read_to_string(saved.join("payload")).unwrap(), "payload");
-    assert_eq!(std::fs::read_to_string(quarantine.join("payload")).unwrap(), "replacement");
+    assert_eq!(
+        std::fs::read_to_string(saved.join("payload")).unwrap(),
+        "payload"
+    );
+    assert_eq!(
+        std::fs::read_to_string(quarantine.join("payload")).unwrap(),
+        "replacement"
+    );
     assert!(!reviewed.path.exists());
 }
 
@@ -187,7 +261,11 @@ fn recovery_validates_payload_before_returning_a_child() {
     let (reviewed, quarantine, journal) = fixture(&d, Some("child"), None);
     claim(&d, &reviewed, &quarantine, true);
     let interrupted = claim_node(&d, &reviewed, &quarantine, Path::new("child"));
-    move_path(&d, &quarantine.join("payload"), &d.join("files/saved-payload"));
+    move_path(
+        &d,
+        &quarantine.join("payload"),
+        &d.join("files/saved-payload"),
+    );
     std::fs::create_dir(quarantine.join("payload")).unwrap();
     drop(journal);
     assert_eq!(replay(&d).failures.len(), 1);
@@ -247,7 +325,11 @@ fn recovery_keeps_malformed_and_nonregular_records() {
     d.dir("recovery/.flea-delete-directory.review");
     let target = d.file("link-target", "keep");
     std::os::unix::fs::symlink(&target, d.join("recovery/.flea-delete-link.review")).unwrap();
-    assert!(std::process::Command::new("mkfifo").arg(d.join("recovery/.flea-delete-pipe.review")).status().unwrap().success());
+    assert!(std::process::Command::new("mkfifo")
+        .arg(d.join("recovery/.flea-delete-pipe.review"))
+        .status()
+        .unwrap()
+        .success());
     let report = replay(&d);
     assert_eq!(report.recovered, 0);
     assert_eq!(report.failures.len(), 5);
@@ -265,8 +347,14 @@ fn recovery_retains_unknown_quarantine_contents() {
     drop(journal);
     assert_eq!(replay(&d).failures.len(), 1);
     assert!(record.exists());
-    assert_eq!(std::fs::read_to_string(quarantine.join("unrecognized")).unwrap(), "keep");
-    assert_eq!(std::fs::read_to_string(quarantine.join("payload")).unwrap(), "payload");
+    assert_eq!(
+        std::fs::read_to_string(quarantine.join("unrecognized")).unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        std::fs::read_to_string(quarantine.join("payload")).unwrap(),
+        "payload"
+    );
     assert!(quarantine.join("metadata").exists());
     assert!(!reviewed.path.exists());
 }
@@ -280,7 +368,9 @@ fn recovery_refuses_same_inode_payload_edits_before_moving_metadata() {
         let payload = if returned {
             move_path(&d, &quarantine.join("payload"), &reviewed.path);
             reviewed.path.clone()
-        } else { quarantine.join("payload") };
+        } else {
+            quarantine.join("payload")
+        };
         std::fs::write(&payload, "changed payload").unwrap();
         assert_eq!(identity(&payload).unwrap().ino, reviewed.payload.ino);
         drop(journal);
@@ -297,13 +387,18 @@ fn recovery_preserves_edited_metadata_before_return_and_after_deletion() {
         let d = TestDir::new("recovery-metadata-edit");
         let (reviewed, quarantine, journal) = fixture(&d, None, None);
         claim(&d, &reviewed, &quarantine, true);
-        if completed { remove_file(&d, &quarantine.join("payload")); }
+        if completed {
+            remove_file(&d, &quarantine.join("payload"));
+        }
         let metadata = quarantine.join("metadata");
         std::fs::write(&metadata, "changed metadata").unwrap();
         assert_eq!(identity(&metadata).unwrap().ino, reviewed.metadata.ino);
         drop(journal);
         assert_eq!(replay(&d).failures.len(), 1);
-        assert_eq!(std::fs::read_to_string(metadata).unwrap(), "changed metadata");
+        assert_eq!(
+            std::fs::read_to_string(metadata).unwrap(),
+            "changed metadata"
+        );
         assert!(!reviewed.path.exists());
         assert!(!reviewed.info.exists());
     }
@@ -333,7 +428,10 @@ fn recovery_keeps_metadata_when_unknown_data_remains_after_deletion() {
     drop(journal);
     assert_eq!(replay(&d).failures.len(), 1);
     assert!(quarantine.join("metadata").exists());
-    assert_eq!(std::fs::read_to_string(quarantine.join("unrecognized")).unwrap(), "keep");
+    assert_eq!(
+        std::fs::read_to_string(quarantine.join("unrecognized")).unwrap(),
+        "keep"
+    );
 }
 
 #[test]
@@ -342,7 +440,11 @@ fn recovery_never_returns_a_child_into_a_replaced_ancestor() {
     let (reviewed, quarantine, journal) = fixture(&d, Some("branch/leaf"), None);
     claim(&d, &reviewed, &quarantine, true);
     let interrupted = claim_node(&d, &reviewed, &quarantine, Path::new("branch/leaf"));
-    move_path(&d, &quarantine.join("payload/branch"), &d.join("saved-branch"));
+    move_path(
+        &d,
+        &quarantine.join("payload/branch"),
+        &d.join("saved-branch"),
+    );
     std::fs::create_dir(quarantine.join("payload/branch")).unwrap();
     drop(journal);
     assert_eq!(replay(&d).failures.len(), 1);
@@ -362,7 +464,10 @@ fn recovery_keeps_its_record_when_the_source_parent_was_replaced() {
     drop(journal);
     assert_eq!(replay(&d).failures.len(), 1);
     assert!(record.exists());
-    assert_eq!(std::fs::read_to_string(d.join("saved-files/.flea-delete-test/payload")).unwrap(), "payload");
+    assert_eq!(
+        std::fs::read_to_string(d.join("saved-files/.flea-delete-test/payload")).unwrap(),
+        "payload"
+    );
     assert!(d.join("saved-files/.flea-delete-test/metadata").exists());
 }
 
@@ -379,9 +484,16 @@ fn recovery_preserves_an_unmarked_record_when_the_quarantine_is_missing() {
     let report = replay(&d);
     assert_eq!(report.recovered, 0);
     assert_eq!(report.failures.len(), 1);
-    assert!(report.failures[0].ends_with("Flea found an interrupted Trash operation; nothing was moved.") && logged_after(seen, "without a completion record"));
+    assert!(
+        report.failures[0]
+            .ends_with("Flea found an interrupted Trash operation; nothing was moved.")
+            && logged_after(seen, "without a completion record")
+    );
     assert!(record.exists());
-    assert_eq!(std::fs::read_to_string(moved.join("payload")).unwrap(), "payload");
+    assert_eq!(
+        std::fs::read_to_string(moved.join("payload")).unwrap(),
+        "payload"
+    );
     assert!(moved.join("metadata").exists());
 }
 

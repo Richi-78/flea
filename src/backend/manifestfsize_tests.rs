@@ -1,8 +1,8 @@
 // The copy manifest under a failing filesystem: every file-size cap runs in a re-executed child, so no test ever sets a process-wide limit.
 use crate::backend::copyfile::{copy_any, Progress};
+use crate::backend::copymanifest;
 use crate::backend::testdir::TestDir;
 use crate::backend::undo::{copied_partial, Entry, ItemIdentity, Journal};
-use crate::backend::copymanifest;
 use std::sync::atomic::AtomicBool;
 
 // RLIMIT_FSIZE is process-wide, so each capped test below re-executes itself in a child where the cap harms only it.
@@ -12,10 +12,21 @@ fn child_or_spawn(test: &str) -> bool {
         return true;
     }
     let exe = std::env::current_exe().expect("a test binary knows its own path");
-    let out = std::process::Command::new(exe).args(["--exact", "--test-threads=1", "--nocapture", test]).env(FSIZE_CHILD, "1").output().expect("the test binary re-executes");
-    let report = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let out = std::process::Command::new(exe)
+        .args(["--exact", "--test-threads=1", "--nocapture", test])
+        .env(FSIZE_CHILD, "1")
+        .output()
+        .expect("the test binary re-executes");
+    let report = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(out.status.success(), "the fsize child failed: {report}");
-    assert!(report.contains("1 passed"), "the fsize child ran no test: {report}");
+    assert!(
+        report.contains("1 passed"),
+        "the fsize child ran no test: {report}"
+    );
     false
 }
 
@@ -44,13 +55,19 @@ impl FileSizeCap {
         assert_eq!(unsafe { getrlimit(RLIMIT_FSIZE, &mut old_limit) }, 0);
         // Without this the first exceeding write kills the process instead of failing it.
         let old_handler = unsafe { signal(SIGXFSZ, SIG_IGN) };
-        let cap = Rlimit { cur: bytes, max: old_limit.max };
+        let cap = Rlimit {
+            cur: bytes,
+            max: old_limit.max,
+        };
         assert_eq!(unsafe { setrlimit(RLIMIT_FSIZE, &cap) }, 0);
         let mut took = Rlimit { cur: 0, max: 0 };
         assert_eq!(unsafe { getrlimit(RLIMIT_FSIZE, &mut took) }, 0);
         // The read proves the cap is really on: a silent no-op here would copy whole.
         assert_eq!(took.cur, bytes);
-        Self { old_handler, old_limit }
+        Self {
+            old_handler,
+            old_limit,
+        }
     }
 }
 impl Drop for FileSizeCap {
@@ -62,7 +79,9 @@ impl Drop for FileSizeCap {
 
 #[test]
 fn a_file_half_written_when_writes_give_out_is_removed_by_undo() {
-    if !child_or_spawn("backend::manifestfsize_tests::a_file_half_written_when_writes_give_out_is_removed_by_undo") {
+    if !child_or_spawn(
+        "backend::manifestfsize_tests::a_file_half_written_when_writes_give_out_is_removed_by_undo",
+    ) {
         return;
     }
     // In place, as a FUSE destination writes a tree; a staged folder goes whole instead (copyfolder_tests).
@@ -89,22 +108,52 @@ fn a_file_half_written_when_writes_give_out_is_removed_by_undo() {
     let cap = FileSizeCap::cap(300 * 1024);
     let outcome = copy_any(&src, &partial, &mut p);
     let finished = p.partial.take();
-    let manifest = p.manifest.take().map(|writer| writer.finish().expect("no I/O")).unwrap_or(None);
+    let manifest = p
+        .manifest
+        .take()
+        .map(|writer| writer.finish().expect("no I/O"))
+        .unwrap_or(None);
     drop(p);
     drop(cap);
     outcome.expect_err("the size cap must fail the big file mid-write");
     assert_eq!(finished, Some(partial.clone()));
-    let half = partial.join("big.bin").symlink_metadata().expect("the half-written file stays");
-    assert!(half.len() < 512 * 1024 && half.len() >= 256 * 1024, "part of it went: {}", half.len());
+    let half = partial
+        .join("big.bin")
+        .symlink_metadata()
+        .expect("the half-written file stays");
+    assert!(
+        half.len() < 512 * 1024 && half.len() >= 256 * 1024,
+        "part of it went: {}",
+        half.len()
+    );
     d.assert_contains(&partial);
     assert!(partial.is_absolute() && partial.starts_with(d.path()));
     let handle = manifest.expect("the failed copy is manifested");
-    let step = copied_partial(&src, &partial, ItemIdentity::inspect(&src).unwrap(), Some(handle)).unwrap();
+    let step = copied_partial(
+        &src,
+        &partial,
+        ItemIdentity::inspect(&src).unwrap(),
+        Some(handle),
+    )
+    .unwrap();
     let mut j = Journal::new();
-    j.push(Entry { op: "copy".to_string(), steps: vec![step] });
-    assert_eq!(j.undo().expect("everything the copy created must go"), "copy");
-    assert!(!partial.exists(), "the half-written file went with its tree");
-    assert_eq!(src.join("big.bin").metadata().unwrap().len(), 512 * 1024, "the source stands whole");
+    j.push(Entry {
+        op: "copy".to_string(),
+        steps: vec![step],
+    });
+    assert_eq!(
+        j.undo().expect("everything the copy created must go"),
+        "copy"
+    );
+    assert!(
+        !partial.exists(),
+        "the half-written file went with its tree"
+    );
+    assert_eq!(
+        src.join("big.bin").metadata().unwrap().len(),
+        512 * 1024,
+        "the source stands whole"
+    );
 }
 
 #[test]
@@ -150,5 +199,8 @@ fn a_mid_copy_flush_failure_stays_loud() {
         writer.record(&root.join(format!("n{i:05}.bin")), &meta);
     }
     let result = writer.finish();
-    assert!(result.is_err(), "a latched mid-copy failure stays loud, never Ok(None)");
+    assert!(
+        result.is_err(),
+        "a latched mid-copy failure stays loud, never Ok(None)"
+    );
 }

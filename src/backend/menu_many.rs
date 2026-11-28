@@ -1,9 +1,9 @@
 // Open With over several selected files: the applications every selected type names, and the launches one choice makes.
-use flea::bytename::ExactText as _;
 use super::menu_actions::{application_entries, Selected};
 use super::menu_registry::{self, Application, Registry};
 use super::trashmanifest::Cancellation;
 use crate::json::{escape, field_str};
+use flea::bytename::ExactText as _;
 use std::ffi::OsString;
 use std::path::Path;
 

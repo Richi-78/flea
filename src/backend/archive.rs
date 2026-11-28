@@ -22,7 +22,16 @@ const ZIP_SUFFIX: &str = ".zip";
 // Tar stays on bsdtar: `7z x` on a .tar.gz writes the inner .tar, not the files.
 const TAR_SUFFIXES: &[&str] = &[".tar.zst", ".tar.bz2", ".tar.gz", ".tar.xz", ".tgz", ".tar"];
 // Packages and disk images read through 7z, or bsdtar where 7z is missing except an AppImage; longest form first.
-const SEVEN_SUFFIXES: &[&str] = &[".appimage", ".cpio", ".cab", ".jar", ".apk", ".rpm", ".deb", ".iso"];
+const SEVEN_SUFFIXES: &[&str] = &[
+    ".appimage",
+    ".cpio",
+    ".cab",
+    ".jar",
+    ".apk",
+    ".rpm",
+    ".deb",
+    ".iso",
+];
 // A type-2 AppImage is an ELF stub on a squashfs image, which only 7z reads.
 const SQUASHFS_SUFFIX: &str = ".appimage";
 // A disk image lists only: extracting one builds no argv, so the client never starts a job for it.
@@ -82,7 +91,10 @@ impl Formats {
         if have_7z {
             names.push(SEVENZIP_FORMAT.to_string());
         }
-        Formats { names, have_bsdtar, have_7z,
+        Formats {
+            names,
+            have_bsdtar,
+            have_7z,
             #[cfg(test)]
             probe: false,
             #[cfg(test)]
@@ -95,13 +107,27 @@ impl Formats {
     // A Formats whose compressor is the RLIMIT_CPU probe, so the uncapped-jail pin drives compress() itself.
     #[cfg(test)]
     pub fn test_probe() -> Formats {
-        Formats { names: vec!["zip".to_string()], have_bsdtar: true, have_7z: false, probe: true, block: false, stub: None }
+        Formats {
+            names: vec!["zip".to_string()],
+            have_bsdtar: true,
+            have_7z: false,
+            probe: true,
+            block: false,
+            stub: None,
+        }
     }
 
     // A Formats whose compressor blocks until killed, so a mid-run cancel always has a live child.
     #[cfg(test)]
     pub fn test_block() -> Formats {
-        Formats { names: vec!["zip".to_string()], have_bsdtar: true, have_7z: false, probe: false, block: true, stub: None }
+        Formats {
+            names: vec!["zip".to_string()],
+            have_bsdtar: true,
+            have_7z: false,
+            probe: false,
+            block: true,
+            stub: None,
+        }
     }
 
     // A 7z-only Formats whose probe listing and extract are the given argvs, so a cancel can land on a live probe.
@@ -141,7 +167,9 @@ impl Formats {
     // How many index listings the stubbed Formats was asked for.
     #[cfg(test)]
     pub fn indexed(&self) -> usize {
-        self.stub.as_ref().map_or(0, |s| s.indexed.load(std::sync::atomic::Ordering::Relaxed))
+        self.stub
+            .as_ref()
+            .map_or(0, |s| s.indexed.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     // Exactly the table, which is what the compress submenu draws; an empty one self-hides the entry.
@@ -162,7 +190,13 @@ impl Formats {
     // every tar flavour, and zip on a box without 7z; 7z is its own tool and its own shape.
     // corner: bsdtar reads -C positionally, so it has to precede the names it applies to. Putting it
     // after them archives nothing, prints "Cannot stat" per name, and still leaves an empty archive.
-    pub fn compress_argv(&self, format: &str, dest: &Path, parent: &Path, names: &[String]) -> Option<Vec<String>> {
+    pub fn compress_argv(
+        &self,
+        format: &str,
+        dest: &Path,
+        parent: &Path,
+        names: &[String],
+    ) -> Option<Vec<String>> {
         if !self.offers(format) {
             return None;
         }
@@ -229,7 +263,11 @@ impl Formats {
         if ZIP_SUFFIXES.iter().any(|suffix| name.ends_with(*suffix)) {
             if self.have_bsdtar {
                 // A rar prefers 7z's reference reader; a zip stays with libarchive where it was.
-                return Some(if name.ends_with(".rar") && self.have_7z { Reader::SevenZip } else { Reader::Bsdtar });
+                return Some(if name.ends_with(".rar") && self.have_7z {
+                    Reader::SevenZip
+                } else {
+                    Reader::Bsdtar
+                });
             }
             return self.have_7z.then_some(Reader::SevenZip);
         }
@@ -239,7 +277,11 @@ impl Formats {
         if SEVEN_SUFFIXES.iter().any(|suffix| name.ends_with(*suffix)) {
             // libarchive has no squashfs reader, so an AppImage waits for 7z instead of failing in bsdtar.
             let libarchive_reads = self.have_bsdtar && !name.ends_with(SQUASHFS_SUFFIX);
-            return if self.have_7z { Some(Reader::SevenZip) } else { libarchive_reads.then_some(Reader::Bsdtar) };
+            return if self.have_7z {
+                Some(Reader::SevenZip)
+            } else {
+                libarchive_reads.then_some(Reader::Bsdtar)
+            };
         }
         // An unrecognised name keeps the libarchive attempt; the client only asks about the classes above.
         self.have_bsdtar.then_some(Reader::Bsdtar)
@@ -253,7 +295,9 @@ impl Formats {
     // A disk image the client lists but never extracts; the extract refusal names this.
     pub fn is_list_only(archive: &Path) -> bool {
         let name = archive.to_string_lossy().to_lowercase();
-        LIST_ONLY_SUFFIXES.iter().any(|suffix| name.ends_with(*suffix))
+        LIST_ONLY_SUFFIXES
+            .iter()
+            .any(|suffix| name.ends_with(*suffix))
     }
 
     // Extraction is chosen by what the archive is; a disk image builds no argv, so the client never starts a job for one.
@@ -263,7 +307,10 @@ impl Formats {
             return Some(stub.extract.clone());
         }
         let name = archive.to_string_lossy().to_lowercase();
-        if LIST_ONLY_SUFFIXES.iter().any(|suffix| name.ends_with(*suffix)) {
+        if LIST_ONLY_SUFFIXES
+            .iter()
+            .any(|suffix| name.ends_with(*suffix))
+        {
             return None;
         }
         match self.reader_for(archive)? {
@@ -282,7 +329,10 @@ impl Formats {
 
     // Whether 7z can read this archive, which a zip stays readable by beside bsdtar and only 7z can unlock.
     pub fn seven_reads(&self, archive: &Path) -> bool {
-        let zip = archive.to_string_lossy().to_lowercase().ends_with(ZIP_SUFFIX);
+        let zip = archive
+            .to_string_lossy()
+            .to_lowercase()
+            .ends_with(ZIP_SUFFIX);
         self.have_7z && (zip || self.reader_for(archive) == Some(Reader::SevenZip))
     }
 
@@ -323,7 +373,8 @@ impl Formats {
     pub fn list_argv(&self, archive: &Path) -> Option<(Vec<String>, ListSpec)> {
         #[cfg(test)]
         if let Some(stub) = &self.stub {
-            stub.indexed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            stub.indexed
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         match self.reader_for(archive)? {
             Reader::SevenZip => Some((

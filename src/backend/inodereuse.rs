@@ -13,8 +13,16 @@ pub(super) struct Recreated<T> {
 
 // Prefer a non-tmpfs root to exercise real reuse, but keep the identity proof valid on every filesystem.
 pub(super) fn sandbox(tag: &str) -> TestDir {
-    let candidates = [Some(std::env::temp_dir()), std::env::current_dir().ok(), Some("/var/tmp".into())];
-    for root in candidates.into_iter().flatten().filter_map(|root| allowed_root(&root)) {
+    let candidates = [
+        Some(std::env::temp_dir()),
+        std::env::current_dir().ok(),
+        Some("/var/tmp".into()),
+    ];
+    for root in candidates
+        .into_iter()
+        .flatten()
+        .filter_map(|root| allowed_root(&root))
+    {
         if matches!(super::fsinfo::read_with_magic(&root).1, Some(magic) if magic != TMPFS_MAGIC) {
             return TestDir::new_in(tag, &root);
         }
@@ -23,11 +31,19 @@ pub(super) fn sandbox(tag: &str) -> TestDir {
 }
 
 // Every retry records its own original; the fallback holds that original so replacement must get a different inode.
-pub(super) fn recreate<T>(dir: &TestDir, path: &Path, body: &str, mut record: impl FnMut() -> T) -> Recreated<T> {
+pub(super) fn recreate<T>(
+    dir: &TestDir,
+    path: &Path,
+    body: &str,
+    mut record: impl FnMut() -> T,
+) -> Recreated<T> {
     dir.assert_contains(path);
     for attempt in 1..=REUSE_TRIES {
         let before = path.symlink_metadata().expect("the original file");
-        let birth = (super::permissions::born_of(&before), super::filegen::of_path(path));
+        let birth = (
+            super::permissions::born_of(&before),
+            super::filegen::of_path(path),
+        );
         let saved = record();
         dir.assert_contains(path);
         std::fs::remove_file(path).expect("unlink the recorded file inside its sandbox");
@@ -36,14 +52,27 @@ pub(super) fn recreate<T>(dir: &TestDir, path: &Path, body: &str, mut record: im
         let changed = super::undo::born_differs(birth.0, super::permissions::born_of(&after))
             || super::filegen::differs(birth.1, super::filegen::of_path(path));
         if (before.dev(), before.ino()) == (after.dev(), after.ino()) && changed {
-            eprintln!("inode-reuse proof: arm=reused-inode inode={} attempts={attempt} filesystem={:?}", after.ino(), super::fsinfo::read(dir.path()).map(|info| info.name));
-            return Recreated { saved, reused_inode: true };
+            eprintln!(
+                "inode-reuse proof: arm=reused-inode inode={} attempts={attempt} filesystem={:?}",
+                after.ino(),
+                super::fsinfo::read(dir.path()).map(|info| info.name)
+            );
+            return Recreated {
+                saved,
+                reused_inode: true,
+            };
         }
     }
     let saved = record();
     dir.replace_file(path, body);
-    eprintln!("inode-reuse proof: arm=different-inode attempts={REUSE_TRIES} filesystem={:?}", super::fsinfo::read(dir.path()).map(|info| info.name));
-    Recreated { saved, reused_inode: false }
+    eprintln!(
+        "inode-reuse proof: arm=different-inode attempts={REUSE_TRIES} filesystem={:?}",
+        super::fsinfo::read(dir.path()).map(|info| info.name)
+    );
+    Recreated {
+        saved,
+        reused_inode: false,
+    }
 }
 
 #[test]
@@ -58,12 +87,23 @@ fn a_missed_inode_records_the_next_original_before_trying_again() {
         let meta = path.symlink_metadata().unwrap();
         (meta.dev(), meta.ino())
     });
-    assert!(records >= 2, "a held inode cannot be reused on the first try");
+    assert!(
+        records >= 2,
+        "a held inode cannot be reused on the first try"
+    );
     let now = path.symlink_metadata().unwrap();
     if recreated.reused_inode {
-        assert_eq!(recreated.saved, (now.dev(), now.ino()), "the returned record belongs to the inode actually reused");
+        assert_eq!(
+            recreated.saved,
+            (now.dev(), now.ino()),
+            "the returned record belongs to the inode actually reused"
+        );
     } else {
-        assert_ne!(recreated.saved, (now.dev(), now.ino()), "the fallback replaces the recorded identity");
+        assert_ne!(
+            recreated.saved,
+            (now.dev(), now.ino()),
+            "the fallback replaces the recorded identity"
+        );
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), "replacement");
     drop(held);
@@ -81,9 +121,19 @@ fn a_forced_new_inode_returns_the_last_recorded_original() {
         let meta = path.symlink_metadata().unwrap();
         (records, (meta.dev(), meta.ino()))
     });
-    assert!(!recreated.reused_inode, "holding each original prevents reuse on every attempt");
-    assert_eq!(records, REUSE_TRIES + 1, "the fallback records its own original");
-    assert_eq!(recreated.saved.0, records, "the returned record is the last original, not a missed attempt");
+    assert!(
+        !recreated.reused_inode,
+        "holding each original prevents reuse on every attempt"
+    );
+    assert_eq!(
+        records,
+        REUSE_TRIES + 1,
+        "the fallback records its own original"
+    );
+    assert_eq!(
+        recreated.saved.0, records,
+        "the returned record is the last original, not a missed attempt"
+    );
     let now = path.symlink_metadata().unwrap();
     assert_ne!(recreated.saved.1, (now.dev(), now.ino()));
     assert_eq!(std::fs::read_to_string(path).unwrap(), "replacement");

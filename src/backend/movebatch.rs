@@ -93,7 +93,8 @@ fn inspect_source(path: &Path) -> Result<ItemIdentity, std::io::Error> {
             return Err(std::io::Error::from_raw_os_error(injected));
         }
     }
-    path.symlink_metadata().map(|meta| ItemIdentity::record(&meta))
+    path.symlink_metadata()
+        .map(|meta| ItemIdentity::record(&meta))
 }
 
 // ENOENT or ESTALE means the bytes at the source name are already gone.
@@ -140,7 +141,9 @@ mod usbrca_tests;
 
 impl MoveBatch {
     pub(crate) fn new() -> Self {
-        MoveBatch { pending: Vec::new() }
+        MoveBatch {
+            pending: Vec::new(),
+        }
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -159,7 +162,13 @@ impl MoveBatch {
 
 // One terminal line per batched item, sent when its batch closes rather than when its copy landed.
 fn send_item(tx: &Sender<OpMsg>, id: usize, index: usize, name: &str, ok: bool, err: &str) {
-    let _ = tx.send(OpMsg::Item { id, index, name: name.to_string(), ok, err: err.to_string() });
+    let _ = tx.send(OpMsg::Item {
+        id,
+        index,
+        name: name.to_string(),
+        ok,
+        err: err.to_string(),
+    });
 }
 
 // A copy the batch cannot finish, journaled as the partial one_item journals for any failed copy.
@@ -202,8 +211,15 @@ fn confirm_batch(durability: &mut Durability, dsts: &[PathBuf]) -> Result<(), Fl
         failed
     };
     if failed {
-        let first = dsts.first().map(|dst| dst.to_string_lossy().to_string()).unwrap_or_default();
-        return Err(FleaError { where_: "move".to_string(), path: first, msg: DIR_UNCONFIRMED.to_string() });
+        let first = dsts
+            .first()
+            .map(|dst| dst.to_string_lossy().to_string())
+            .unwrap_or_default();
+        return Err(FleaError {
+            where_: "move".to_string(),
+            path: first,
+            msg: DIR_UNCONFIRMED.to_string(),
+        });
     }
     Ok(())
 }
@@ -256,7 +272,14 @@ pub(crate) fn stage_copy(
     durability: &mut Durability,
     batch: &mut MoveBatch,
 ) -> MoveOutcome {
-    let super::opsreq::TransferItem { id, index, name, src, dst, source } = item;
+    let super::opsreq::TransferItem {
+        id,
+        index,
+        name,
+        src,
+        dst,
+        source,
+    } = item;
     let mut last = Instant::now() - PROGRESS_EVERY;
     let mut sink = |done: u64, total: u64| {
         if last.elapsed() < PROGRESS_EVERY {
@@ -299,7 +322,8 @@ pub(crate) fn stage_copy(
         }
         Err(mut err) => {
             if let Some(path) = partial {
-                if let Err(record) = journal_partial(src, &path, &source, manifest, steps, &mut err) {
+                if let Err(record) = journal_partial(src, &path, &source, manifest, steps, &mut err)
+                {
                     return MoveOutcome::Done(Err(record));
                 }
             }
@@ -326,7 +350,14 @@ fn journal_unconfirmed(
             path: item.dst.to_string_lossy().to_string(),
             msg: DIR_UNCONFIRMED.to_string(),
         };
-        let err = match journal_partial(&item.src, &item.dst, &item.source, item.manifest, steps, &mut err) {
+        let err = match journal_partial(
+            &item.src,
+            &item.dst,
+            &item.source,
+            item.manifest,
+            steps,
+            &mut err,
+        ) {
             Ok(()) => err,
             Err(record) => record,
         };
@@ -367,7 +398,10 @@ fn finish_item(
         }
         // A source already gone leaves its staged copy in place with no journal step behind it.
         Err(e) if source_gone(&e) => {
-            let reason = format!("{} was gone before the move finished; the copy stays", item.name);
+            let reason = format!(
+                "{} was gone before the move finished; the copy stays",
+                item.name
+            );
             send_item(tx, id, item.index, &item.name, false, &reason);
             counts.failed += 1;
             retry.push((item.src.clone(), item.source.clone()));
@@ -375,7 +409,11 @@ fn finish_item(
         }
         // A source that cannot be re-checked keeps both names the same way, with the error as its reason.
         Err(e) => {
-            let reason = format!("could not verify {}: {}; both kept", item.name, crate::error::io_message(&e));
+            let reason = format!(
+                "could not verify {}: {}; both kept",
+                item.name,
+                crate::error::io_message(&e)
+            );
             match undo::copied(&item.src, &item.dst, item.source.clone()) {
                 Ok(step) => {
                     steps.push(step);
@@ -413,7 +451,9 @@ fn finish_item(
         }
         Err(e) => {
             // A whole source whose copy would not go back journals that copy, so undo can take it.
-            if e.copy_to_undo { steps.extend(undo::copied(&item.src, &item.dst, item.source.clone())); }
+            if e.copy_to_undo {
+                steps.extend(undo::copied(&item.src, &item.dst, item.source.clone()));
+            }
             counts.failed += 1;
             retry.push((item.src.clone(), item.source.clone()));
             send_item(tx, id, item.index, &item.name, false, &e.error.msg);
@@ -452,7 +492,10 @@ pub(crate) fn close_cancelled(
     steps: &mut Vec<Step>,
     durability: &mut Durability,
 ) -> (CloseCounts, Vec<(PathBuf, ItemIdentity)>) {
-    let mut counts = CloseCounts { cancelled: true, ..CloseCounts::default() };
+    let mut counts = CloseCounts {
+        cancelled: true,
+        ..CloseCounts::default()
+    };
     if batch.pending.is_empty() {
         return (counts, Vec::new());
     }

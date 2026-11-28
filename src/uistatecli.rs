@@ -48,5 +48,9 @@ pub fn ui_state(args: &[String]) -> i32 {
 
 // Directive 38: the shelf ships off, so anything but a stored true is off.
 pub fn shelf_enabled(state: &jsondoc::Json) -> bool {
-    state.get("shelf").and_then(|s| s.get("enabled")).and_then(|v| v.as_bool()) == Some(true)
+    state
+        .get("shelf")
+        .and_then(|s| s.get("enabled"))
+        .and_then(|v| v.as_bool())
+        == Some(true)
 }

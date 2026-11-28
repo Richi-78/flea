@@ -1,7 +1,7 @@
 //! Session expansions compose ordinary directory listings into one row numbering.
-use flea::bytename::ExactText as _;
 use super::{dirsize::DirSize, listing::Listing, state::State};
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -95,12 +95,19 @@ pub fn request(
                 st.outline.open.remove(&path);
             }
         }
-        let at = st.listing.name(anchor.filter(|&row| row < st.listing.len()).unwrap_or(lead));
+        let at = st
+            .listing
+            .name(anchor.filter(|&row| row < st.listing.len()).unwrap_or(lead));
         // The re-list keeps the window's cursor row; a close that hides it selects the outermost folder closing over it.
         let select = folders
             .iter()
             .map(|&row| st.listing.name(row))
-            .filter(|name| !open && at.strip_prefix(name).is_some_and(|rest| rest.starts_with('/')))
+            .filter(|name| {
+                !open
+                    && at
+                        .strip_prefix(name)
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
             .min_by_key(|name| name.len())
             .unwrap_or(at);
         Some(st.base.join(select))
@@ -293,8 +300,18 @@ pub fn ordered(
         };
         for i in 0..group.len() {
             append(out, group, i, &prefix);
-            sized.push(seeds.get(parent).and_then(|seed| seed.get(i).copied().flatten()));
-            flatten(&format!("{prefix}{}", group.name(i)), groups, seeds, out, sized);
+            sized.push(
+                seeds
+                    .get(parent)
+                    .and_then(|seed| seed.get(i).copied().flatten()),
+            );
+            flatten(
+                &format!("{prefix}{}", group.name(i)),
+                groups,
+                seeds,
+                out,
+                sized,
+            );
         }
     }
     let mut out = Listing::new();

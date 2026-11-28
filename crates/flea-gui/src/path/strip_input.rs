@@ -161,7 +161,7 @@ impl PathView {
             && press.revision == self.strips[slot].revision()
             && press.holds(position)
         {
-            self.open(window, cx);
+            self.open_at(slot, window, cx);
             self.tapped = self.entry.editing;
         }
     }

@@ -112,7 +112,8 @@ impl RailAction {
             Self::Unmount => share && mounted,
             Self::Eject => volume && mounted && (entry.removable || entry.loop_device),
             Self::FlashImage => {
-                let mapper = entry.device.starts_with("/dev/mapper/") || entry.device.starts_with("/dev/dm-");
+                let mapper = entry.device.starts_with("/dev/mapper/")
+                    || entry.device.starts_with("/dev/dm-");
                 volume && entry.removable && !entry.read_only && !mapper
             }
             Self::Rename | Self::EditPlace | Self::Remove => share && editable,

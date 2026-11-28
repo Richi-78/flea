@@ -1,3 +1,11 @@
+# Before building, for testing purposes
+
+cargo build --release --workspace --bins
+
+Then run the result directly from the tree:
+./target/release/flea          # GUI (launches flea-gui beside it)
+./target/release/flea --tui    # terminal UI
+
 # Install Flea locally on CachyOS (niri + Noctalia)
 
 This guide builds and installs the local checkout as an Arch package. It does not use the AUR. Flea's GUI is the GPUI frontend; Quickshell is not a runtime dependency of that launch path. Noctalia is optional to Flea itself and is only needed for the Noctalia-generated theme files.

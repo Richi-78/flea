@@ -61,8 +61,6 @@ pub fn failure(name: &str, stderr: &str, code: i32) -> Failure {
 pub fn sentence(failure: &Failure, i18n: &crate::i18n::I18n) -> String {
     match failure {
         Failure::Line(line) => line.clone(),
-        Failure::Exited { name, code } => {
-            i18n.tr_args(EXITED_KEY, &[name, &format!("{code}")])
-        }
+        Failure::Exited { name, code } => i18n.tr_args(EXITED_KEY, &[name, &format!("{code}")]),
     }
 }

@@ -4,7 +4,11 @@ use crate::jsondoc;
 // Sample input: only("{\"ICD\":{\"library_path\":\"libGLX_nvidia.so.0\"}}", "icd") is Some("{\"library_path\":...}").
 // Raw text of the one member matching key, or None; cJSON hands names on as C strings, so each ends at its first NUL.
 pub fn only<'a>(text: &'a str, key: &str) -> Option<&'a str> {
-    let mut found = members(text)?.into_iter().filter(|(name, _)| name.split('\0').next().is_some_and(|name| name.eq_ignore_ascii_case(key)));
+    let mut found = members(text)?.into_iter().filter(|(name, _)| {
+        name.split('\0')
+            .next()
+            .is_some_and(|name| name.eq_ignore_ascii_case(key))
+    });
     let (_, value) = found.next()?;
     found.next().is_none().then_some(value)
 }
@@ -24,7 +28,10 @@ fn members(text: &str) -> Option<Vec<(String, &str)>> {
             return Some(found);
         }
         let name_end = value_end(bytes, at)?;
-        let name = jsondoc::parse(&text[at..name_end]).ok()?.as_str()?.to_owned();
+        let name = jsondoc::parse(&text[at..name_end])
+            .ok()?
+            .as_str()?
+            .to_owned();
         at = skip_space(bytes, name_end);
         if bytes.get(at) != Some(&b':') {
             return None;
@@ -92,7 +99,10 @@ mod tests {
         let text = "{\"comment\":\"library_path {\\\"x\\\":[1,2]}\",\"n\":-1.5e3,\"Icd\":{\"a\":[{\"b\":true}]},\"z\":null}";
         assert_eq!(only(text, "ICD"), Some("{\"a\":[{\"b\":true}]}"));
         assert_eq!(only(text, "n"), Some("-1.5e3"));
-        assert_eq!(only(text, "comment"), Some("\"library_path {\\\"x\\\":[1,2]}\""));
+        assert_eq!(
+            only(text, "comment"),
+            Some("\"library_path {\\\"x\\\":[1,2]}\"")
+        );
         assert_eq!(only(text, "missing"), None);
     }
 

@@ -19,7 +19,11 @@ pub fn note(i18n: &I18n, total: usize, running: bool, empty: bool, shares_skippe
 
 // The strip's right edge: while the walk runs esc stops it first, any other esc leaves.
 pub fn way_out(i18n: &I18n, running: bool, empty: bool) -> String {
-    i18n.tr(if running && !empty { "search.way.walking" } else { "search.way.done" })
+    i18n.tr(if running && !empty {
+        "search.way.walking"
+    } else {
+        "search.way.done"
+    })
 }
 
 // The status bar's search half; a landed search with no match says nothing, since the bar already counts 0 items.
@@ -36,11 +40,21 @@ pub fn status_line(i18n: &I18n, running: bool, total: usize, scanned: usize, ms:
 }
 
 // The scope words the strip names, in /fx/v/work, in ~ or everywhere, with contents leading in contents mode.
-pub fn scope_label(i18n: &I18n, root: Option<&str>, home: &str, scope: Scope, kind: Kind) -> String {
+pub fn scope_label(
+    i18n: &I18n,
+    root: Option<&str>,
+    home: &str,
+    scope: Scope,
+    kind: Kind,
+) -> String {
     let place = root.map(|root| tilde(root, home));
     match (kind, scope, place) {
-        (Kind::Names, Scope::Everywhere, _) | (Kind::Names, _, None) => i18n.tr("search.scope.everywhere"),
-        (Kind::Contents, Scope::Everywhere, _) | (Kind::Contents, _, None) => i18n.tr("search.scope.contents_everywhere"),
+        (Kind::Names, Scope::Everywhere, _) | (Kind::Names, _, None) => {
+            i18n.tr("search.scope.everywhere")
+        }
+        (Kind::Contents, Scope::Everywhere, _) | (Kind::Contents, _, None) => {
+            i18n.tr("search.scope.contents_everywhere")
+        }
         (Kind::Names, _, Some(place)) => i18n.tr_args("search.scope.in", &[&place]),
         (Kind::Contents, _, Some(place)) => i18n.tr_args("search.scope.contents_in", &[&place]),
     }
@@ -64,9 +78,20 @@ pub enum Frame {
 }
 
 // One frame's kind for the no-blank counter: a listing out drawn loading, or a live count beside no drawn row, is blank.
-pub fn frame_kind(in_flight: bool, loading: bool, fell_back: bool, drawn: usize, named: usize, live: bool) -> Frame {
+pub fn frame_kind(
+    in_flight: bool,
+    loading: bool,
+    fell_back: bool,
+    drawn: usize,
+    named: usize,
+    live: bool,
+) -> Frame {
     if in_flight && loading {
-        return if fell_back { Frame::Loading } else { Frame::Blank };
+        return if fell_back {
+            Frame::Loading
+        } else {
+            Frame::Blank
+        };
     }
     if live && drawn == 0 && named > 0 {
         return Frame::Blank;

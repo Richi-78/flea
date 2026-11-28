@@ -57,7 +57,10 @@ impl Raster {
             return None;
         }
         // The blend at alpha 1 is `mix(held, color, 1.)` a channel and alpha 255 for any held alpha.
-        let p = color.iter().all(|&c| UNIT.iter().all(|&d| byte(d + (c - d) * 1.) == byte(c))).then(|| pack(color, 1.));
+        let p = color
+            .iter()
+            .all(|&c| UNIT.iter().all(|&d| byte(d + (c - d) * 1.) == byte(c)))
+            .then(|| pack(color, 1.));
         self.solids.push((key, p));
         p
     }
@@ -88,7 +91,12 @@ impl Raster {
         let n = self.w * self.h;
         if self.ss == 1 {
             out.resize(n * 4, 0);
-            for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(self.color[..n * 4].as_chunks::<4>().0) {
+            for (o, p) in out
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(self.color[..n * 4].as_chunks::<4>().0)
+            {
                 o.copy_from_slice(&[p[0], p[1], p[2], 255]);
             }
             return;
@@ -107,7 +115,13 @@ impl Raster {
     fn resolve(&self, out: &mut Vec<u8>, order: Order) {
         let alpha = order == Order::Rgba;
         if self.ss == 1 && order == Order::Rgb {
-            out.extend(self.color[..self.w * self.h * 4].as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]));
+            out.extend(
+                self.color[..self.w * self.h * 4]
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[2], p[1], p[0]]),
+            );
             return;
         }
         let (ss, sw) = (self.ss, self.w * self.ss);
@@ -126,7 +140,11 @@ impl Raster {
                     }
                 }
                 let cover = if alpha { acc[3] } else { n };
-                let rgb = if cover > 0. { [acc[0] / cover, acc[1] / cover, acc[2] / cover] } else { [0.; 3] };
+                let rgb = if cover > 0. {
+                    [acc[0] / cover, acc[1] / cover, acc[2] / cover]
+                } else {
+                    [0.; 3]
+                };
                 let [r, g, b] = rgb.map(|v| byte(v) as u8);
                 match order {
                     Order::Rgb => out.extend([r, g, b]),

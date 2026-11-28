@@ -13,17 +13,17 @@ Nessuna dipendenza o test che richieda Hyprland, hyprshell, `omarchy-*`,
 | 1 | Shim QML vendorizzato, attribuzione e installazione | ✅ implementato (smoke QML da verificare in sessione) |
 | 2 | Tema Noctalia: path, marker, `Theme.qml`, `shell.toml` | ✅ implementato; prova live già confermata dall’utente |
 | 3 | Runtime niri: scale, hyprkeys, update, TUI, TabDrag, testi | 🚧 parziale; vedi checklist sotto |
-| 4 | Packaging: PKGBUILD locale, Makefile, dipendenze | 🚧 parziale; makefile installa i moduli vendorizzati |
-| 5 | Test: smoke suite CachyOS/niri, JS stabili, cargo | 🚧 parziale |
-| 6 | Rifinitura: icon theme, documentazione, verifica manuale | ⏳ da fare |
+| 4 | Packaging: PKGBUILD locale, Makefile, dipendenze | 🚧 build e `check()` verdi; install del pacchetto ancora da rifare |
+| 5 | Test: smoke suite CachyOS/niri, JS stabili, cargo | 🚧 cargo e JS verdi; manca `tests/cachyos-niri/` |
+| 6 | Rifinitura: icon theme, documentazione, verifica manuale | 🚧 icon theme e verifica manuale fatti; restano snippet KDL e note |
 
 ## Fase 1 — Shim QML
 
 - [x] File Omarchy `quattro` scaricati e verificati (9 file + 2 qmldir)
 - [x] `ui/vendor/omarchy/` creato con licenza e nota di attribuzione
 - [x] I quattro path QML puntano ai moduli vendorizzati (symlink relativi, nessun path `/usr/share/omarchy`)
-- [ ] `Style.qml` patchato per niri (corner radius 10, niente Hyprland)
-- [ ] `Color.qml` patchato (path Flea, `urgent` esplicito)
+- [x] `Style.qml` patchato per niri (corner radius lasciato a niri, niente query Hyprland)
+- [x] `Color.qml` patchato (path Flea, `urgent` esplicito)
 - [x] `Makefile` installa il layer vendorizzato; PKGBUILD locale non ancora validato end-to-end
 
 ## Fase 2 — Tema Noctalia

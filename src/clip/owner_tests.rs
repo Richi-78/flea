@@ -1,15 +1,19 @@
 // Owner-side fakes for offer retirement and deadline writes.
 use super::*;
 use crate::clip::format;
+use crate::clip::testutil::{advertise, expect, over, serve, watchdog, WATCHDOG_MS};
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
-use crate::clip::testutil::{advertise, expect, over, serve, watchdog, WATCHDOG_MS};
 
 // The owner's setup round trip: globals, done, then everything up to the closing sync.
 fn owner_hello(conn: &mut Conn) {
     let registry = expect(conn, DISPLAY, DISPLAY_GET_REGISTRY);
     let callback = expect(conn, DISPLAY, DISPLAY_SYNC);
-    advertise(conn, registry, &[("wl_seat", 1), ("ext_data_control_manager_v1", 1)]);
+    advertise(
+        conn,
+        registry,
+        &[("wl_seat", 1), ("ext_data_control_manager_v1", 1)],
+    );
     conn.send(callback, 0, &[], &[]).unwrap();
     loop {
         let event = conn.next_raw(WATCHDOG_MS).unwrap().expect("a request");
@@ -20,7 +24,10 @@ fn owner_hello(conn: &mut Conn) {
     conn.send(8, 0, &[], &[]).unwrap();
 }
 
-fn start_owner(path: PathBuf, paths: Vec<String>) -> (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<()>) {
+fn start_owner(
+    path: PathBuf,
+    paths: Vec<String>,
+) -> (std::thread::JoinHandle<()>, std::sync::mpsc::Receiver<()>) {
     let (tx, rx) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
         let mut conn = Conn::connect_to(&path).unwrap();
@@ -82,7 +89,8 @@ fn a_reader_that_stops_reading_does_not_wedge_the_owner() {
     conn.send(6, 0, &payload, &[fds[1]]).unwrap();
     drop(unsafe { OwnedFd::from_raw_fd(fds[1]) });
     conn.send(6, 1, &[], &[]).unwrap();
-    done.recv_timeout(watchdog()).expect("the owner completion hang guard expired");
+    done.recv_timeout(watchdog())
+        .expect("the owner completion hang guard expired");
     worker.join().unwrap();
     drop(unsafe { OwnedFd::from_raw_fd(fds[0]) });
 }

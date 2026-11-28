@@ -12,14 +12,20 @@ impl Session {
 
     // A file two levels down patches its own directory, once however many items landed in it, so a big paste costs one scan per folder.
     pub(crate) fn patch_after_writes(&mut self, paths: &[PathBuf]) -> bool {
-        let dirs: BTreeSet<&Path> = paths.iter().filter_map(|path| path.strip_prefix(&self.scope).ok())
-            .map(|rel| rel.parent().unwrap_or(Path::new(""))).collect();
-        dirs.into_iter().fold(false, |taken, dir| self.patch(dir) | taken)
+        let dirs: BTreeSet<&Path> = paths
+            .iter()
+            .filter_map(|path| path.strip_prefix(&self.scope).ok())
+            .map(|rel| rel.parent().unwrap_or(Path::new("")))
+            .collect();
+        dirs.into_iter()
+            .fold(false, |taken, dir| self.patch(dir) | taken)
     }
 
     // One bounded directory patch invalidates held row ids while preserving unrelated blocks.
     pub(crate) fn patch(&mut self, rel: &Path) -> bool {
-        if self.unmounted { return false; }
+        if self.unmounted {
+            return false;
+        }
         // A change under the scope can move every folder size above it, whether or not the index takes the patch.
         self.sizes.forget();
         if self.walking() {
@@ -31,7 +37,9 @@ impl Session {
 
     // A patch taken after a cancel locks the index, and a walker takes that lock to push, so the walker sees the cancel first and pushes nothing.
     fn patch_now(&mut self, rel: &Path) -> bool {
-        if self.unmounted { return false; }
+        if self.unmounted {
+            return false;
+        }
         let mut index = self.index.lock().unwrap();
         let watch = self.watch.as_ref().map(|watch| watch.core.as_ref());
         if !index.patch_watched(&self.scope, rel, self.hidden, &self.body, watch) {

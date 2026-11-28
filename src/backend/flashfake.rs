@@ -20,7 +20,11 @@ pub(crate) fn fake(tag: &str) -> Fake {
     std::fs::create_dir_all(sys.join("block")).unwrap();
     std::fs::create_dir_all(sys.join("dev/block")).unwrap();
     let dev = dir.dir("dev");
-    Fake { _dir: dir, sys, dev }
+    Fake {
+        _dir: dir,
+        sys,
+        dev,
+    }
 }
 
 // Sample by-label tree: dev/disk/by-label/128GB answers the sda1 it points at.
@@ -31,7 +35,15 @@ pub(crate) fn label(dev: &Path, name: &str, part: &str) {
 }
 
 // Sample bus: "/usb2/2-1" answers sys/block/sda linking to sys/devices/usb2/2-1/block/sda, the kernel's own shape.
-pub(crate) fn disk(sys: &Path, dev: &str, removable: &str, ro: &str, bytes: u64, seq: &str, bus: &str) {
+pub(crate) fn disk(
+    sys: &Path,
+    dev: &str,
+    removable: &str,
+    ro: &str,
+    bytes: u64,
+    seq: &str,
+    bus: &str,
+) {
     let rel = format!("devices/{}/block/{dev}", bus.trim_start_matches('/'));
     let base = sys.join(&rel);
     std::fs::create_dir_all(base.join("holders")).unwrap();
@@ -58,7 +70,10 @@ pub(crate) fn part(sys: &Path, dev: &str, part: &str, majmin: &str) {
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("dev"), majmin).unwrap();
     std::fs::write(base.join("partition"), "1").unwrap();
-    let _ = std::os::unix::fs::symlink(format!("../../block/{dev}/{part}"), sys.join("dev/block").join(majmin));
+    let _ = std::os::unix::fs::symlink(
+        format!("../../block/{dev}/{part}"),
+        sys.join("dev/block").join(majmin),
+    );
 }
 
 pub(crate) fn devlink(sys: &Path, majmin: &str, target: &str) {
@@ -90,18 +105,39 @@ pub(crate) fn root_mountinfo() -> String {
 }
 
 pub(crate) fn stick(sys: &Path) {
-    disk(sys, "sda", "1\n", "0\n", 124_623_257_600, "2\n", "/usb2/1-1");
-    identity(sys, "sda", "General", "General USB Flash Disk", "2003007157171692");
+    disk(
+        sys,
+        "sda",
+        "1\n",
+        "0\n",
+        124_623_257_600,
+        "2\n",
+        "/usb2/1-1",
+    );
+    identity(
+        sys,
+        "sda",
+        "General",
+        "General USB Flash Disk",
+        "2003007157171692",
+    );
     part(sys, "sda", "sda1", "8:17");
 }
 
 pub(crate) fn system(sys: &Path) {
-    disk(sys, "nvme0n1", "0\n", "0\n", 512_000_000_000, "9\n", "/pci0000:00/nvme");
+    disk(
+        sys,
+        "nvme0n1",
+        "0\n",
+        "0\n",
+        512_000_000_000,
+        "9\n",
+        "/pci0000:00/nvme",
+    );
     identity(sys, "nvme0n1", "Samsung", "Samsung SSD 970", "");
     part(sys, "nvme0n1", "nvme0n1p1", "8:1");
     devlink(sys, "8:1", "../../block/nvme0n1/nvme0n1p1");
 }
-
 
 // The marker and name prefix a direct root carries, the same guard TestDir applies to its own.
 const DIRECT_MARKER: &str = ".flea-test-sandbox";
@@ -124,7 +160,8 @@ impl DirectDir {
         let n = NEXT_DIRECT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = base.join(format!("{DIRECT_PREFIX}{tag}-{}-{n}", std::process::id()));
         std::fs::create_dir(&path).expect("a fresh direct root");
-        std::fs::write(path.join(DIRECT_MARKER), "flea test sandbox\n").expect("the direct root's marker");
+        std::fs::write(path.join(DIRECT_MARKER), "flea test sandbox\n")
+            .expect("the direct root's marker");
         let dir = DirectDir { path };
         if !dir.enforces_alignment() {
             eprintln!("flea test: {} does not report usable O_DIRECT alignment, so this test proves nothing here", base.display());
@@ -136,7 +173,16 @@ impl DirectDir {
     // Azure ARM can hang on a deliberately misaligned write, so query the kernel's capability instead.
     fn enforces_alignment(&self) -> bool {
         use std::os::unix::fs::OpenOptionsExt;
-        let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).custom_flags(O_DIRECT).open(self.path.join("probe")) else { return false };
+        let Ok(file) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .custom_flags(O_DIRECT)
+            .open(self.path.join("probe"))
+        else {
+            return false;
+        };
         // SAFETY: libc::statx is an integer-only C struct, so zero is a valid initial value.
         let mut info = unsafe { std::mem::zeroed::<libc::statx>() };
         // SAFETY: the descriptor is live, the path is NUL-terminated and the output has the native layout.
@@ -159,7 +205,14 @@ impl DirectDir {
     // The drive stand-in: a regular file of this size, opened read-write with O_DIRECT like the helper's descriptor.
     pub(crate) fn direct_target(&self, name: &str, bytes: u64) -> std::fs::File {
         use std::os::unix::fs::OpenOptionsExt;
-        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).custom_flags(O_DIRECT).open(self.join(name)).expect("an O_DIRECT target");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .custom_flags(O_DIRECT)
+            .open(self.join(name))
+            .expect("an O_DIRECT target");
         file.set_len(bytes).expect("a sized target");
         file
     }
@@ -205,8 +258,13 @@ fn statx_alignment_fails_closed_without_a_successful_usable_capability() {
 
 impl Drop for DirectDir {
     fn drop(&mut self) {
-        let owned = self.path.is_absolute() && self.path.join(DIRECT_MARKER).is_file()
-            && self.path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(DIRECT_PREFIX));
+        let owned = self.path.is_absolute()
+            && self.path.join(DIRECT_MARKER).is_file()
+            && self
+                .path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(DIRECT_PREFIX));
         if owned {
             let _ = std::fs::remove_dir_all(&self.path);
         }

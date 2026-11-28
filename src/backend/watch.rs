@@ -1,12 +1,12 @@
 // The listed directory, watched so an outside change reaches the client; see docs/protocol.md.
 use crate::backend::events::Event;
+use crate::backend::events::Sender;
 use crate::backend::inotifyburst::each_event;
 use crate::json::escape;
 use flea::bytename::ExactText as _;
-use std::io;
 use std::ffi::{c_char, c_int, c_void, CString};
+use std::io;
 use std::path::Path;
-use crate::backend::events::Sender;
 use std::thread;
 use std::time::Duration;
 
@@ -26,13 +26,8 @@ pub(crate) const IN_UNMOUNT: u32 = 0x0000_2000;
 pub(crate) const IN_Q_OVERFLOW: u32 = 0x0000_4000;
 pub(crate) const IN_MODIFY: u32 = 0x0000_0002;
 pub(crate) const IN_IGNORED: u32 = 0x0000_8000;
-const MASK: u32 = IN_ATTRIB
-    | IN_CLOSE_WRITE
-    | IN_MOVED_FROM
-    | IN_MOVED_TO
-    | IN_CREATE
-    | IN_DELETE
-    | IN_MOVE_SELF;
+const MASK: u32 =
+    IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_MOVE_SELF;
 
 // IN_CLOEXEC is O_CLOEXEC, so no thumbnailer child inherits this descriptor.
 pub(crate) const IN_CLOEXEC: c_int = 0x0008_0000;
@@ -76,7 +71,16 @@ impl Watch {
     // A box with no inotify still gets a file manager, as live as 0.1.4's was, and is told once.
     pub fn start(tx: Sender<Event>) -> Watch {
         let ancestry = ancestry::Ancestry::new(tx.clone());
-        Watch { outline: Vec::new(), fd: std::sync::OnceLock::new(), events: tx, wd: -1, incoming: -1, mount: std::path::PathBuf::new(), incoming_mount: std::path::PathBuf::new(), ancestry }
+        Watch {
+            outline: Vec::new(),
+            fd: std::sync::OnceLock::new(),
+            events: tx,
+            wd: -1,
+            incoming: -1,
+            mount: std::path::PathBuf::new(),
+            incoming_mount: std::path::PathBuf::new(),
+            ancestry,
+        }
     }
 
     // Armed beside the current watch once a pending one goes, so a scan that fails costs the open folder nothing.
@@ -88,7 +92,9 @@ impl Watch {
 
     // The folder and its expanded children land together, so going up or in keeps a descriptor the new listing reuses.
     pub fn commit(&mut self, outline: Vec<i32>) {
-        let retired: Vec<c_int> = std::iter::once(self.wd).chain(std::mem::replace(&mut self.outline, outline)).collect();
+        let retired: Vec<c_int> = std::iter::once(self.wd)
+            .chain(std::mem::replace(&mut self.outline, outline))
+            .collect();
         self.wd = self.incoming;
         self.incoming = -1;
         if !self.incoming_mount.as_os_str().is_empty() {
@@ -125,7 +131,9 @@ impl Watch {
                 return p.to_path_buf();
             }
         }
-        open.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| std::path::PathBuf::from("/"))
+        open.parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| std::path::PathBuf::from("/"))
     }
 
     // A directory that cannot be watched is not an error the client can act on: it listed fine.
@@ -144,7 +152,9 @@ impl Watch {
         *self.fd.get_or_init(|| {
             let fd = unsafe { inotify_init1(IN_CLOEXEC) };
             if fd < 0 {
-                eprintln!("flea: the open folder will not follow outside changes, inotify is unavailable");
+                eprintln!(
+                    "flea: the open folder will not follow outside changes, inotify is unavailable"
+                );
             } else {
                 let tx = self.events.clone();
                 thread::spawn(move || pump(fd, tx));
@@ -217,7 +227,9 @@ fn pump(fd: c_int, tx: Sender<Event>) {
             return;
         }
         let (changed, unmounted, vanished) = classify_burst(&buf[..n as usize]);
-        let events = changed.into_iter().map(Event::Changed)
+        let events = changed
+            .into_iter()
+            .map(Event::Changed)
             .chain(unmounted.into_iter().map(Event::Unmounted))
             .chain(vanished.into_iter().map(Event::Vanished));
         for event in events {
@@ -261,17 +273,28 @@ fn descriptors(buf: &[u8]) -> Vec<i32> {
 
 // The one unsolicited line: the listed directory is no longer what the listing answered with.
 pub fn changed_line(path: &Path) -> String {
-    format!(r#"{{"t":"changed","path":"{}"}}"#, escape(&path.exact_text()))
+    format!(
+        r#"{{"t":"changed","path":"{}"}}"#,
+        escape(&path.exact_text())
+    )
 }
 
 // Sample output: {"t":"unmounted","path":"/media/stick","parent":"/media"}; parent is nearest existing.
 pub fn unmounted_line(path: &Path, parent: &Path) -> String {
-    format!(r#"{{"t":"unmounted","path":"{}","parent":"{}"}}"#, escape(&path.exact_text()), escape(&parent.exact_text()))
+    format!(
+        r#"{{"t":"unmounted","path":"{}","parent":"{}"}}"#,
+        escape(&path.exact_text()),
+        escape(&parent.exact_text())
+    )
 }
 
 // Sample output: {"t":"gone","path":"/w/p/open-me","parent":"/w"}; the folder was deleted or moved away, parent is nearest existing.
 pub fn gone_line(path: &Path, parent: &Path) -> String {
-    format!(r#"{{"t":"gone","path":"{}","parent":"{}"}}"#, escape(&path.exact_text()), escape(&parent.exact_text()))
+    format!(
+        r#"{{"t":"gone","path":"{}","parent":"{}"}}"#,
+        escape(&path.exact_text()),
+        escape(&parent.exact_text())
+    )
 }
 
 // Climbs until exists() holds, so an ejected stick lands on its mountpoint's parent, never /.

@@ -40,7 +40,12 @@ mod model_tests {
         let (mut wire, reader) = echo_wire();
         let mut model = Model::new(PathBuf::from("/listing"), &Json::Null);
         // The legacy transfer shares id 12, so only the job_status guard can keep the head below.
-        model.receive(parse(r#"{"t":"transferstarted","id":12,"n":3}"#).unwrap(), &mut wire).unwrap();
+        model
+            .receive(
+                parse(r#"{"t":"transferstarted","id":12,"n":3}"#).unwrap(),
+                &mut wire,
+            )
+            .unwrap();
         model
             .receive(
                 parse(r#"{"t":"jobs","newest":12,"unfinished":3,"head":"Extracting 7 of 18"}"#)
@@ -67,8 +72,16 @@ mod model_tests {
             .unwrap();
         assert_eq!(model.transfer, "");
         assert_eq!(model.active_operation(), 12);
-        model.receive(parse(r#"{"t":"transferprogress","id":12,"index":1}"#).unwrap(), &mut wire).unwrap();
-        assert_eq!(model.transfer, "Copying 2 of 3", "with no job active the legacy event draws");
+        model
+            .receive(
+                parse(r#"{"t":"transferprogress","id":12,"index":1}"#).unwrap(),
+                &mut wire,
+            )
+            .unwrap();
+        assert_eq!(
+            model.transfer, "Copying 2 of 3",
+            "with no job active the legacy event draws"
+        );
         finish(wire, reader);
     }
 
@@ -85,11 +98,20 @@ mod model_tests {
         ] {
             model.receive(parse(line).unwrap(), &mut wire).unwrap();
         }
-        assert_eq!((model.active_operation(), model.transfer.as_str()), (13, "Extracting B"));
-        assert_eq!((model.error.as_str(), model.errors.len()), ("A.zip is corrupt", 0));
+        assert_eq!(
+            (model.active_operation(), model.transfer.as_str()),
+            (13, "Extracting B")
+        );
+        assert_eq!(
+            (model.error.as_str(), model.errors.len()),
+            ("A.zip is corrupt", 0)
+        );
         model.receive(parse(r#"{"t":"job","job":{"id":13,"kind":"extract","state":"failed","reason":"B.zip is corrupt"},"unfinished":0}"#).unwrap(), &mut wire).unwrap();
         assert_eq!(model.transfer, "");
-        assert_eq!(model.errors.iter().collect::<Vec<_>>(), ["B.zip is corrupt"]);
+        assert_eq!(
+            model.errors.iter().collect::<Vec<_>>(),
+            ["B.zip is corrupt"]
+        );
         finish(wire, reader);
     }
 
@@ -98,14 +120,35 @@ mod model_tests {
         let (mut wire, reader) = echo_wire();
         let mut model = Model::new(PathBuf::from("/listing"), &Json::Null);
         for (line, shown) in [
-            (r#"{"t":"jobs","jobs":[{"id":7,"kind":"copy","state":"waiting","head":"Copy 5 items to fx"}],"newest":7,"unfinished":1,"head":"Copy 5 items to fx"}"#, "Copy 5 items"),
+            (
+                r#"{"t":"jobs","jobs":[{"id":7,"kind":"copy","state":"waiting","head":"Copy 5 items to fx"}],"newest":7,"unfinished":1,"head":"Copy 5 items to fx"}"#,
+                "Copy 5 items",
+            ),
             // The snapshot lists every row newest first, finished ones too, so newest sits between two moves.
-            (r#"{"t":"jobs","jobs":[{"id":9,"kind":"move","state":"done","head":"Moving 2 of 2 to fx"},{"id":7,"kind":"copy","state":"running","head":"Copying 2 of 5 to fx"},{"id":6,"kind":"move","state":"running","head":"Moving 1 of 1 to fx"}],"newest":7,"unfinished":2,"head":"Copying 2 of 5 to fx"}"#, "Copying 2 of 5 · 2 jobs"),
-            (r#"{"t":"job","job":{"id":7,"kind":"copy","state":"running","head":"Copying 3 of 5 to a to b"},"unfinished":2}"#, "Copying 3 of 5 · 2 jobs"),
-            (r#"{"t":"job","job":{"id":7,"kind":"copy","state":"failed","head":"Copy failed"},"unfinished":1}"#, ""),
-            (r#"{"t":"jobs","jobs":[{"id":9,"kind":"move","state":"done","head":"Moving 2 of 2 to fx"},{"id":7,"kind":"copy","state":"failed","head":"Copy failed"},{"id":6,"kind":"move","state":"running","head":"Moving 1 of 1 to fx"}],"newest":6,"unfinished":1,"head":"Moving 1 of 1 to fx"}"#, "Moving 1 of 1 to fx"),
-            (r#"{"t":"jobs","jobs":[{"id":11,"kind":"move","state":"running","head":"Moving 1 of 2 to fx"},{"id":10,"kind":"copy","state":"running","head":"Copying 1 of 4 to fx"}],"newest":11,"unfinished":2,"head":"Moving 1 of 2 to fx"}"#, "Moving 1 of 2 to fx · 2 jobs"),
-            (r#"{"t":"job","job":{"id":11,"kind":"move","state":"running","head":"Moving 2 of 2 to fx"},"unfinished":2}"#, "Moving 2 of 2 to fx · 2 jobs"),
+            (
+                r#"{"t":"jobs","jobs":[{"id":9,"kind":"move","state":"done","head":"Moving 2 of 2 to fx"},{"id":7,"kind":"copy","state":"running","head":"Copying 2 of 5 to fx"},{"id":6,"kind":"move","state":"running","head":"Moving 1 of 1 to fx"}],"newest":7,"unfinished":2,"head":"Copying 2 of 5 to fx"}"#,
+                "Copying 2 of 5 · 2 jobs",
+            ),
+            (
+                r#"{"t":"job","job":{"id":7,"kind":"copy","state":"running","head":"Copying 3 of 5 to a to b"},"unfinished":2}"#,
+                "Copying 3 of 5 · 2 jobs",
+            ),
+            (
+                r#"{"t":"job","job":{"id":7,"kind":"copy","state":"failed","head":"Copy failed"},"unfinished":1}"#,
+                "",
+            ),
+            (
+                r#"{"t":"jobs","jobs":[{"id":9,"kind":"move","state":"done","head":"Moving 2 of 2 to fx"},{"id":7,"kind":"copy","state":"failed","head":"Copy failed"},{"id":6,"kind":"move","state":"running","head":"Moving 1 of 1 to fx"}],"newest":6,"unfinished":1,"head":"Moving 1 of 1 to fx"}"#,
+                "Moving 1 of 1 to fx",
+            ),
+            (
+                r#"{"t":"jobs","jobs":[{"id":11,"kind":"move","state":"running","head":"Moving 1 of 2 to fx"},{"id":10,"kind":"copy","state":"running","head":"Copying 1 of 4 to fx"}],"newest":11,"unfinished":2,"head":"Moving 1 of 2 to fx"}"#,
+                "Moving 1 of 2 to fx · 2 jobs",
+            ),
+            (
+                r#"{"t":"job","job":{"id":11,"kind":"move","state":"running","head":"Moving 2 of 2 to fx"},"unfinished":2}"#,
+                "Moving 2 of 2 to fx · 2 jobs",
+            ),
         ] {
             model.receive(parse(line).unwrap(), &mut wire).unwrap();
             assert_eq!(model.transfer, shown, "{line}");
@@ -142,7 +185,10 @@ pub(super) fn bar<'a>(
         (theme.border.as_str(), "─".repeat(CELLS - filled), 0),
         (
             theme.meta.as_str(),
-            i18n.tr_args("progress.percent", &[&i18n.locale().format_count(percent as i64)]),
+            i18n.tr_args(
+                "progress.percent",
+                &[&i18n.locale().format_count(percent as i64)],
+            ),
             2,
         ),
     ]
@@ -182,9 +228,21 @@ mod bar_tests {
         assert_eq!(percent(&job), Some(100));
         let theme = super::super::theme::Theme::from_text("");
         let i18n = crate::i18n::test_catalogs::english();
-        for (percent, filled) in [(0, 0), (2, 0), (3, 1), (40, 8), (57, 11), (100, 20), (250, 20)] {
+        for (percent, filled) in [
+            (0, 0),
+            (2, 0),
+            (3, 1),
+            (40, 8),
+            (57, 11),
+            (100, 20),
+            (250, 20),
+        ] {
             let pieces = bar(&theme, percent, &i18n);
-            assert_eq!((pieces[0].1.chars().count(), pieces[1].1.chars().count()), (filled, 20 - filled), "{percent}");
+            assert_eq!(
+                (pieces[0].1.chars().count(), pieces[1].1.chars().count()),
+                (filled, 20 - filled),
+                "{percent}"
+            );
         }
     }
 }
@@ -202,7 +260,13 @@ impl Status {
     // Tests read English only; the fields are spelled out because Self::default() would still load the host's language.
     #[cfg(test)]
     pub fn english() -> Self {
-        Self { id: 0, percent: None, count: 0, i18n: crate::i18n::test_catalogs::english(), head: String::new() }
+        Self {
+            id: 0,
+            percent: None,
+            count: 0,
+            i18n: crate::i18n::test_catalogs::english(),
+            head: String::new(),
+        }
     }
 
     pub fn suffix(&self) -> String {
@@ -232,7 +296,10 @@ pub(super) fn receive(model: &mut super::model::Model, value: &crate::jsondoc::J
             .and_then(Json::as_array)
             .and_then(|jobs| jobs.iter().find(|job| count(job, "id") == status.id));
         status.percent = newest.and_then(percent);
-        status.head = status_head(newest.map_or("", |job| text(job, "kind")), text(value, "head"));
+        status.head = status_head(
+            newest.map_or("", |job| text(job, "kind")),
+            text(value, "head"),
+        );
         model.transfer = line(&status.i18n, &status.head, status.count);
     } else if let Some(job) = value.get("job") {
         if count(job, "id") == status.id {
@@ -243,7 +310,9 @@ pub(super) fn receive(model: &mut super::model::Model, value: &crate::jsondoc::J
             } else {
                 String::new()
             };
-            model.transfer = if status.head.is_empty() { String::new() } else {
+            model.transfer = if status.head.is_empty() {
+                String::new()
+            } else {
                 line(&status.i18n, &status.head, status.count)
             };
         }

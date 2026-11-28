@@ -1,9 +1,19 @@
 // Transfer submission validates sources and queues work on the loop-owned job list.
 use super::*;
 
-pub(super) fn start_transfer_checked(out: &mut impl Write, ops: &mut Ops, op: &str, paths: Vec<String>, dest: &str,
-                          checks: crate::backend::opsreq::TransferChecks<crate::backend::collide::Ask>) {
-    let crate::backend::opsreq::TransferChecks { selection, destination, collision: collide } = checks;
+pub(super) fn start_transfer_checked(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    op: &str,
+    paths: Vec<String>,
+    dest: &str,
+    checks: crate::backend::opsreq::TransferChecks<crate::backend::collide::Ask>,
+) {
+    let crate::backend::opsreq::TransferChecks {
+        selection,
+        destination,
+        collision: collide,
+    } = checks;
     if ops.live.running().is_some() {
         busy(out, "transfer");
         return;
@@ -102,7 +112,11 @@ mod tests {
             "copy",
             vec![source.to_string_lossy().into()],
             dest.to_str().unwrap(),
-            crate::backend::opsreq::TransferChecks { selection: None, destination: None, collision: crate::backend::collide::Ask::parse("{}") },
+            crate::backend::opsreq::TransferChecks {
+                selection: None,
+                destination: None,
+                collision: crate::backend::collide::Ask::parse("{}"),
+            },
         );
         assert!(
             String::from_utf8_lossy(&out).contains("\"t\":\"transferstarted\""),
@@ -167,7 +181,11 @@ mod tests {
                 kind,
                 named,
                 dest.to_str().unwrap(),
-                crate::backend::opsreq::TransferChecks { selection: None, destination: None, collision: ask },
+                crate::backend::opsreq::TransferChecks {
+                    selection: None,
+                    destination: None,
+                    collision: ask,
+                },
             );
             let both = vec![
                 dest.to_string_lossy().into_owned(),
@@ -312,7 +330,11 @@ mod tests {
                 "copy",
                 Vec::new(),
                 &destination,
-                crate::backend::opsreq::TransferChecks { selection: None, destination: None, collision: crate::backend::collide::Ask::parse("{}") },
+                crate::backend::opsreq::TransferChecks {
+                    selection: None,
+                    destination: None,
+                    collision: crate::backend::collide::Ask::parse("{}"),
+                },
             );
             assert!(ops.jobs.rows.is_empty());
             assert_eq!(String::from_utf8_lossy(&out).lines().count(), 1);

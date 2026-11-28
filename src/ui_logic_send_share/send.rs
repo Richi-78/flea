@@ -25,7 +25,12 @@ pub struct Send {
 
 impl Send {
     pub fn new(request: u64, peer: &str, paths: &[String]) -> Self {
-        Self { request, peer: peer.into(), paths: paths.to_vec(), phase: Phase::Asked }
+        Self {
+            request,
+            peer: peer.into(),
+            paths: paths.to_vec(),
+            phase: Phase::Asked,
+        }
     }
 
     pub fn running(&self) -> bool {
@@ -34,11 +39,17 @@ impl Send {
 
     // Applies one parsed event; anything for another request or after the end changes nothing.
     pub fn apply(&mut self, event: &Event) -> bool {
-        let Event::Sent { id, ok, reason } = event else { return false };
+        let Event::Sent { id, ok, reason } = event else {
+            return false;
+        };
         if *id != self.request || self.phase != Phase::Asked {
             return false;
         }
-        self.phase = if *ok { Phase::Done } else { Phase::Failed(reason.clone()) };
+        self.phase = if *ok {
+            Phase::Done
+        } else {
+            Phase::Failed(reason.clone())
+        };
         true
     }
 
@@ -57,7 +68,11 @@ mod tests {
     use super::*;
 
     fn sent(id: u64, ok: bool, reason: &str) -> Event {
-        Event::Sent { id, ok, reason: reason.into() }
+        Event::Sent {
+            id,
+            ok,
+            reason: reason.into(),
+        }
     }
 
     #[test]

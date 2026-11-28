@@ -95,7 +95,9 @@ impl Player {
         self.process = Some(Process::idle());
     }
     pub fn handing_off(&self) -> bool {
-        self.process.as_ref().is_some_and(|p| p.poster.load(std::sync::atomic::Ordering::Relaxed))
+        self.process
+            .as_ref()
+            .is_some_and(|p| p.poster.load(std::sync::atomic::Ordering::Relaxed))
     }
     pub fn probe(&mut self, milliseconds: usize) {
         if self.at_rest() && !self.probed {
@@ -104,7 +106,15 @@ impl Player {
         }
     }
     fn wake(&mut self) -> io::Result<()> {
-        self.process = Some(Process::spawn(&self.path, self.protocol, self.geometry, self.terminal_size, self.pixels, self.shm, self.poster_up)?);
+        self.process = Some(Process::spawn(
+            &self.path,
+            self.protocol,
+            self.geometry,
+            self.terminal_size,
+            self.pixels,
+            self.shm,
+            self.poster_up,
+        )?);
         self.started = Instant::now();
         Ok(())
     }
@@ -118,10 +128,12 @@ impl Player {
     }
     pub fn command(&mut self, command: Vec<Json>) -> io::Result<()> {
         let value = Json::Obj(vec![("command".into(), Json::Arr(command))]);
-        let socket = self
-            .socket
-            .as_mut()
-            .ok_or_else(|| super::preview::words::issue("tui.preview.media_waiting", "Media preview is still loading"))?;
+        let socket = self.socket.as_mut().ok_or_else(|| {
+            super::preview::words::issue(
+                "tui.preview.media_waiting",
+                "Media preview is still loading",
+            )
+        })?;
         socket.write_all(jsondoc::render(&value).replace('\n', "").as_bytes())?;
         socket.write_all(b"\n")
     }
@@ -157,16 +169,27 @@ impl Player {
                 self.error = "Could not play selected media".into();
             }
         }
-        if self.process.as_mut().is_some_and(|p| p.child.try_wait().ok().flatten().is_some()) {
-            self.failure = Some(super::preview::words::Text::Key("tui.preview.media_stopped"));
+        if self
+            .process
+            .as_mut()
+            .is_some_and(|p| p.child.try_wait().ok().flatten().is_some())
+        {
+            self.failure = Some(super::preview::words::Text::Key(
+                "tui.preview.media_stopped",
+            ));
             self.error = "Media preview stopped".into();
         }
     }
     fn connect(&mut self) -> io::Result<bool> {
         const STARTUP_LIMIT: Duration = Duration::from_secs(3);
-        let Some(process) = self.process.as_mut() else { return Ok(false) };
+        let Some(process) = self.process.as_mut() else {
+            return Ok(false);
+        };
         if process.child.try_wait()?.is_some() || self.started.elapsed() > STARTUP_LIMIT {
-            return Err(super::preview::words::issue("tui.preview.media_start", "mpv could not start the inline preview"));
+            return Err(super::preview::words::issue(
+                "tui.preview.media_start",
+                "mpv could not start the inline preview",
+            ));
         }
         let socket = match UnixStream::connect(process.directory.join("ipc")) {
             Ok(socket) => socket,
@@ -255,7 +278,9 @@ impl Player {
             return Ok(());
         }
         let (start, length) = self.track(columns);
-        if cell < start || cell >= start + length { return Ok(()); }
+        if cell < start || cell >= start + length {
+            return Ok(());
+        }
         let ratio = cell.saturating_sub(start).min(length.saturating_sub(1)) as f64
             / length.saturating_sub(1).max(1) as f64;
         if self.at_rest() {
@@ -273,15 +298,24 @@ impl Player {
         ])
     }
     pub fn ensure_locale(&mut self, i18n: &crate::i18n::I18n) {
-        if !self.locale_ready { self.refresh_locale(i18n); }
+        if !self.locale_ready {
+            self.refresh_locale(i18n);
+        }
     }
     pub fn refresh_locale(&mut self, i18n: &crate::i18n::I18n) {
         self.locale_ready = true;
-        self.label_cells = ["media.play", "media.pause"].into_iter().map(|key| super::cells::text_width(&i18n.tr(key))).max().unwrap_or(0).max(5);
+        self.label_cells = ["media.play", "media.pause"]
+            .into_iter()
+            .map(|key| super::cells::text_width(&i18n.tr(key)))
+            .max()
+            .unwrap_or(0)
+            .max(5);
         self.locale = i18n.locale().clone();
         self.buffering_label = i18n.tr("media.buffering");
     }
-    pub fn play_width(&self) -> usize { self.label_cells + 2 }
+    pub fn play_width(&self) -> usize {
+        self.label_cells + 2
+    }
     fn track(&self, columns: usize) -> (usize, usize) {
         let start = (self.play_width() + 2).min(columns);
         let room = columns - start;
@@ -289,31 +323,83 @@ impl Player {
         (start, room - reserved)
     }
     fn tail(&self) -> String {
-        let buffering = if self.buffering { format!(" · {}", self.buffering_label) } else { String::new() };
+        let buffering = if self.buffering {
+            format!(" · {}", self.buffering_label)
+        } else {
+            String::new()
+        };
         format!("  {}{buffering}", self.clocks())
     }
     fn clocks(&self) -> String {
-        format!("{} / {}", clock_with_locale(self.position, &self.locale), clock_with_locale(self.duration, &self.locale))
+        format!(
+            "{} / {}",
+            clock_with_locale(self.position, &self.locale),
+            clock_with_locale(self.duration, &self.locale)
+        )
     }
     // The same locale projection sets both label cells and the pointer's play/track boundary.
-    pub fn runs(&self, columns: usize, focused: bool, i18n: &crate::i18n::I18n) -> Vec<(Ink, String)> {
+    pub fn runs(
+        &self,
+        columns: usize,
+        focused: bool,
+        i18n: &crate::i18n::I18n,
+    ) -> Vec<(Ink, String)> {
         if self.socket.is_none() && self.error.is_empty() && !self.probed {
             let label = i18n.tr("media.loading");
-            return vec![(Ink::Meta, super::cells::ellipsis(&label, super::cells::text_width(&label).min(columns)))];
+            return vec![(
+                Ink::Meta,
+                super::cells::ellipsis(&label, super::cells::text_width(&label).min(columns)),
+            )];
         }
         let (start, length) = self.track(columns);
         let play = self.play_width().min(columns);
-        let ratio = if self.duration > 0.0 { (self.position / self.duration).clamp(0.0, 1.0) } else { 0.0 };
+        let ratio = if self.duration > 0.0 {
+            (self.position / self.duration).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let position = (ratio * length.saturating_sub(1) as f64).round() as usize;
-        let mark = if focused && self.control == 1 { "◆" } else { "●" };
-        let label = i18n.tr(if self.paused { "media.play" } else { "media.pause" });
-        let bracket = |text| if focused && self.control == 0 { text } else { " " };
-        let button = if play < 2 { super::cells::fit(&label, play) }
-            else { format!("{}{}{}", bracket("["), super::cells::ellipsis(&label, play - 2), bracket("]")) };
+        let mark = if focused && self.control == 1 {
+            "◆"
+        } else {
+            "●"
+        };
+        let label = i18n.tr(if self.paused {
+            "media.play"
+        } else {
+            "media.pause"
+        });
+        let bracket = |text| {
+            if focused && self.control == 0 {
+                text
+            } else {
+                " "
+            }
+        };
+        let button = if play < 2 {
+            super::cells::fit(&label, play)
+        } else {
+            format!(
+                "{}{}{}",
+                bracket("["),
+                super::cells::ellipsis(&label, play - 2),
+                bracket("]")
+            )
+        };
         let mut runs = vec![
-            (Ink::Foreground, format!("{button}{}", " ".repeat(start - play))),
+            (
+                Ink::Foreground,
+                format!("{button}{}", " ".repeat(start - play)),
+            ),
             (Ink::Frame, "─".repeat(position.min(length))),
-            (Ink::Foreground, if length > 0 { mark.into() } else { String::new() }),
+            (
+                Ink::Foreground,
+                if length > 0 {
+                    mark.into()
+                } else {
+                    String::new()
+                },
+            ),
             (Ink::Frame, "─".repeat(length.saturating_sub(position + 1))),
         ];
         let clock_room = columns - start - length;
@@ -323,7 +409,10 @@ impl Player {
     }
     #[cfg(test)]
     pub fn line(&self, columns: usize, focused: bool, i18n: &crate::i18n::I18n) -> String {
-        self.runs(columns, focused, i18n).into_iter().map(|(_, text)| text).collect()
+        self.runs(columns, focused, i18n)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect()
     }
 }
 impl Drop for Player {
@@ -338,7 +427,8 @@ const MPV_FRAMES_DELETE: &[u8] = b"\x1b_Ga=d,d=a,q=2\x1b\\";
 impl Player {
     // What a dropped player must still send: the delete for frames a running mpv drew through the kitty protocol.
     pub(super) fn leftover_delete(&self) -> Option<&'static [u8]> {
-        (self.protocol == Protocol::Kitty && !self.at_rest() && !self.handing_off()).then_some(MPV_FRAMES_DELETE)
+        (self.protocol == Protocol::Kitty && !self.at_rest() && !self.handing_off())
+            .then_some(MPV_FRAMES_DELETE)
     }
     // The kill beats mpv's own delete-all on quit, so the delete for its last frame is answered only once mpv is gone.
     fn quit(&mut self) -> Option<&'static [u8]> {
@@ -360,16 +450,28 @@ fn answer(delete: &[u8]) {
 }
 // Only the file that was playing picks up its place; any other file starts at the top.
 pub fn resume_for(playback: Option<&(PathBuf, f64, bool)>, path: &Path) -> Option<(f64, bool)> {
-    playback.filter(|(previous, ..)| previous == path).map(|(_, position, paused)| (*position, *paused))
+    playback
+        .filter(|(previous, ..)| previous == path)
+        .map(|(_, position, paused)| (*position, *paused))
 }
 // Where a seek asked at rest lands: inside the clip when its length is known.
 fn rest_target(position: f64, duration: f64, seconds: i32) -> f64 {
     let target = (position + seconds as f64).max(0.0);
-    if duration > 0.0 { target.min(duration) } else { target }
+    if duration > 0.0 {
+        target.min(duration)
+    } else {
+        target
+    }
 }
-pub fn localized_clock(seconds: f64, i18n: &crate::i18n::I18n) -> String { clock_with_locale(seconds, i18n.locale()) }
+pub fn localized_clock(seconds: f64, i18n: &crate::i18n::I18n) -> String {
+    clock_with_locale(seconds, i18n.locale())
+}
 fn clock_with_locale(seconds: f64, locale: &crate::i18n::Locale) -> String {
-    clock(seconds).split(':').map(|part| locale.localize_number(part)).collect::<Vec<_>>().join(":")
+    clock(seconds)
+        .split(':')
+        .map(|part| locale.localize_number(part))
+        .collect::<Vec<_>>()
+        .join(":")
 }
 pub fn clock(seconds: f64) -> String {
     let seconds = seconds.max(0.0) as u64;

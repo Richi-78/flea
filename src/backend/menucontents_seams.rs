@@ -23,7 +23,9 @@ pub(super) fn test_pace() -> Option<Duration> {
 // Past the deadline, silence this long marks the mount; production holds the single call bound.
 #[cfg(test)]
 pub(super) fn stall_silence() -> Duration {
-    TEST_SILENCE.with(|slot| slot.get()).unwrap_or(super::super::iomount::CALL_DEADLINE)
+    TEST_SILENCE
+        .with(|slot| slot.get())
+        .unwrap_or(super::super::iomount::CALL_DEADLINE)
 }
 
 #[cfg(not(test))]

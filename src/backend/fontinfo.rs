@@ -16,8 +16,12 @@ pub struct Facts {
 
 // The facts of the font at path; a file that cannot be opened, or that holds no sfnt, has none.
 pub fn read(path: &Path) -> Facts {
-    let Ok(mut file) = File::open(path) else { return Facts::default() };
-    let Ok(len) = file.metadata().map(|m| m.len()) else { return Facts::default() };
+    let Ok(mut file) = File::open(path) else {
+        return Facts::default();
+    };
+    let Ok(len) = file.metadata().map(|m| m.len()) else {
+        return Facts::default();
+    };
     parse(&mut file, len)
 }
 
@@ -50,21 +54,41 @@ fn bytes_at<R: Read + Seek>(r: &mut R, len: u64, off: u64, n: u64) -> Option<Vec
 
 // Sample input: bytes 00 01 00 00 | 00 02 ... (sfnt version, table count), then 16 bytes per table, then the tables; every offset is checked against len.
 pub fn parse<R: Read + Seek>(r: &mut R, len: u64) -> Facts {
-    let Some(dir) = directory(r, len) else { return Facts::default() };
+    let Some(dir) = directory(r, len) else {
+        return Facts::default();
+    };
     let table = |tag: &[u8; 4]| table_in(&dir, tag);
     let glyphs = table(b"maxp")
-        .and_then(|(off, size)| if size >= 6 { bytes_at(r, len, off, 6) } else { None })
+        .and_then(|(off, size)| {
+            if size >= 6 {
+                bytes_at(r, len, off, 6)
+            } else {
+                None
+            }
+        })
         .and_then(|b| be16(&b, 4))
         .filter(|n| *n > 0)
         .map(u32::from);
-    let names = table(b"name").filter(|(_, size)| *size <= NAME_CAP).and_then(|(off, size)| bytes_at(r, len, off, size));
-    let pick = |ids: [u16; 2]| names.as_deref().and_then(|t| ids.iter().find_map(|id| name_for(t, *id)));
-    Facts { family: pick([16, 1]), style: pick([17, 2]), glyphs }
+    let names = table(b"name")
+        .filter(|(_, size)| *size <= NAME_CAP)
+        .and_then(|(off, size)| bytes_at(r, len, off, size));
+    let pick = |ids: [u16; 2]| {
+        names
+            .as_deref()
+            .and_then(|t| ids.iter().find_map(|id| name_for(t, *id)))
+    };
+    Facts {
+        family: pick([16, 1]),
+        style: pick([17, 2]),
+        glyphs,
+    }
 }
 
 // The table directory of the file's first face, a collection's included; None when the file holds no sfnt.
 fn directory<R: Read + Seek>(r: &mut R, len: u64) -> Option<Vec<u8>> {
-    let face = match bytes_at(r, len, 0, 16).and_then(|h| (be32(&h, 0) == Some(TTC_TAG) && be32(&h, 8)? > 0).then(|| be32(&h, 12))) {
+    let face = match bytes_at(r, len, 0, 16)
+        .and_then(|h| (be32(&h, 0) == Some(TTC_TAG) && be32(&h, 8)? > 0).then(|| be32(&h, 12)))
+    {
         Some(first) => u64::from(first.unwrap_or(0)),
         None => 0,
     };
@@ -78,7 +102,11 @@ fn directory<R: Read + Seek>(r: &mut R, len: u64) -> Option<Vec<u8>> {
 
 // One table's offset and size from the directory.
 fn table_in(dir: &[u8], tag: &[u8; 4]) -> Option<(u64, u64)> {
-    let rec = dir.as_chunks::<16>().0.iter().find(|rec| rec[..4] == tag[..])?;
+    let rec = dir
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .find(|rec| rec[..4] == tag[..])?;
     Some((u64::from(be32(rec, 8)?), u64::from(be32(rec, 12)?)))
 }
 
@@ -89,15 +117,27 @@ fn name_for(table: &[u8], id: u16) -> Option<String> {
     let mut best: Option<(u8, String)> = None;
     for i in 0..count {
         let at = 6 + 12 * i;
-        let (platform, encoding, lang) = (be16(table, at)?, be16(table, at + 2)?, be16(table, at + 4)?);
+        let (platform, encoding, lang) =
+            (be16(table, at)?, be16(table, at + 2)?, be16(table, at + 4)?);
         if be16(table, at + 6)? != id {
             continue;
         }
-        let (size, off) = (usize::from(be16(table, at + 8)?), usize::from(be16(table, at + 10)?));
-        let Some(raw) = table.get(storage + off..storage + off + size) else { continue };
+        let (size, off) = (
+            usize::from(be16(table, at + 8)?),
+            usize::from(be16(table, at + 10)?),
+        );
+        let Some(raw) = table.get(storage + off..storage + off + size) else {
+            continue;
+        };
         // Best first: Windows Unicode English, Windows Unicode, Windows Symbol, Unicode, then Mac ASCII.
         let rank = match (platform, encoding) {
-            (3, 1 | 10) => if lang == ENGLISH_US { 0 } else { 1 },
+            (3, 1 | 10) => {
+                if lang == ENGLISH_US {
+                    0
+                } else {
+                    1
+                }
+            }
             (3, 0) => 2,
             (0, _) => 3,
             (1, 0) => 4,
@@ -107,9 +147,17 @@ fn name_for(table: &[u8], id: u16) -> Option<String> {
             continue;
         }
         let text = if platform == 1 {
-            raw.is_ascii().then(|| String::from_utf8_lossy(raw).into_owned())
+            raw.is_ascii()
+                .then(|| String::from_utf8_lossy(raw).into_owned())
         } else if raw.len() % 2 == 0 {
-            String::from_utf16(&raw.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect::<Vec<_>>()).ok()
+            String::from_utf16(
+                &raw.as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_be_bytes(*c))
+                    .collect::<Vec<_>>(),
+            )
+            .ok()
         } else {
             None
         };

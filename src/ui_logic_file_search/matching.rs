@@ -12,7 +12,12 @@ pub fn location(path: &str) -> &str {
 
 // Home's prefix reads as a tilde, the rule the chrome writes a path by.
 pub fn tilde(path: &str, home: &str) -> String {
-    if !home.is_empty() && (path == home || path.strip_prefix(home).is_some_and(|rest| rest.starts_with('/'))) {
+    if !home.is_empty()
+        && (path == home
+            || path
+                .strip_prefix(home)
+                .is_some_and(|rest| rest.starts_with('/')))
+    {
         return format!("~{}", &path[home.len()..]);
     }
     path.to_owned()
@@ -49,5 +54,7 @@ pub fn is_printable(text: &str) -> bool {
 // The clipboard's first line with every control character dropped, so a paste is one query.
 pub fn clean_paste(text: &str) -> String {
     let line = text.split(['\r', '\n']).next().unwrap_or("");
-    line.chars().filter(|c| *c >= ' ' && *c != '\u{7f}').collect()
+    line.chars()
+        .filter(|c| *c >= ' ' && *c != '\u{7f}')
+        .collect()
 }

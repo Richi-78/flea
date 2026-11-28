@@ -5,8 +5,11 @@ use crate::backend::child::{run_with_timeout, Ran};
 use crate::backend::sandbox;
 use crate::backend::thumbargv::argv;
 use crate::backend::thumbcache::uri_for;
+use crate::backend::thumbs::{
+    discard, publish, record_failure, records_marker, wrote_something, Job, Outcome, Tables,
+    JOB_TIMEOUT, THUMB_SIZE,
+};
 use crate::backend::thumbspec::{is_runnable, Spec};
-use crate::backend::thumbs::{discard, publish, record_failure, records_marker, wrote_something, Job, Outcome, Tables, JOB_TIMEOUT, THUMB_SIZE};
 use crate::backend::thumbwrite::{exclusive_temp, WORK_TAG};
 use crate::error::FleaError;
 use flea::bytename::ExactText as _;
@@ -31,7 +34,12 @@ const MAX_LINK_BYTES: u64 = 4096;
 // 7z's own words for a file that is not an archive, which is the one tool failure that judges the file.
 const NOT_AN_ARCHIVE: [&str; 2] = ["Cannot open the file as", "Can not open the file as"];
 // 7z's own words for an archive it opened and could not read to the end, the other tool failure that judges the file; sample last stderr line: "ERROR: Data Error : .DirIcon".
-const DATA_ERROR: [&str; 4] = ["Data Error", "Headers Error", "Unexpected end of archive", "CRC Failed"];
+const DATA_ERROR: [&str; 4] = [
+    "Data Error",
+    "Headers Error",
+    "Unexpected end of archive",
+    "CRC Failed",
+];
 const WATCH_STEP: Duration = Duration::from_millis(50);
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 const SVG_SCAN_BYTES: usize = 4096;
@@ -42,11 +50,15 @@ pub(crate) fn available() -> bool {
 
 // Both names are canonicalised, because the mime database may answer either spelling of the type.
 pub(crate) fn is_appimage(mime: &str, aliases: &Aliases) -> bool {
-    MIMES.iter().any(|known| aliases.canonical(known) == aliases.canonical(mime))
+    MIMES
+        .iter()
+        .any(|known| aliases.canonical(known) == aliases.canonical(mime))
 }
 
 pub(crate) fn route_spec() -> Spec {
-    Spec { exec: vec![ROUTE.to_string()] }
+    Spec {
+        exec: vec![ROUTE.to_string()],
+    }
 }
 
 pub(crate) fn is_route(spec: &Spec) -> bool {
@@ -78,7 +90,13 @@ fn jailed(inner: &[String], input: &Path, out: &Path) -> Vec<String> {
 }
 
 // The tool is a prefix argv, the runner and the decoder's jail are parameters, so a test can stand a script in for 7z and run on a box whose bwrap cannot start.
-pub(crate) fn run_with(tool: &[String], runner: Runner, jail: Jail, tables: &Tables, job: &Job) -> Outcome {
+pub(crate) fn run_with(
+    tool: &[String],
+    runner: Runner,
+    jail: Jail,
+    tables: &Tables,
+    job: &Job,
+) -> Outcome {
     // corner: a missing package or an input that will not canonicalise is the machine's, so nothing is recorded; see AGENTS.md "Thumbnail sandbox".
     if !usable(tool, sandbox::available()) {
         return Outcome::Failed;
@@ -94,8 +112,12 @@ pub(crate) fn run_with(tool: &[String], runner: Runner, jail: Jail, tables: &Tab
     if std::fs::create_dir_all(&dir).is_err() {
         return Outcome::Failed;
     }
-    let Some((mut work, temp)) = begin(&dir, Work::new) else { return Outcome::Failed };
-    let ran = match icon(tool, runner, &image, &mut work, deadline).and_then(|member| make(tables, &member, &temp, left(deadline), jail)) {
+    let Some((mut work, temp)) = begin(&dir, Work::new) else {
+        return Outcome::Failed;
+    };
+    let ran = match icon(tool, runner, &image, &mut work, deadline)
+        .and_then(|member| make(tables, &member, &temp, left(deadline), jail))
+    {
         Ok(ran) => ran,
         Err(Stop::TimedOut) => Ran::TimedOut,
         Err(Stop::Refused) => Ran::Failed,
@@ -106,7 +128,12 @@ pub(crate) fn run_with(tool: &[String], runner: Runner, jail: Jail, tables: &Tab
         return publish(&temp, &key_uri, job.mtime, final_path);
     }
     if records_marker(&ran, super::extclass::classify(&job.path)) {
-        record_failure(&tables.cache, &key_uri, job.mtime, tables.specs.fingerprint());
+        record_failure(
+            &tables.cache,
+            &key_uri,
+            job.mtime,
+            tables.specs.fingerprint(),
+        );
     }
     discard(&temp)
 }
@@ -116,7 +143,10 @@ fn usable(tool: &[String], sandbox_ready: bool) -> bool {
 }
 
 // The exclusive temp and the work folder, or neither: a temp whose folder could not be made is removed here.
-fn begin(dir: &Path, new_work: fn(&Path, &str) -> Result<Work, FleaError>) -> Option<(Work, PathBuf)> {
+fn begin(
+    dir: &Path,
+    new_work: fn(&Path, &str) -> Result<Work, FleaError>,
+) -> Option<(Work, PathBuf)> {
     let temp = exclusive_temp(dir)?;
     match new_work(dir, WORK_TAG) {
         Ok(work) => Some((work, temp)),
@@ -132,11 +162,21 @@ fn left(deadline: Instant) -> Duration {
 }
 
 // Writes the thumbnail into temp: a PNG that fits as it is, anything else through the spec an image of that type takes, in the same jail.
-fn make(tables: &Tables, member: &Path, temp: &Path, limit: Duration, jail: Jail) -> Result<Ran, Stop> {
+fn make(
+    tables: &Tables,
+    member: &Path,
+    temp: &Path,
+    limit: Duration,
+    jail: Jail,
+) -> Result<Ran, Stop> {
     let bytes = std::fs::read(member).map_err(|_| Stop::Fault)?;
     let mime = if is_png(&bytes) {
         if fits(&bytes) {
-            return Ok(if std::fs::write(temp, &bytes).is_ok() { Ran::Succeeded } else { Ran::NotStarted });
+            return Ok(if std::fs::write(temp, &bytes).is_ok() {
+                Ran::Succeeded
+            } else {
+                Ran::NotStarted
+            });
         }
         "image/png"
     } else if is_svg(&bytes) {
@@ -145,8 +185,12 @@ fn make(tables: &Tables, member: &Path, temp: &Path, limit: Duration, jail: Jail
         return Ok(Ran::Failed);
     };
     // A box with no thumbnailer for the type cannot judge the file, so nothing is recorded.
-    let Some(spec) = tables.specs.for_mime(mime, &tables.aliases) else { return Ok(Ran::NotStarted) };
-    let Some((abs, inner)) = argv(spec, member, temp, THUMB_SIZE) else { return Ok(Ran::NotStarted) };
+    let Some(spec) = tables.specs.for_mime(mime, &tables.aliases) else {
+        return Ok(Ran::NotStarted);
+    };
+    let Some((abs, inner)) = argv(spec, member, temp, THUMB_SIZE) else {
+        return Ok(Ran::NotStarted);
+    };
     if limit.is_zero() {
         return Err(Stop::TimedOut);
     }
@@ -160,7 +204,11 @@ fn is_png(bytes: &[u8]) -> bool {
 
 // The IHDR width and height, big-endian at bytes 16 and 20; is_png has already checked they exist.
 fn fits(bytes: &[u8]) -> bool {
-    let side = |at: usize| bytes.get(at..at + 4).map_or(u32::MAX, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let side = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map_or(u32::MAX, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]))
+    };
     side(16) <= THUMB_SIZE && side(20) <= THUMB_SIZE
 }
 
@@ -169,10 +217,23 @@ fn is_svg(bytes: &[u8]) -> bool {
 }
 
 // The extracted member's path: list once, resolve the chain, extract that one member.
-fn icon(tool: &[String], runner: Runner, image: &Path, work: &mut Work, deadline: Instant) -> Result<PathBuf, Stop> {
+fn icon(
+    tool: &[String],
+    runner: Runner,
+    image: &Path,
+    work: &mut Work,
+    deadline: Instant,
+) -> Result<PathBuf, Stop> {
     let list = work.dir.join("list.txt");
     // 7z lists on stdout and the jail discards it, so the shell redirects it into the work folder.
-    let mut inner: Vec<String> = ["/usr/bin/sh", "-c", r#"out=$1; shift; exec "$@" >"$out""#, "sh"].map(String::from).to_vec();
+    let mut inner: Vec<String> = [
+        "/usr/bin/sh",
+        "-c",
+        r#"out=$1; shift; exec "$@" >"$out""#,
+        "sh",
+    ]
+    .map(String::from)
+    .to_vec();
     inner.push(list.exact_text().to_string());
     inner.extend_from_slice(tool);
     inner.extend(["l", "-slt", "--"].map(String::from));
@@ -182,11 +243,23 @@ fn icon(tool: &[String], runner: Runner, image: &Path, work: &mut Work, deadline
     let member = resolve(&read_capped(&list, MAX_LIST_BYTES)?, &mut |link| {
         hops += 1;
         let out = work.dir.join(format!("link-{}", hops));
-        step(runner, extract(tool, image, &out, link), image, work, deadline)?;
+        step(
+            runner,
+            extract(tool, image, &out, link),
+            image,
+            work,
+            deadline,
+        )?;
         only_link(&out)
     })?;
     let out = work.dir.join("icon");
-    step(runner, extract(tool, image, &out, &member), image, work, deadline)?;
+    step(
+        runner,
+        extract(tool, image, &out, &member),
+        image,
+        work,
+        deadline,
+    )?;
     only_file(&out)
 }
 
@@ -201,7 +274,13 @@ fn extract(tool: &[String], image: &Path, out: &Path, member: &str) -> Vec<Strin
     inner
 }
 
-fn step(runner: Runner, inner: Vec<String>, image: &Path, work: &mut Work, deadline: Instant) -> Result<(), Stop> {
+fn step(
+    runner: Runner,
+    inner: Vec<String>,
+    image: &Path,
+    work: &mut Work,
+    deadline: Instant,
+) -> Result<(), Stop> {
     match left(deadline) {
         limit if limit.is_zero() => Err(Stop::TimedOut),
         limit => runner(inner, image, work, limit),
@@ -236,7 +315,11 @@ fn within(inner: Vec<String>, image: &Path, work: &mut Work, limit: Duration) ->
 fn stop_for(err: &FleaError, timed_out: bool) -> Stop {
     if timed_out {
         Stop::TimedOut
-    } else if NOT_AN_ARCHIVE.iter().chain(&DATA_ERROR).any(|words| err.msg.contains(words)) {
+    } else if NOT_AN_ARCHIVE
+        .iter()
+        .chain(&DATA_ERROR)
+        .any(|words| err.msg.contains(words))
+    {
         Stop::Refused
     } else {
         Stop::Fault
@@ -245,13 +328,19 @@ fn stop_for(err: &FleaError, timed_out: bool) -> Stop {
 
 // A missing file is an extract that made nothing, which is the image's answer; any other IO error is the work folder's.
 fn io_stop(err: &std::io::Error) -> Stop {
-    if err.kind() == std::io::ErrorKind::NotFound { Stop::Refused } else { Stop::Fault }
+    if err.kind() == std::io::ErrorKind::NotFound {
+        Stop::Refused
+    } else {
+        Stop::Fault
+    }
 }
 
 fn read_capped(path: &Path, cap: u64) -> Result<String, Stop> {
     let mut bytes = Vec::new();
     let file = std::fs::File::open(path).map_err(|e| io_stop(&e))?;
-    file.take(cap + 1).read_to_end(&mut bytes).map_err(|e| io_stop(&e))?;
+    file.take(cap + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| io_stop(&e))?;
     if bytes.len() as u64 > cap {
         return Err(Stop::Refused);
     }
@@ -261,7 +350,9 @@ fn read_capped(path: &Path, cap: u64) -> Result<String, Stop> {
 // The one entry an extract left in out, with its metadata read without following a link.
 fn only_entry(out: &Path) -> Result<(PathBuf, std::fs::Metadata), Stop> {
     let mut found = std::fs::read_dir(out).map_err(|e| io_stop(&e))?.flatten();
-    let (Some(entry), None) = (found.next(), found.next()) else { return Err(Stop::Refused) };
+    let (Some(entry), None) = (found.next(), found.next()) else {
+        return Err(Stop::Refused);
+    };
     let meta = std::fs::symlink_metadata(entry.path()).map_err(|e| io_stop(&e))?;
     Ok((entry.path(), meta))
 }
@@ -299,7 +390,9 @@ struct Entry {
 // Sample input, `7z l -slt` after the "----------" line: "Path = .DirIcon", "Mode = lrwxrwxrwx" for a squashfs link (no target is printed), then a blank line per record.
 fn entries(listing: &str) -> HashMap<String, Entry> {
     let mut found = HashMap::new();
-    let Some((_, records)) = listing.split_once("\n----------\n") else { return found };
+    let Some((_, records)) = listing.split_once("\n----------\n") else {
+        return found;
+    };
     for record in records.split("\n\n") {
         let (mut path, mut link, mut is_link, mut folder, mut size) = (None, None, false, false, 0);
         for line in record.lines() {
@@ -314,7 +407,15 @@ fn entries(listing: &str) -> HashMap<String, Entry> {
         }
         if let Some(path) = path {
             let is_link = is_link || link.is_some();
-            found.insert(path, Entry { link, is_link, folder, size });
+            found.insert(
+                path,
+                Entry {
+                    link,
+                    is_link,
+                    folder,
+                    size,
+                },
+            );
         }
     }
     found
@@ -339,7 +440,10 @@ fn clean(path: &str) -> Option<String> {
 }
 
 // The member holding the icon: .DirIcon, or where its link chain ends, never outside the image; read_link answers the target of a link the listing does not name.
-pub(crate) fn resolve(listing: &str, read_link: &mut dyn FnMut(&str) -> Result<String, Stop>) -> Result<String, Stop> {
+pub(crate) fn resolve(
+    listing: &str,
+    read_link: &mut dyn FnMut(&str) -> Result<String, Stop>,
+) -> Result<String, Stop> {
     let all = entries(listing);
     let mut at = DIR_ICON.to_string();
     for _ in 0..=LINK_LIMIT {
@@ -367,8 +471,8 @@ pub(crate) fn resolve(listing: &str, read_link: &mut dyn FnMut(&str) -> Result<S
 }
 
 #[cfg(test)]
-#[path = "appicon_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "appicon_damage_tests.rs"]
 mod damage_tests;
+#[cfg(test)]
+#[path = "appicon_tests.rs"]
+mod tests;

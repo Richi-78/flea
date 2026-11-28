@@ -35,7 +35,11 @@ pub fn parse_peers(raw: &str) -> Vec<Peer> {
     if !matches!(data, Json::Obj(_)) {
         return Vec::new();
     }
-    let own = id_string(data.get("Self").and_then(|s| s.get("UserID")).unwrap_or(&Json::Null));
+    let own = id_string(
+        data.get("Self")
+            .and_then(|s| s.get("UserID"))
+            .unwrap_or(&Json::Null),
+    );
     let mut out = Vec::new();
     if let Some(peers) = data.get("Peer").and_then(Json::as_object) {
         for (id, peer) in peers {
@@ -52,12 +56,19 @@ pub fn parse_peers(raw: &str) -> Vec<Peer> {
             if address.is_empty() {
                 continue;
             }
-            out.push(Peer { id: id.clone(), label: display_host_name(peer), address });
+            out.push(Peer {
+                id: id.clone(),
+                label: display_host_name(peer),
+                address,
+            });
         }
     }
     // localeCompare puts DEVICE-A before laptop; a case-folded primary with a byte tiebreak agrees.
     out.sort_by(|a, b| {
-        a.label.to_lowercase().cmp(&b.label.to_lowercase()).then_with(|| a.label.cmp(&b.label))
+        a.label
+            .to_lowercase()
+            .cmp(&b.label.to_lowercase())
+            .then_with(|| a.label.cmp(&b.label))
     });
     out
 }
@@ -66,7 +77,11 @@ pub fn parse_peers(raw: &str) -> Vec<Peer> {
 pub fn status(raw: &str, exit_code: i32, error: &str) -> Status {
     if exit_code != 0 {
         // The CLI's diagnostic rides the reason slot; the caller words an empty one through the catalog.
-        return Status { peers: Vec::new(), reason: error.trim().into(), code: "statusFailed".into() };
+        return Status {
+            peers: Vec::new(),
+            reason: error.trim().into(),
+            code: "statusFailed".into(),
+        };
     }
     let data = match jsondoc::parse(raw) {
         Ok(data) => data,
@@ -76,13 +91,21 @@ pub fn status(raw: &str, exit_code: i32, error: &str) -> Status {
         return invalid();
     }
     if data.get("BackendState").and_then(Json::as_str) == Some("NeedsLogin") {
-        return Status { peers: Vec::new(), reason: "signed out".into(), code: "signedOut".into() };
+        return Status {
+            peers: Vec::new(),
+            reason: "signed out".into(),
+            code: "signedOut".into(),
+        };
     }
     match data.get("BackendState").and_then(Json::as_str) {
         Some("Running") => {}
         other => {
             let reason = other.unwrap_or("unavailable").to_lowercase();
-            return Status { peers: Vec::new(), reason, code: "stopped".into() };
+            return Status {
+                peers: Vec::new(),
+                reason,
+                code: "stopped".into(),
+            };
         }
     }
     let own = data.get("Self").cloned().unwrap_or(Json::Null);
@@ -91,19 +114,38 @@ pub fn status(raw: &str, exit_code: i32, error: &str) -> Status {
         .and_then(Json::as_array)
         .map(|items| items.iter().filter_map(Json::as_str).collect())
         .unwrap_or_default();
-    let mapped = own.get("CapMap").and_then(|m| m.get(FILE_SHARING)).is_some();
+    let mapped = own
+        .get("CapMap")
+        .and_then(|m| m.get(FILE_SHARING))
+        .is_some();
     if !mapped && !capabilities.contains(&FILE_SHARING) {
-        return Status { peers: Vec::new(), reason: "disabled for this account".into(), code: "disabled".into() };
+        return Status {
+            peers: Vec::new(),
+            reason: "disabled for this account".into(),
+            code: "disabled".into(),
+        };
     }
     let peers = parse_peers(raw);
     if peers.is_empty() {
-        return Status { peers, reason: "no peers".into(), code: "noPeers".into() };
+        return Status {
+            peers,
+            reason: "no peers".into(),
+            code: "noPeers".into(),
+        };
     }
-    Status { peers, reason: String::new(), code: String::new() }
+    Status {
+        peers,
+        reason: String::new(),
+        code: String::new(),
+    }
 }
 
 fn invalid() -> Status {
-    Status { peers: Vec::new(), reason: "invalid status".into(), code: "invalid".into() }
+    Status {
+        peers: Vec::new(),
+        reason: "invalid status".into(),
+        code: "invalid".into(),
+    }
 }
 
 // A specific TaildropTarget wins outright; 0 (unset) falls back to same-owner check.
@@ -133,26 +175,48 @@ fn short_dns_name(name: &str) -> String {
 }
 
 fn display_host_name(peer: &Json) -> String {
-    let host = peer.get("HostName").and_then(Json::as_str).unwrap_or_default();
+    let host = peer
+        .get("HostName")
+        .and_then(Json::as_str)
+        .unwrap_or_default();
     if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
         return host.into();
     }
-    let dns = peer.get("DNSName").and_then(Json::as_str).unwrap_or_default();
+    let dns = peer
+        .get("DNSName")
+        .and_then(Json::as_str)
+        .unwrap_or_default();
     let short = short_dns_name(dns);
-    if short.is_empty() { host.into() } else { short }
+    if short.is_empty() {
+        host.into()
+    } else {
+        short
+    }
 }
 
 // ui/js/Taildrop.js:83 ends its name chain on this word, so an address-only peer still draws a named row.
 pub fn label_or_unknown(i18n: &I18n, label: &str) -> String {
-    if label.is_empty() { i18n.tr("send.providers.unknown_peer") } else { label.into() }
+    if label.is_empty() {
+        i18n.tr("send.providers.unknown_peer")
+    } else {
+        label.into()
+    }
 }
 
 // An exit-node relay peer, never a real send target; see the OEM's own isMullvadPeer.
 pub fn is_mullvad(peer: &Json) -> bool {
     const SUFFIX: &str = ".mullvad.ts.net";
-    let dns = clean_dns_name(peer.get("DNSName").and_then(Json::as_str).unwrap_or_default());
+    let dns = clean_dns_name(
+        peer.get("DNSName")
+            .and_then(Json::as_str)
+            .unwrap_or_default(),
+    );
     let dns = dns.to_lowercase();
-    let host = peer.get("HostName").and_then(Json::as_str).unwrap_or_default().to_lowercase();
+    let host = peer
+        .get("HostName")
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_lowercase();
     ends_with(&dns, SUFFIX) || ends_with(&host, SUFFIX)
 }
 
@@ -214,7 +278,11 @@ mod tests {
 
     fn english() -> I18n {
         let none = PathBuf::from("/nonexistent/flea-sd1");
-        I18n::load(Paths { omarchy: none.clone(), language_file: none, catalogs: Vec::new() })
+        I18n::load(Paths {
+            omarchy: none.clone(),
+            language_file: none,
+            catalogs: Vec::new(),
+        })
     }
 
     fn obj(text: &str) -> Json {
@@ -254,13 +322,23 @@ mod tests {
     fn only_the_reachable_eligible_peers_survive_sorted() {
         let peers = parse_peers(&status_fixture());
         assert_eq!(peers.len(), 2);
-        assert_eq!(format!("{},{}", peers[0].label, peers[1].label), "DEVICE-A,laptop");
+        assert_eq!(
+            format!("{},{}", peers[0].label, peers[1].label),
+            "DEVICE-A,laptop"
+        );
         assert_eq!(peers[0].id, "nodekey:sameowner");
         let folded = r#"{"Self":{"UserID":1},"Peer":{
 "nodekey:z":{"HostName":"Zeta","Online":true,"TaildropTarget":1},
 "nodekey:a":{"HostName":"apple","Online":true,"TaildropTarget":1}}}"#;
-        let labels: Vec<_> = parse_peers(folded).into_iter().map(|peer| peer.label).collect();
-        assert_eq!(labels, ["apple", "Zeta"], "the order folds case, where byte order puts Zeta first");
+        let labels: Vec<_> = parse_peers(folded)
+            .into_iter()
+            .map(|peer| peer.label)
+            .collect();
+        assert_eq!(
+            labels,
+            ["apple", "Zeta"],
+            "the order folds case, where byte order puts Zeta first"
+        );
     }
 
     #[test]
@@ -268,7 +346,10 @@ mod tests {
         let fixture = r#"{"Self":{"UserID":1000000000000001},"Peer":{
 "nodekey:mine":{"HostName":"mine","Online":true,"TaildropTarget":0,"UserID":1000000000000001},
 "nodekey:theirs":{"HostName":"theirs","Online":true,"TaildropTarget":0,"UserID":1000000000000002}}}"#;
-        let ids: Vec<_> = parse_peers(fixture).into_iter().map(|peer| peer.id).collect();
+        let ids: Vec<_> = parse_peers(fixture)
+            .into_iter()
+            .map(|peer| peer.id)
+            .collect();
         assert_eq!(ids, ["nodekey:mine"]);
     }
 
@@ -284,15 +365,27 @@ mod tests {
     fn taildrop_target_branches_match_the_oem_model() {
         assert!(is_taildrop_target(&obj(r#"{"TaildropTarget":1}"#), "u"));
         assert!(!is_taildrop_target(&obj(r#"{"TaildropTarget":9}"#), "u"));
-        assert!(is_taildrop_target(&obj(r#"{"TaildropTarget":0,"UserID":"u"}"#), "u"));
-        assert!(!is_taildrop_target(&obj(r#"{"TaildropTarget":0,"UserID":"u"}"#), "other"));
+        assert!(is_taildrop_target(
+            &obj(r#"{"TaildropTarget":0,"UserID":"u"}"#),
+            "u"
+        ));
+        assert!(!is_taildrop_target(
+            &obj(r#"{"TaildropTarget":0,"UserID":"u"}"#),
+            "other"
+        ));
     }
 
     #[test]
     fn send_address_prefers_dns_then_host_then_tailnet_ipv4() {
-        assert_eq!(peer_address(&obj(r#"{"DNSName":"host.ts.net."}"#)), "host.ts.net");
+        assert_eq!(
+            peer_address(&obj(r#"{"DNSName":"host.ts.net."}"#)),
+            "host.ts.net"
+        );
         assert_eq!(peer_address(&obj(r#"{"HostName":"host"}"#)), "host");
-        assert_eq!(peer_address(&obj(r#"{"TailscaleIPs":["100.1.2.3","fd7a::1"]}"#)), "100.1.2.3");
+        assert_eq!(
+            peer_address(&obj(r#"{"TailscaleIPs":["100.1.2.3","fd7a::1"]}"#)),
+            "100.1.2.3"
+        );
         assert_eq!(peer_address(&obj(r#"{}"#)), "");
     }
 
@@ -309,7 +402,11 @@ mod tests {
 "Capabilities":["https://tailscale.com/cap/file-sharing"]},
 "Peer":{"nodekey:ip":{"TailscaleIPs":["100.1.2.3"],"Online":true,"TaildropTarget":1,"UserID":"u"}}}"#;
         let peers = status(raw, 0, "").peers;
-        assert_eq!(peers.len(), 1, "a peer with only an address is still a send target");
+        assert_eq!(
+            peers.len(),
+            1,
+            "a peer with only an address is still a send target"
+        );
         assert_eq!(peers[0].label, "");
         assert_eq!(peers[0].address, "100.1.2.3");
         assert_eq!(label_or_unknown(&english(), &peers[0].label), "Unknown");
@@ -319,14 +416,20 @@ mod tests {
     #[test]
     fn by_id_finds_the_right_peer_and_misses_cleanly() {
         let peers = parse_peers(&status_fixture());
-        assert_eq!(by_id(&peers, "nodekey:owned").expect("owned").label, "laptop");
+        assert_eq!(
+            by_id(&peers, "nodekey:owned").expect("owned").label,
+            "laptop"
+        );
         assert!(by_id(&peers, "nope").is_none());
     }
 
     // The reasons and codes of tests/js/taildrop.js:66-74; the empty diagnostic's catalog word is the caller's.
     #[test]
     fn failed_malformed_signed_out_and_stopped_statuses_keep_code_and_reason() {
-        assert_eq!(status("", 1, "Permission denied").reason, "Permission denied");
+        assert_eq!(
+            status("", 1, "Permission denied").reason,
+            "Permission denied"
+        );
         assert_eq!(status("", 1, "Permission denied").code, "statusFailed");
         assert_eq!(status("", 1, "").reason, "");
         assert_eq!(status("", 1, "").code, "statusFailed");
@@ -334,10 +437,22 @@ mod tests {
         assert_eq!(status("not json", 0, "").code, "invalid");
         assert_eq!(status("7", 0, "").reason, "invalid status");
         assert_eq!(status("7", 0, "").code, "invalid");
-        assert_eq!(status(r#"{"BackendState":"NeedsLogin"}"#, 0, "").reason, "signed out");
-        assert_eq!(status(r#"{"BackendState":"NeedsLogin"}"#, 0, "").code, "signedOut");
-        assert_eq!(status(r#"{"BackendState":"Stopped"}"#, 0, "").reason, "stopped");
-        assert_eq!(status(r#"{"BackendState":"Stopped"}"#, 0, "").code, "stopped");
+        assert_eq!(
+            status(r#"{"BackendState":"NeedsLogin"}"#, 0, "").reason,
+            "signed out"
+        );
+        assert_eq!(
+            status(r#"{"BackendState":"NeedsLogin"}"#, 0, "").code,
+            "signedOut"
+        );
+        assert_eq!(
+            status(r#"{"BackendState":"Stopped"}"#, 0, "").reason,
+            "stopped"
+        );
+        assert_eq!(
+            status(r#"{"BackendState":"Stopped"}"#, 0, "").code,
+            "stopped"
+        );
     }
 
     #[test]
@@ -353,7 +468,10 @@ mod tests {
     fn status_screens_the_five_branch_fixture_to_its_eligible_pair() {
         let ready = status(&ready_fixture(), 0, "");
         assert_eq!(ready.peers.len(), 2);
-        assert_eq!(format!("{},{}", ready.peers[0].label, ready.peers[1].label), "DEVICE-A,laptop");
+        assert_eq!(
+            format!("{},{}", ready.peers[0].label, ready.peers[1].label),
+            "DEVICE-A,laptop"
+        );
         assert_eq!(ready.reason, "");
         assert_eq!(ready.code, "");
         let empty = status(&ready_empty(), 0, "");

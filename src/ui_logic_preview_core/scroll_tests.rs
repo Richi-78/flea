@@ -38,7 +38,10 @@ fn the_scroller_describes_the_viewport() {
     assert_eq!(handle_offset(600.0, 1000.0, 400.0, 500.0), 300.0);
     assert_eq!(handle_offset(-100.0, 1000.0, 400.0, 500.0), 0.0);
     assert_eq!(handle_offset(900.0, 1000.0, 400.0, 500.0), 300.0);
-    assert_eq!(handle_offset(49800.0, 100_000.0, 400.0, 400.0).round(), 188.0);
+    assert_eq!(
+        handle_offset(49800.0, 100_000.0, 400.0, 400.0).round(),
+        188.0
+    );
     assert_eq!(handle_offset(99600.0, 100_000.0, 400.0, 400.0), 376.0);
     assert_eq!(position_for_handle(900.0, 100_000.0, 400.0, 400.0), 99600.0);
     assert_eq!(position_for_handle(10.0, 1000.0, 400.0, 20.0), 0.0);
@@ -48,7 +51,11 @@ fn the_scroller_describes_the_viewport() {
 fn finders_reveal_and_the_track_press() {
     assert!(!revealed(false, true, true, true));
     assert!(!revealed(true, false, false, false));
-    assert!(revealed(true, true, false, false) && revealed(true, false, true, false) && revealed(true, false, false, true));
+    assert!(
+        revealed(true, true, false, false)
+            && revealed(true, false, true, false)
+            && revealed(true, false, false, true)
+    );
     assert_eq!(jump_offset(250.0, 100.0, 400.0), 200.0);
     assert_eq!(jump_offset(20.0, 100.0, 400.0), 0.0);
     assert_eq!(jump_offset(495.0, 100.0, 400.0), 400.0);

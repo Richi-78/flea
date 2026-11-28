@@ -1,6 +1,6 @@
 //! The clipboard's words: every user-visible sentence under the clipboard prefix, kept byte for byte from ui/js/Clipboard.js, Ops.js and Menu.js; the paste hint is composed by the status slot (G1.13), and the stamped image name is a filename, so it stays a literal in paste.
-use crate::i18n::I18n;
 use super::Said;
+use crate::i18n::I18n;
 
 // Sample input: count 1 reads "Copied 1 item"; both keys are the shared plural catalog rows the TUI also reads.
 pub const COPIED: &str = "clipboard.copied";
@@ -24,7 +24,11 @@ pub fn landed(i18n: &I18n, moving: bool, count: usize) -> Said {
 
 // Sample input: none; the Recent view has no folder to paste into. Info role, as the oracle's root.message(..., false) at Focus.js:217,235,237.
 pub fn recent_paste(i18n: &I18n) -> Said {
-    Said { text: i18n.tr(RECENT_PASTE), error: false, paste_hint: false }
+    Said {
+        text: i18n.tr(RECENT_PASTE),
+        error: false,
+        paste_hint: false,
+    }
 }
 
 // Sample input: "no compositor" reads "Copied in this window only: no compositor".
@@ -55,5 +59,9 @@ pub fn stale(i18n: &I18n) -> String {
 
 // A request already sent and held when its listing moved: the backend's stale refusal Errors.js says, in error ink.
 pub fn landed_stale(i18n: &I18n) -> Said {
-    Said { text: crate::ui_logic_status_feedback::errors::sentence("stale", "", "").render(i18n), error: true, paste_hint: false }
+    Said {
+        text: crate::ui_logic_status_feedback::errors::sentence("stale", "", "").render(i18n),
+        error: true,
+        paste_hint: false,
+    }
 }

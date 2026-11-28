@@ -8,16 +8,25 @@ use std::sync::mpsc::Sender;
 // Answered on its own thread: a stat through a mount that stopped answering never returns, and the loop never waits on one.
 pub fn request(paths: Vec<String>, id: usize, replies: Sender<OpMsg>) {
     std::thread::spawn(move || {
-        let _ = replies.send(OpMsg::Meta { line: answer(&paths, &iomount::mount_body(), id) });
+        let _ = replies.send(OpMsg::Meta {
+            line: answer(&paths, &iomount::mount_body(), id),
+        });
     });
 }
 
 // Sample output: {"t":"devs","devs":{"/":66305,"/home":66306,"/gone":0}}, each asked path once, in the order asked.
 fn answer(paths: &[String], body: &str, id: usize) -> String {
     let mut seen = std::collections::HashSet::new();
-    let devs: Vec<String> = paths.iter().filter(|path| seen.insert(path.as_str()))
-        .map(|path| format!(r#""{}":{}"#, escape(path), device(path, body))).collect();
-    let tag = if id > 0 { format!(r#", "id":{}"#, id) } else { String::new() };
+    let devs: Vec<String> = paths
+        .iter()
+        .filter(|path| seen.insert(path.as_str()))
+        .map(|path| format!(r#""{}":{}"#, escape(path), device(path, body)))
+        .collect();
+    let tag = if id > 0 {
+        format!(r#", "id":{}"#, id)
+    } else {
+        String::new()
+    };
     format!(r#"{{"t":"devs","devs":{{{}}}{}}}"#, devs.join(","), tag)
 }
 

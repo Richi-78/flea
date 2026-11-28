@@ -65,16 +65,26 @@ impl Still {
         }
         // Only a page revision may reuse the last drawn grid while its replacement decodes.
         let keep = self.key.as_ref().is_some_and(|old| {
-            old.path == key.path && old.generation == key.generation && old.cells == key.cells && old.colors == key.colors
+            old.path == key.path
+                && old.generation == key.generation
+                && old.cells == key.cells
+                && old.colors == key.colors
         });
-        let held = if keep { self.grid.take().or_else(|| self.fallback.take()) } else { None };
+        let held = if keep {
+            self.grid.take().or_else(|| self.fallback.take())
+        } else {
+            None
+        };
         self.clear();
         let Some(source) = source() else { return };
         self.fallback = held;
         self.key = Some(key);
         match source {
             Source::Poster(path, side) => {
-                self.stage = Some(super::job::Job::start(path, super::graphics::poster_arguments(side)));
+                self.stage = Some(super::job::Job::start(
+                    path,
+                    super::graphics::poster_arguments(side),
+                ));
             }
             source => self.start(source),
         }
@@ -92,8 +102,10 @@ impl Still {
     }
     // True when a new grid arrived; a missing chafa leaves the facts alone, with nothing said.
     pub fn poll(&mut self) -> bool {
-        self.retiring.retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
-        self.retiring_stages.retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
+        self.retiring
+            .retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
+        self.retiring_stages
+            .retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
         if let Some(stage) = &self.stage {
             match stage.result.try_recv() {
                 Ok(Ok(bytes)) => {
@@ -115,7 +127,9 @@ impl Still {
                 }
             }
         }
-        let Some((_, result)) = &self.work else { return false };
+        let Some((_, result)) = &self.work else {
+            return false;
+        };
         let outcome = match result.try_recv() {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Ok(None),
@@ -143,14 +157,18 @@ impl Still {
             cancel.store(true, Ordering::Relaxed);
             self.retiring.push(result);
         }
-        if let Some(job) = self.stage.take() { self.retiring_stages.push(super::graphics::cancel_job(job)); }
+        if let Some(job) = self.stage.take() {
+            self.retiring_stages.push(super::graphics::cancel_job(job));
+        }
         self.grid = None;
         self.fallback = None;
         self.key = None;
         self.error.clear();
         self.failure = None;
-        self.retiring.retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
-        self.retiring_stages.retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
+        self.retiring
+            .retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
+        self.retiring_stages
+            .retain(|r| matches!(r.try_recv(), Err(TryRecvError::Empty)));
     }
     pub fn key(&self) -> Option<&Key> {
         self.key.as_ref()
@@ -176,8 +194,12 @@ impl Still {
 impl Drop for Still {
     fn drop(&mut self) {
         self.clear();
-        for result in self.retiring.drain(..) { let _ = result.recv_timeout(Duration::from_secs(12)); }
-        for result in self.retiring_stages.drain(..) { let _ = result.recv_timeout(Duration::from_secs(12)); }
+        for result in self.retiring.drain(..) {
+            let _ = result.recv_timeout(Duration::from_secs(12));
+        }
+        for result in self.retiring_stages.drain(..) {
+            let _ = result.recv_timeout(Duration::from_secs(12));
+        }
     }
 }
 
@@ -190,12 +212,25 @@ pub fn colors(depth: Depth) -> Option<ColorMode> {
     }
 }
 
-fn decode(source: Source, cells: (usize, usize), colors: ColorMode, places: Places, cancel: &AtomicBool) -> io::Result<Option<Grid>> {
+fn decode(
+    source: Source,
+    cells: (usize, usize),
+    colors: ColorMode,
+    places: Places,
+    cancel: &AtomicBool,
+) -> io::Result<Option<Grid>> {
     // A spooled PNG stays linked until this decode ends, so chafa's sandbox can bind it.
     let (input, _spooled) = match source {
         Source::File(path) => (super::job::held(&path)?, None),
-        Source::Bytes(bytes) => spool(&bytes, places.spool).map(|(file, spooled)| (file, Some(spooled)))?,
-        Source::Poster(..) => return Err(super::preview::words::issue(UNSHOWN, "Preview could not be shown")),
+        Source::Bytes(bytes) => {
+            spool(&bytes, places.spool).map(|(file, spooled)| (file, Some(spooled)))?
+        }
+        Source::Poster(..) => {
+            return Err(super::preview::words::issue(
+                UNSHOWN,
+                "Preview could not be shown",
+            ))
+        }
     };
     let job = match places.search {
         Some(search) => chafa::Job::start_on(input, cells.0, cells.1, colors, &search)?,
@@ -206,12 +241,20 @@ fn decode(source: Source, cells: (usize, usize), colors: ColorMode, places: Plac
         // This worker is off the input loop, so a cancel waits here until chafa is killed and reaped.
         if cancel.load(Ordering::Relaxed) {
             job.cancel();
-            return Err(super::preview::words::issue("tui.preview.cancelled", "Preview cancelled"));
+            return Err(super::preview::words::issue(
+                "tui.preview.cancelled",
+                "Preview cancelled",
+            ));
         }
         match job.result.recv_timeout(POLL) {
             Ok(grid) => return grid.map(Some),
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Err(super::preview::words::issue(UNSHOWN, "Preview could not be shown")),
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(super::preview::words::issue(
+                    UNSHOWN,
+                    "Preview could not be shown",
+                ))
+            }
         }
     }
 }
@@ -231,10 +274,25 @@ pub(super) fn spool(bytes: &[u8], directory: Option<PathBuf>) -> io::Result<(Fil
     use crate::backend::manifestdir::{candidate_dirs, current_uid, qualifying_dirs};
     use std::os::unix::fs::OpenOptionsExt;
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let directory = directory.or_else(|| qualifying_dirs(&candidate_dirs(current_uid()), &[], current_uid()).into_iter().next())
+    let directory = directory
+        .or_else(|| {
+            qualifying_dirs(&candidate_dirs(current_uid()), &[], current_uid())
+                .into_iter()
+                .next()
+        })
         .ok_or_else(|| super::preview::words::issue(UNSHOWN, "Preview could not be shown"))?;
-    let path = directory.join(format!("still-{}-{}.png", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
-    let mut file = std::fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).custom_flags(crate::oflags::O_NOFOLLOW).open(&path)?;
+    let path = directory.join(format!(
+        "still-{}-{}.png",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(crate::oflags::O_NOFOLLOW)
+        .open(&path)?;
     let spooled = Spooled(path);
     file.write_all(bytes)?;
     Ok((file, spooled))
@@ -249,35 +307,88 @@ pub struct ModelStill {
     pub rgba: Vec<u8>,
 }
 
-pub fn render_model(held: std::sync::Arc<super::model3d::Held>, file: PathBuf, key: super::model3d::Key, old: Option<ModelStill>, directory: Option<PathBuf>, cancel: &AtomicBool) -> Result<ModelStill, String> {
-    use flea::ui_logic_model_preview::{camera, control::{Surface, Viewer}, motion, raster::{Prepared, Style}, scene::{self, CPU_LIVE_TRIANGLES}};
-    if cancel.load(Ordering::Relaxed) || !held.fresh() { return Err("model source changed".into()); }
+pub fn render_model(
+    held: std::sync::Arc<super::model3d::Held>,
+    file: PathBuf,
+    key: super::model3d::Key,
+    old: Option<ModelStill>,
+    directory: Option<PathBuf>,
+    cancel: &AtomicBool,
+) -> Result<ModelStill, String> {
+    use flea::ui_logic_model_preview::{
+        camera,
+        control::{Surface, Viewer},
+        motion,
+        raster::{Prepared, Style},
+        scene::{self, CPU_LIVE_TRIANGLES},
+    };
+    if cancel.load(Ordering::Relaxed) || !held.fresh() {
+        return Err("model source changed".into());
+    }
     let scene = match &old {
-        Some(old) if old.key.path == key.path && old.key.generation == key.generation => old.scene.clone(),
+        Some(old) if old.key.path == key.path && old.key.generation == key.generation => {
+            old.scene.clone()
+        }
         _ => std::sync::Arc::new(super::model3d::scene(&file, cancel)?),
     };
-    if cancel.load(Ordering::Relaxed) { return Err("model render cancelled".into()); }
+    if cancel.load(Ordering::Relaxed) {
+        return Err("model render cancelled".into());
+    }
     let mut live = scene::decimate(&scene, key.controls.plate, CPU_LIVE_TRIANGLES);
     live.keep_extrusions();
     let home = camera::Home::new(&live, 0).ok_or("empty model plate")?;
     let (w, h) = key.pixels;
-    let mut viewer = Viewer::from_home(Surface::Terminal, home, (key.controls.plate, scene.plate_count()), live.layers.len(), w as f32, h as f32);
+    let mut viewer = Viewer::from_home(
+        Surface::Terminal,
+        home,
+        (key.controls.plate, scene.plate_count()),
+        live.layers.len(),
+        w as f32,
+        h as f32,
+    );
     viewer.view.az -= key.controls.orbit as f32 * motion::ORBIT_KEY;
-    viewer.view.zoom_at(viewer.view.cx, viewer.view.cy, motion::ZOOM_KEY.powi(key.controls.zoom), camera::zoom_limits(home.radius, h as f32));
+    viewer.view.zoom_at(
+        viewer.view.cx,
+        viewer.view.cy,
+        motion::ZOOM_KEY.powi(key.controls.zoom),
+        camera::zoom_limits(home.radius, h as f32),
+    );
     let prepared = Prepared::new(&live, key.palette);
-    let edges = if key.controls.wire && !live.is_toolpath() { Some(scene::edges(&live, 0)) } else { None };
-    let style = Style { palette: key.palette, wire: edges.as_deref(), layer: viewer.layer, plate: Some(home.rect), ground: Some(key.palette.ground) };
+    let edges = if key.controls.wire && !live.is_toolpath() {
+        Some(scene::edges(&live, 0))
+    } else {
+        None
+    };
+    let style = Style {
+        palette: key.palette,
+        wire: edges.as_deref(),
+        layer: viewer.layer,
+        plate: Some(home.rect),
+        ground: Some(key.palette.ground),
+    };
     let (mut raster, mut rgba) = old.map(|old| (old.raster, old.rgba)).unwrap_or_default();
-    if cancel.load(Ordering::Relaxed) { return Err("model render cancelled".into()); }
+    if cancel.load(Ordering::Relaxed) {
+        return Err("model render cancelled".into());
+    }
     raster.resize(w, h, 1);
     raster.render(&live, &prepared, 0, &viewer.view, &style);
     raster.rgba_into(&mut rgba);
-    if cancel.load(Ordering::Relaxed) || !held.fresh() { return Err("model source changed".into()); }
+    if cancel.load(Ordering::Relaxed) || !held.fresh() {
+        return Err("model source changed".into());
+    }
     let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
     ppm.reserve(w * h * 3);
-    for pixel in rgba.as_chunks::<4>().0 { ppm.extend_from_slice(&pixel[..3]); }
+    for pixel in rgba.as_chunks::<4>().0 {
+        ppm.extend_from_slice(&pixel[..3]);
+    }
     let (_, image) = spool(&ppm, directory).map_err(|e| e.to_string())?;
-    Ok(ModelStill { key, image, scene, raster, rgba })
+    Ok(ModelStill {
+        key,
+        image,
+        scene,
+        raster,
+        rgba,
+    })
 }
 
 // The QOI specification's framing: magic, then width and height, three channels in sRGB, one RGB op per pixel, the end marker.
@@ -306,7 +417,11 @@ pub fn row(grid: &Grid, y: usize, width: usize, theme: &Theme) -> String {
     let mut used = 0;
     let mut last = None;
     let start = (y * grid.columns).min(grid.cells.len());
-    let cells = if y < grid.rows { &grid.cells[start..(start + grid.columns).min(grid.cells.len())] } else { &[] };
+    let cells = if y < grid.rows {
+        &grid.cells[start..(start + grid.columns).min(grid.cells.len())]
+    } else {
+        &[]
+    };
     for cell in cells.iter().take(width) {
         if last != Some((cell.foreground, cell.background)) {
             out.push_str(&ink(cell.foreground, false, theme));

@@ -53,9 +53,13 @@ fn fat_drive(parent: &Path) -> bool {
     // A test's vfat root answers as tests/fatcopy-shim.c does: statfs reads vfat for a path that exists below it.
     #[cfg(test)]
     if let Some(root) = FAT_ROOT.with(|r| r.borrow().clone()) {
-        return crate::backend::fsinfo::magic_of(parent).is_some() && std::fs::canonicalize(parent).is_ok_and(|p| p.starts_with(&root));
+        return crate::backend::fsinfo::magic_of(parent).is_some()
+            && std::fs::canonicalize(parent).is_ok_and(|p| p.starts_with(&root));
     }
-    matches!(crate::backend::fsinfo::magic_of(parent), Some(VFAT_MAGIC) | Some(EXFAT_MAGIC))
+    matches!(
+        crate::backend::fsinfo::magic_of(parent),
+        Some(VFAT_MAGIC) | Some(EXFAT_MAGIC)
+    )
 }
 
 // A drive whose driver restricts names: vfat, exfat or ntfs3 mounted with windows_names, so EINVAL and EILSEQ there mean the drive.
@@ -66,21 +70,35 @@ fn restricts_names(held: &Path, parent: &Path) -> bool {
 // vfat and exfat match names without case and without trailing dots or spaces, and a copy under Rename writes a name as sanitize gives it.
 fn folded(name: &std::ffi::OsStr) -> String {
     let landed = crate::backend::fatnames::inside_leaf(name, RENAMING.with(|r| r.get()));
-    landed.to_string_lossy().trim_end_matches(['.', ' ']).to_lowercase()
+    landed
+        .to_string_lossy()
+        .trim_end_matches(['.', ' '])
+        .to_lowercase()
 }
 
 // A taken name is the drive folding two source names into one only when the source holds such a sibling.
 fn folds_in(source: &Path) -> bool {
-    let (Some(dir), Some(name)) = (source.parent(), source.file_name()) else { return false };
+    let (Some(dir), Some(name)) = (source.parent(), source.file_name()) else {
+        return false;
+    };
     let want = folded(name);
-    std::fs::read_dir(dir).map(|entries| entries.flatten().any(|e| e.file_name() != name && folded(&e.file_name()) == want)).unwrap_or(false)
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.file_name() != name && folded(&e.file_name()) == want)
+        })
+        .unwrap_or(false)
 }
 
 // Sample input: (Link, EPERM, At { at: "/proc/self/fd/7/l", named: "/media/stick/a/l" }, Some(source)) on vfat answers Some("this drive cannot hold links").
 fn reason(kind: Kind, e: &std::io::Error, dst: At, inside: Option<&Path>) -> Option<String> {
     let named = dst.named;
     // statfs asks the held path, which exists while a staged folder's named parent does not; the mount table is read by name.
-    let (held, parent) = (dst.at.parent().unwrap_or(dst.at), named.parent().unwrap_or(named));
+    let (held, parent) = (
+        dst.at.parent().unwrap_or(dst.at),
+        named.parent().unwrap_or(named),
+    );
     let errno = e.raw_os_error()?;
     match (kind, errno) {
         (Kind::Link, EOPNOTSUPP | ENOSYS) => Some(LINKS.to_string()),
@@ -89,10 +107,18 @@ fn reason(kind: Kind, e: &std::io::Error, dst: At, inside: Option<&Path>) -> Opt
         (Kind::Node, EPERM) if fat_drive(held) => Some(NODES.to_string()),
         // The drive is named by statfs, the same call fat_drive reads, so both agree about which drive this is.
         (_, EINVAL | EILSEQ) if restricts_names(held, parent) => {
-            let leaf = named.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let fs = crate::backend::fsinfo::magic_of(held).map(crate::backend::fsinfo::name_for).unwrap_or_default();
+            let leaf = named
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let fs = crate::backend::fsinfo::magic_of(held)
+                .map(crate::backend::fsinfo::name_for)
+                .unwrap_or_default();
             let windows = crate::backend::fsname::has_windows_names(parent);
-            Some(crate::backend::fsname::refuse_name(&leaf, &fs, windows).unwrap_or_else(|| NAME.to_string()))
+            Some(
+                crate::backend::fsname::refuse_name(&leaf, &fs, windows)
+                    .unwrap_or_else(|| NAME.to_string()),
+            )
         }
         (_, ENAMETOOLONG) if named.as_os_str().len() < PATH_MAX => Some(LONG.to_string()),
         // Inside a folder this copy created, a taken name is a fold only on vfat or exfat beside a source sibling; else another writer's.
@@ -145,7 +171,10 @@ pub(crate) fn plain(e: FleaError) -> FleaError {
     if e.where_ != UNHELD {
         return e;
     }
-    FleaError { where_: "copy".to_string(), ..e }
+    FleaError {
+        where_: "copy".to_string(),
+        ..e
+    }
 }
 
 // Sample output: "sub/a.link could not be copied: this drive cannot hold links", or the count with the first one.
@@ -153,7 +182,11 @@ pub(crate) fn summary(top: &Path, moving: bool) -> Option<FleaError> {
     REFUSED.with(|r| {
         let refused = r.borrow();
         let (first, why) = refused.0.first()?;
-        let inside = first.strip_prefix(top).unwrap_or(first).to_string_lossy().to_string();
+        let inside = first
+            .strip_prefix(top)
+            .unwrap_or(first)
+            .to_string_lossy()
+            .to_string();
         let msg = match (refused.1, moving) {
             (1, true) => format!("{inside} could not be moved: {why}"),
             (1, false) => format!("{inside} could not be copied: {why}"),
@@ -187,7 +220,12 @@ fn test_fault(named: &Path, kind: Kind) -> Option<i32> {
     if matches!(kind, Kind::Link) && FORCE_LINKLESS.with(|f| f.get()) {
         return Some(EPERM);
     }
-    FAULTS.with(|f| f.borrow().iter().find(|(leaf, _)| Some(leaf.as_ref()) == named.file_name()).map(|(_, e)| *e))
+    FAULTS.with(|f| {
+        f.borrow()
+            .iter()
+            .find(|(leaf, _)| Some(leaf.as_ref()) == named.file_name())
+            .map(|(_, e)| *e)
+    })
 }
 
 #[cfg(test)]
@@ -206,7 +244,10 @@ pub fn test_force_linkless(force: bool) {
 // Sample input: test_fat_root(Some(dir)) makes every existing path below dir read as vfat; None clears it.
 #[cfg(test)]
 pub fn test_fat_root(root: Option<&Path>) {
-    FAT_ROOT.with(|r| *r.borrow_mut() = root.map(|root| std::fs::canonicalize(root).expect("the vfat root exists")));
+    FAT_ROOT.with(|r| {
+        *r.borrow_mut() =
+            root.map(|root| std::fs::canonicalize(root).expect("the vfat root exists"))
+    });
 }
 
 // Sample input: test_refuse(&[("l", 1)]) makes the create of any entry named l answer EPERM; &[] clears it.

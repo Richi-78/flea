@@ -16,16 +16,35 @@ pub(crate) const MAX_VALUE: usize = 65536;
 pub const NAMES: [&str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"];
 
 extern "C" {
-    fn lgetxattr(path: *const c_char, name: *const c_char, value: *mut c_void, size: usize) -> isize;
-    fn lsetxattr(path: *const c_char, name: *const c_char, value: *const c_void, size: usize, flags: c_int)
-        -> c_int;
+    fn lgetxattr(
+        path: *const c_char,
+        name: *const c_char,
+        value: *mut c_void,
+        size: usize,
+    ) -> isize;
+    fn lsetxattr(
+        path: *const c_char,
+        name: *const c_char,
+        value: *const c_void,
+        size: usize,
+        flags: c_int,
+    ) -> c_int;
     fn lremovexattr(path: *const c_char, name: *const c_char) -> c_int;
-    fn fsetxattr(fd: c_int, name: *const c_char, value: *const c_void, size: usize, flags: c_int) -> c_int;
+    fn fsetxattr(
+        fd: c_int,
+        name: *const c_char,
+        value: *const c_void,
+        size: usize,
+        flags: c_int,
+    ) -> c_int;
 }
 
 // Sample input: "red" answers Some("Red"), "Custom" answers None.
 pub fn known(name: &str) -> Option<&'static str> {
-    NAMES.iter().find(|known| known.eq_ignore_ascii_case(name)).copied()
+    NAMES
+        .iter()
+        .find(|known| known.eq_ignore_ascii_case(name))
+        .copied()
 }
 
 // One stored name answers a lowercased want, so foreign names match in any case.
@@ -63,7 +82,11 @@ fn errno() -> i32 {
 }
 
 fn io_err(where_: &str, path: &Path, code: i32) -> FleaError {
-    crate::error::from_io(where_, &path.to_string_lossy(), &std::io::Error::from_raw_os_error(code))
+    crate::error::from_io(
+        where_,
+        &path.to_string_lossy(),
+        &std::io::Error::from_raw_os_error(code),
+    )
 }
 
 #[cfg(test)]
@@ -91,7 +114,14 @@ pub fn read_raw(path: &Path) -> Result<Option<Vec<u8>>, FleaError> {
     }
     // Sized by the probe above; a concurrent write growing it past that fails ERANGE below, one shrinking it answers short.
     let mut buf = vec![0u8; size as usize];
-    let got = unsafe { lgetxattr(cpath.as_ptr(), name.as_ptr(), buf.as_mut_ptr() as *mut c_void, buf.len()) };
+    let got = unsafe {
+        lgetxattr(
+            cpath.as_ptr(),
+            name.as_ptr(),
+            buf.as_mut_ptr() as *mut c_void,
+            buf.len(),
+        )
+    };
     if got < 0 {
         return Err(io_err("tags", path, errno()));
     }
@@ -167,7 +197,9 @@ pub fn dir_supports(path: &Path) -> bool {
 
 // Sample refusal: where "settags", naming the filesystem that cannot hold the attribute.
 fn refusal(path: &Path) -> FleaError {
-    let fs = crate::backend::fsinfo::read(path).map(|info| info.name).unwrap_or_else(|| "unknown".into());
+    let fs = crate::backend::fsinfo::read(path)
+        .map(|info| info.name)
+        .unwrap_or_else(|| "unknown".into());
     FleaError {
         where_: "settags".into(),
         path: path.to_string_lossy().into(),
@@ -178,8 +210,15 @@ fn refusal(path: &Path) -> FleaError {
 fn write_raw(path: &Path, value: &[u8]) -> Result<(), FleaError> {
     let cpath = cpath(path)?;
     let name = attr();
-    let done =
-        unsafe { lsetxattr(cpath.as_ptr(), name.as_ptr(), value.as_ptr() as *const c_void, value.len(), 0) };
+    let done = unsafe {
+        lsetxattr(
+            cpath.as_ptr(),
+            name.as_ptr(),
+            value.as_ptr() as *const c_void,
+            value.len(),
+            0,
+        )
+    };
     if done == 0 {
         Ok(())
     } else {
@@ -221,7 +260,14 @@ pub fn restore(path: &Path, before: &Option<Vec<u8>>) -> Result<(), FleaError> {
 // Sample output: a file tagged Red and Custom answers ["Red","Custom"], so Properties shows a foreign word too.
 pub fn names_json(path: &Path) -> String {
     let names = read(path).unwrap_or_default();
-    format!("[{}]", names.iter().map(|name| format!("\"{}\"", crate::json::escape(name))).collect::<Vec<_>>().join(","))
+    format!(
+        "[{}]",
+        names
+            .iter()
+            .map(|name| format!("\"{}\"", crate::json::escape(name)))
+            .collect::<Vec<_>>()
+            .join(",")
+    )
 }
 
 // A cross-device copy carries the tags onto the new item; a destination without user xattrs keeps it and hears nothing.
@@ -240,7 +286,15 @@ pub fn copy_tags_onto(src: &Path, dst: &std::fs::File) {
     COPIES.with(|calls| calls.set(calls.get() + 1));
     if let Ok(Some(bytes)) = read_raw(src) {
         let name = attr();
-        unsafe { fsetxattr(dst.as_raw_fd(), name.as_ptr(), bytes.as_ptr() as *const c_void, bytes.len(), 0) };
+        unsafe {
+            fsetxattr(
+                dst.as_raw_fd(),
+                name.as_ptr(),
+                bytes.as_ptr() as *const c_void,
+                bytes.len(),
+                0,
+            )
+        };
     }
 }
 
@@ -269,9 +323,18 @@ mod tests {
 
     #[test]
     fn a_tag_the_wire_cannot_hold_is_refused_in_a_sentence_that_names_why() {
-        assert_eq!(apply(&[], "add", "a,b").unwrap_err().msg, "a tag cannot contain a comma");
-        assert_eq!(apply(&[], "add", "  ").unwrap_err().msg, "a tag name cannot be empty or hold control characters");
-        assert_eq!(apply(&[], "add", "a\nb").unwrap_err().msg, "a tag name cannot be empty or hold control characters");
+        assert_eq!(
+            apply(&[], "add", "a,b").unwrap_err().msg,
+            "a tag cannot contain a comma"
+        );
+        assert_eq!(
+            apply(&[], "add", "  ").unwrap_err().msg,
+            "a tag name cannot be empty or hold control characters"
+        );
+        assert_eq!(
+            apply(&[], "add", "a\nb").unwrap_err().msg,
+            "a tag name cannot be empty or hold control characters"
+        );
     }
 
     #[test]
@@ -304,9 +367,17 @@ mod tests {
     #[test]
     fn add_is_case_insensitive_and_remove_is_quiet_when_absent() {
         assert_eq!(apply(&[], "add", "BLUE").unwrap(), vec!["Blue"]);
-        assert_eq!(apply(&["Red".to_string()], "add", "red").unwrap(), vec!["Red"]);
-        assert_eq!(apply(&["Red".to_string()], "remove", "Blue").unwrap(), vec!["Red"]);
-        assert!(apply(&["Red".to_string()], "clear", "Red").unwrap().is_empty());
+        assert_eq!(
+            apply(&["Red".to_string()], "add", "red").unwrap(),
+            vec!["Red"]
+        );
+        assert_eq!(
+            apply(&["Red".to_string()], "remove", "Blue").unwrap(),
+            vec!["Red"]
+        );
+        assert!(apply(&["Red".to_string()], "clear", "Red")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -360,9 +431,17 @@ mod tests {
         let err = support_error(&file).expect("the forced seam refuses");
         FORCE_UNSUPPORTED.with(|f| f.set(false));
         assert_eq!(err.where_, "settags");
-        assert!(err.msg.contains("does not support file tags"), "{}", err.msg);
+        assert!(
+            err.msg.contains("does not support file tags"),
+            "{}",
+            err.msg
+        );
         assert!(err.msg.contains("nothing was changed"), "{}", err.msg);
-        assert_eq!(read(&file).unwrap(), Vec::<String>::new(), "the refusal wrote nothing");
+        assert_eq!(
+            read(&file).unwrap(),
+            Vec::<String>::new(),
+            "the refusal wrote nothing"
+        );
     }
 
     #[test]
@@ -377,9 +456,16 @@ mod tests {
     #[test]
     fn the_real_probe_refuses_procfs_without_the_forced_seam() {
         let dir = Path::new("/proc");
-        assert!(!dir_supports(dir), "lgetxattr user xattrs on procfs answers ENOTSUP");
+        assert!(
+            !dir_supports(dir),
+            "lgetxattr user xattrs on procfs answers ENOTSUP"
+        );
         let err = support_error(dir).expect("procfs cannot store tags");
         assert_eq!(err.where_, "settags");
-        assert!(err.msg.contains("does not support file tags"), "{}", err.msg);
+        assert!(
+            err.msg.contains("does not support file tags"),
+            "{}",
+            err.msg
+        );
     }
 }

@@ -11,8 +11,15 @@ fn the_writability_probe_leaves_nothing_behind_and_refuses_a_directory_that_is_n
         .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string()))
         .filter(|name| !name.starts_with(".flea-test-sandbox"))
         .collect();
-    assert!(left.is_empty(), "the probe cleans up after itself, found {:?}", left);
-    assert!(writable(&dir.path().join("no-such-directory")).is_err(), "and a directory that is not there is not writable");
+    assert!(
+        left.is_empty(),
+        "the probe cleans up after itself, found {:?}",
+        left
+    );
+    assert!(
+        writable(&dir.path().join("no-such-directory")).is_err(),
+        "and a directory that is not there is not writable"
+    );
 }
 
 #[test]
@@ -23,24 +30,44 @@ fn a_pile_that_spans_folders_is_archived_from_the_deepest_directory_they_share()
     ];
     let (parent, names) = relative_to_ancestor(&paths).unwrap();
     assert_eq!(parent, PathBuf::from("/home/gm"));
-    assert_eq!(names, vec!["Pictures/raw/one.jpg", "Documents/notes.md"],
-               "two files of the same name from two folders have to stay two files");
+    assert_eq!(
+        names,
+        vec!["Pictures/raw/one.jpg", "Documents/notes.md"],
+        "two files of the same name from two folders have to stay two files"
+    );
     // One directory is its own ancestor, which is the pane's own case and must still work.
     let same = vec!["/tmp/a/one".to_string(), "/tmp/a/two".to_string()];
-    assert_eq!(relative_to_ancestor(&same).unwrap().0, PathBuf::from("/tmp/a"));
+    assert_eq!(
+        relative_to_ancestor(&same).unwrap().0,
+        PathBuf::from("/tmp/a")
+    );
 }
 
 #[test]
 fn the_days_second_archive_does_not_replace_the_first() {
     let dir = TestDir::new("shelfzipname");
-    let first = free_name(dir.path(), "2026-09-14").unwrap().expect("a first name");
+    let first = free_name(dir.path(), "2026-09-14")
+        .unwrap()
+        .expect("a first name");
     assert!(first.ends_with("shelf-2026-09-14.zip"));
-    assert!(first.symlink_metadata().is_ok(), "the name is taken by creating it, not by looking");
+    assert!(
+        first.symlink_metadata().is_ok(),
+        "the name is taken by creating it, not by looking"
+    );
     std::fs::write(&first, "an archive").unwrap();
-    let second = free_name(dir.path(), "2026-09-14").unwrap().expect("a second name");
-    assert!(second.ends_with("shelf-2026-09-14-2.zip"), "got {}", second.display());
+    let second = free_name(dir.path(), "2026-09-14")
+        .unwrap()
+        .expect("a second name");
+    assert!(
+        second.ends_with("shelf-2026-09-14-2.zip"),
+        "got {}",
+        second.display()
+    );
     // A reservation nobody keeps goes back when it drops, so the next zip of that date takes it again.
-    drop(Reserved { path: second.clone(), kept: false });
+    drop(Reserved {
+        path: second.clone(),
+        kept: false,
+    });
     assert!(second.symlink_metadata().is_err(), "the name is free again");
 }
 
@@ -50,11 +77,24 @@ fn the_cap_is_the_hundred_the_constant_names_and_the_hundred_and_first_is_refuse
     // Ninety-nine on disk: the unsuffixed one and -2 through -99, so one name is still free.
     std::fs::write(dir.path().join("shelf-2026-09-14.zip"), "an archive").unwrap();
     for n in 2..ARCHIVES_A_DAY {
-        std::fs::write(dir.path().join(format!("shelf-2026-09-14-{}.zip", n)), "an archive").unwrap();
+        std::fs::write(
+            dir.path().join(format!("shelf-2026-09-14-{}.zip", n)),
+            "an archive",
+        )
+        .unwrap();
     }
-    let last = free_name(dir.path(), "2026-09-14").unwrap().expect("the hundredth name");
-    assert!(last.ends_with("shelf-2026-09-14-100.zip"), "got {}", last.display());
-    assert!(free_name(dir.path(), "2026-09-14").unwrap().is_none(), "the hundred and first is refused");
+    let last = free_name(dir.path(), "2026-09-14")
+        .unwrap()
+        .expect("the hundredth name");
+    assert!(
+        last.ends_with("shelf-2026-09-14-100.zip"),
+        "got {}",
+        last.display()
+    );
+    assert!(
+        free_name(dir.path(), "2026-09-14").unwrap().is_none(),
+        "the hundred and first is refused"
+    );
 }
 
 fn reason(kind: std::io::ErrorKind) -> String {
@@ -66,20 +106,47 @@ fn a_folder_nobody_can_write_in_is_named_with_its_reason() {
     let dir = TestDir::new("shelfzipwhy");
     let gone = dir.path().join("no-such-directory");
     let why = writable(&gone).unwrap_err();
-    assert_eq!(why, format!("{} is the only folder those items share, and it cannot be written in: {}", gone.display(), reason(std::io::ErrorKind::NotFound)));
+    assert_eq!(
+        why,
+        format!(
+            "{} is the only folder those items share, and it cannot be written in: {}",
+            gone.display(),
+            reason(std::io::ErrorKind::NotFound)
+        )
+    );
 }
 
 #[test]
 fn an_archive_that_cannot_be_put_on_the_shelf_says_why_in_words() {
     let dir = TestDir::new("shelfzipmove");
-    let why = relocate(&dir.path().join("never-staged.zip"), &dir.path().join("shelf.zip")).unwrap_err();
-    assert_eq!(why, format!("the archive could not be put on the shelf: {}", reason(std::io::ErrorKind::NotFound)));
+    let why = relocate(
+        &dir.path().join("never-staged.zip"),
+        &dir.path().join("shelf.zip"),
+    )
+    .unwrap_err();
+    assert_eq!(
+        why,
+        format!(
+            "the archive could not be put on the shelf: {}",
+            reason(std::io::ErrorKind::NotFound)
+        )
+    );
 }
 
 #[test]
 fn a_name_that_cannot_be_reserved_says_why_in_words() {
     let dir = TestDir::new("shelfzipreserve");
-    let path = dir.path().join("no-such-folder").join("shelf-2026-09-14.zip");
+    let path = dir
+        .path()
+        .join("no-such-folder")
+        .join("shelf-2026-09-14.zip");
     let why = reserve(&path).unwrap_err();
-    assert_eq!(why, format!("{} could not be created: {}", path.display(), reason(std::io::ErrorKind::NotFound)));
+    assert_eq!(
+        why,
+        format!(
+            "{} could not be created: {}",
+            path.display(),
+            reason(std::io::ErrorKind::NotFound)
+        )
+    );
 }

@@ -27,7 +27,15 @@ const LONG_LINE: usize = 5000;
 const MAX_COUNT: usize = 400;
 // Only the path where the jail has not exited yet polls at all, so this is that case's step.
 const REAP_STEP: Duration = Duration::from_millis(1);
-const BAT_FLAGS: [&str; 7] = ["--no-config", "--no-custom-assets", "--theme=ansi", "--color=always", "--style=plain", "--paging=never", "--wrap=never"];
+const BAT_FLAGS: [&str; 7] = [
+    "--no-config",
+    "--no-custom-assets",
+    "--theme=ansi",
+    "--color=always",
+    "--style=plain",
+    "--paging=never",
+    "--wrap=never",
+];
 
 pub struct Ask {
     token: usize,
@@ -43,7 +51,11 @@ pub struct Ask {
 enum Source {
     File(String),
     // Bytes the client already holds; name picks the language when lang is empty.
-    Text { text: String, name: String, lang: String },
+    Text {
+        text: String,
+        name: String,
+        lang: String,
+    },
 }
 
 impl Ask {
@@ -55,7 +67,11 @@ impl Ask {
                 let lang = field_str(line, "lang").unwrap_or_default();
                 // A Markdown info string names the language in its first word.
                 let lang = lang.split_whitespace().next().unwrap_or("").to_string();
-                Source::Text { text, name: field_str(line, "name").unwrap_or_default(), lang }
+                Source::Text {
+                    text,
+                    name: field_str(line, "name").unwrap_or_default(),
+                    lang,
+                }
             }
             None => Source::File(field_str(line, "path").unwrap_or_default()),
         };
@@ -65,7 +81,9 @@ impl Ask {
             source,
             first: field_usize(line, "first").unwrap_or(1).max(1),
             // Absent is the whole text, which the cap then clamps.
-            count: field_usize(line, "count").unwrap_or(MAX_COUNT).clamp(1, MAX_COUNT),
+            count: field_usize(line, "count")
+                .unwrap_or(MAX_COUNT)
+                .clamp(1, MAX_COUNT),
             raw: field_bool(line, "raw"),
             csv: csvrange::delimiter(line),
             record: field_usize(line, "record").map(|n| n.max(1)),
@@ -74,7 +92,11 @@ impl Ask {
 
     // None when the window would end past usize::MAX, which a client can ask for and no file reaches.
     fn range(&self) -> Option<String> {
-        Some(format!("{}:{}", self.first, self.first.checked_add(self.count - 1)?))
+        Some(format!(
+            "{}:{}",
+            self.first,
+            self.first.checked_add(self.count - 1)?
+        ))
     }
 }
 
@@ -113,7 +135,11 @@ pub(super) fn begin(slot: &str) -> Ticket {
             std::thread::spawn(move || jail::kill_tree(&mut jailed));
         }
     }
-    Ticket { slot: slot.to_string(), seq, run }
+    Ticket {
+        slot: slot.to_string(),
+        seq,
+        run,
+    }
 }
 
 pub(super) struct Cancellation(Arc<Mutex<Run>>);
@@ -121,17 +147,26 @@ pub(super) struct Cancellation(Arc<Mutex<Run>>);
 impl Cancellation {
     pub(super) fn cancel(self) {
         let previous = std::mem::replace(&mut *held(&self.0), Run::Cancelled);
-        if let Run::Live(mut jailed) = previous { jail::kill_tree(&mut jailed); }
+        if let Run::Live(mut jailed) = previous {
+            jail::kill_tree(&mut jailed);
+        }
     }
 }
 
 impl Ticket {
-    pub(super) fn cancellation(&self) -> Cancellation { Cancellation(Arc::clone(&self.run)) }
+    pub(super) fn cancellation(&self) -> Cancellation {
+        Cancellation(Arc::clone(&self.run))
+    }
 
     // A synchronous preview caller has no wire reply, but must release its completed slot.
     pub(super) fn discard(self) {
         let mut slots = held(table());
-        if slots.get(&self.slot).is_some_and(|(seq, _)| *seq == self.seq) { slots.remove(&self.slot); }
+        if slots
+            .get(&self.slot)
+            .is_some_and(|(seq, _)| *seq == self.seq)
+        {
+            slots.remove(&self.slot);
+        }
     }
 
     pub(super) fn superseded(&self) -> bool {
@@ -154,16 +189,24 @@ impl Ticket {
         self.reap_until(None)
     }
 
-    pub(super) fn reap_until(&self, deadline: Option<std::time::Instant>) -> Option<std::io::Result<ExitStatus>> {
+    pub(super) fn reap_until(
+        &self,
+        deadline: Option<std::time::Instant>,
+    ) -> Option<std::io::Result<ExitStatus>> {
         loop {
             {
                 let mut run = held(&self.run);
                 match &mut *run {
                     Run::Live(jailed) => match jailed.child.try_wait() {
-                        Ok(None) if deadline.is_some_and(|end| std::time::Instant::now() >= end) => {
+                        Ok(None)
+                            if deadline.is_some_and(|end| std::time::Instant::now() >= end) =>
+                        {
                             jail::kill_tree(jailed);
                             *run = Run::Idle;
-                            return Some(Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "preview timed out")));
+                            return Some(Err(std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "preview timed out",
+                            )));
                         }
                         Ok(None) => {}
                         done => {
@@ -181,7 +224,10 @@ impl Ticket {
     // The send and the slot check share one lock with begin, so a reply is either sent before a newer request registers or dropped.
     pub(super) fn finish(self, line: String, tx: &Sender<OpMsg>) {
         let mut slots = held(table());
-        if slots.get(&self.slot).is_some_and(|(seq, _)| *seq == self.seq) {
+        if slots
+            .get(&self.slot)
+            .is_some_and(|(seq, _)| *seq == self.seq)
+        {
             slots.remove(&self.slot);
             let _ = tx.send(OpMsg::Meta { line });
         }
@@ -192,7 +238,11 @@ impl Ticket {
 pub fn spawn(ask: Ask, tx: Sender<OpMsg>) {
     let ticket = begin(&format!("code:{}", ask.slot));
     std::thread::spawn(move || {
-        let bat = if sandbox::available() { bat_in(&std::env::var("PATH").unwrap_or_default()) } else { None };
+        let bat = if sandbox::available() {
+            bat_in(&std::env::var("PATH").unwrap_or_default())
+        } else {
+            None
+        };
         if let Some(line) = answer(&ask, bat.as_deref(), &ticket) {
             ticket.finish(line, &tx);
         }
@@ -206,14 +256,26 @@ fn bat_in(path: &str) -> Option<String> {
 }
 
 fn bat_under(path: &str, root: &Path) -> Option<String> {
-    let found = path.split(':').filter(|d| !d.is_empty()).map(|d| flea::bytename::view(d).join("bat")).find(|p| p.is_file())?.canonicalize().ok()?;
-    found.starts_with(root.canonicalize().ok()?).then(|| found.exact_text().into_owned())
+    let found = path
+        .split(':')
+        .filter(|d| !d.is_empty())
+        .map(|d| flea::bytename::view(d).join("bat"))
+        .find(|p| p.is_file())?
+        .canonicalize()
+        .ok()?;
+    found
+        .starts_with(root.canonicalize().ok()?)
+        .then(|| found.exact_text().into_owned())
 }
 
 // None means a newer request took the slot while this one ran.
 fn answer(ask: &Ask, bat: Option<&str>, ticket: &Ticket) -> Option<String> {
-    let Some(range) = ask.range() else { return Some(reply(ask, "failed", 0, &[])) };
-    let Some(data) = load(&ask.source) else { return Some(reply(ask, "failed", 0, &[])) };
+    let Some(range) = ask.range() else {
+        return Some(reply(ask, "failed", 0, &[]));
+    };
+    let Some(data) = load(&ask.source) else {
+        return Some(reply(ask, "failed", 0, &[]));
+    };
     let formatted = takes_jq(&ask.source, &data);
     let verdict = judge(&data, formatted);
     match verdict {
@@ -221,9 +283,16 @@ fn answer(ask: &Ask, bat: Option<&str>, ticket: &Ticket) -> Option<String> {
         Verdict::Binary => return Some(reply(ask, "binary", 0, &[])),
         _ => {}
     }
-    let Some(bat) = bat.filter(|_| !ask.raw && verdict == Verdict::Styled) else { return Some(plain(ask, &data)) };
+    let Some(bat) = bat.filter(|_| !ask.raw && verdict == Verdict::Styled) else {
+        return Some(plain(ask, &data));
+    };
     let line = match colour(ask, &data, (bat, &range), formatted, ticket)? {
-        Colour::Lines { total, lines } => reply(ask, "styled", total.unwrap_or_else(|| line_count(&data)), &lines),
+        Colour::Lines { total, lines } => reply(
+            ask,
+            "styled",
+            total.unwrap_or_else(|| line_count(&data)),
+            &lines,
+        ),
         Colour::Plain => plain(ask, &data),
         Colour::Failed => reply(ask, "failed", 0, &[]),
     };
@@ -245,7 +314,11 @@ fn judge(data: &[u8], formatted: bool) -> Verdict {
         Verdict::Large
     } else if data[..data.len().min(NUL_WINDOW)].contains(&0) {
         Verdict::Binary
-    } else if !formatted && data.split(|&b| b == b'\n').any(|line| line.len() > LONG_LINE) {
+    } else if !formatted
+        && data
+            .split(|&b| b == b'\n')
+            .any(|line| line.len() > LONG_LINE)
+    {
         Verdict::Plain
     } else {
         Verdict::Styled
@@ -258,8 +331,15 @@ fn load(source: &Source) -> Option<Cow<'_, [u8]>> {
         Source::Text { text, .. } => Some(Cow::Borrowed(text.as_bytes())),
         Source::File(path) if flea::bytename::view(path).is_absolute() => {
             let mut data = Vec::new();
-            open_regular(&flea::bytename::view(path))?.take(LARGE_BYTES as u64 + 1).read_to_end(&mut data).ok()?;
-            Some(Cow::Owned(if data.len() > LARGE_BYTES { data } else { flea::textdecode::into_utf8(data) }))
+            open_regular(&flea::bytename::view(path))?
+                .take(LARGE_BYTES as u64 + 1)
+                .read_to_end(&mut data)
+                .ok()?;
+            Some(Cow::Owned(if data.len() > LARGE_BYTES {
+                data
+            } else {
+                flea::textdecode::into_utf8(data)
+            }))
         }
         Source::File(_) => None,
     }
@@ -267,7 +347,8 @@ fn load(source: &Source) -> Option<Cow<'_, [u8]>> {
 
 // The same count src/backend/linecount.rs makes: newlines, plus one for bytes after the last; an empty file has none.
 fn line_count(data: &[u8]) -> usize {
-    data.iter().filter(|&&b| b == b'\n').count() + usize::from(!data.is_empty() && !data.ends_with(b"\n"))
+    data.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(!data.is_empty() && !data.ends_with(b"\n"))
 }
 
 // A file whose name ends .json and holds one line is minified, so jq formats it before bat colours it.
@@ -284,11 +365,29 @@ fn is_json(path: &str) -> bool {
 fn plain(ask: &Ask, data: &[u8]) -> String {
     if let Some(delim) = ask.csv {
         let range = csvrange::align(data, ask.first, ask.count, delim, ask.record);
-        let mut out = reply_at(ask, "plain", range.first, range.total, &plain_lines(data, range.first, range.count));
-        out.insert_str(out.len() - 1, &format!(r#","records":{},"firstRecord":{}"#, range.records, range.first_record));
+        let mut out = reply_at(
+            ask,
+            "plain",
+            range.first,
+            range.total,
+            &plain_lines(data, range.first, range.count),
+        );
+        out.insert_str(
+            out.len() - 1,
+            &format!(
+                r#","records":{},"firstRecord":{}"#,
+                range.records, range.first_record
+            ),
+        );
         return out;
     }
-    reply_at(ask, "plain", ask.first, line_count(data), &plain_lines(data, ask.first, ask.count))
+    reply_at(
+        ask,
+        "plain",
+        ask.first,
+        line_count(data),
+        &plain_lines(data, ask.first, ask.count),
+    )
 }
 
 // The asked lines as they are, one foreground run each; a blank line has no run.
@@ -302,20 +401,33 @@ fn plain_lines(data: &[u8], first: usize, count: usize) -> Vec<Line> {
         .take(count)
         .map(|line| {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
-            if line.is_empty() { Vec::new() } else { vec![(0, String::from_utf8_lossy(line).into_owned())] }
+            if line.is_empty() {
+                Vec::new()
+            } else {
+                vec![(0, String::from_utf8_lossy(line).into_owned())]
+            }
         })
         .collect()
 }
 
 enum Colour {
     // total is the formatted text's line count when jq made the text, and None when the data's own count stands.
-    Lines { total: Option<usize>, lines: Vec<Line> },
+    Lines {
+        total: Option<usize>,
+        lines: Vec<Line>,
+    },
     Plain,
     Failed,
 }
 
 // Runs bat (and jq for a one-line .json file) in one jail on the bytes the verdict was made on, which the jail gets on stdin and never opens the file; None when a newer request ended the job.
-fn colour(ask: &Ask, data: &[u8], (bat, range): (&str, &str), formatted: bool, ticket: &Ticket) -> Option<Colour> {
+fn colour(
+    ask: &Ask,
+    data: &[u8],
+    (bat, range): (&str, &str),
+    formatted: bool,
+    ticket: &Ticket,
+) -> Option<Colour> {
     if ticket.superseded() {
         return None;
     }
@@ -327,11 +439,19 @@ fn colour(ask: &Ask, data: &[u8], (bat, range): (&str, &str), formatted: bool, t
     let mut full = sandbox::wrap_readonly_extra(&inner, &[]);
     sandbox::add_status(&mut full, inner.len());
     let spawned = jail::spawn_jailed(&full, |cmd| {
-        cmd.env_clear().env("PATH", std::env::var_os("PATH").unwrap_or_default());
-        cmd.env("LANG", std::env::var_os("LANG").unwrap_or_else(|| "C.UTF-8".into()));
-        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        cmd.env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default());
+        cmd.env(
+            "LANG",
+            std::env::var_os("LANG").unwrap_or_else(|| "C.UTF-8".into()),
+        );
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
     });
-    let Ok(mut jailed) = spawned else { return Some(Colour::Failed) };
+    let Ok(mut jailed) = spawned else {
+        return Some(Colour::Failed);
+    };
     let (stdin, stdout) = (jailed.child.stdin.take(), jailed.child.stdout.take());
     if !ticket.attach(jailed) {
         return None;
@@ -347,29 +467,45 @@ fn colour(ask: &Ask, data: &[u8], (bat, range): (&str, &str), formatted: bool, t
     if let Some(mut pipe) = stdout {
         let _ = pipe.read_to_end(&mut out);
     }
-    let Ok(status) = ticket.reap()? else { return Some(Colour::Failed) };
+    let Ok(status) = ticket.reap()? else {
+        return Some(Colour::Failed);
+    };
     match status.code() {
         Some(0) => {}
         // bat exits 1 on a language it does not know, and that text is shown as it is.
-        Some(1) if matches!(&ask.source, Source::Text { lang, .. } if !lang.is_empty()) => return Some(Colour::Plain),
+        Some(1) if matches!(&ask.source, Source::Text { lang, .. } if !lang.is_empty()) => {
+            return Some(Colour::Plain)
+        }
         _ => return Some(Colour::Failed),
     }
     if !formatted {
-        return Some(Colour::Lines { total: None, lines: sgr::parse(&out) });
+        return Some(Colour::Lines {
+            total: None,
+            lines: sgr::parse(&out),
+        });
     }
     // The script's first line is the formatted line count, or x when jq refused the file and bat coloured it as it is.
-    let Some(split) = out.iter().position(|&b| b == b'\n') else { return Some(Colour::Failed) };
+    let Some(split) = out.iter().position(|&b| b == b'\n') else {
+        return Some(Colour::Failed);
+    };
     let lines = sgr::parse(&out[split + 1..]);
     Some(match std::str::from_utf8(&out[..split]).map(str::trim) {
         Ok("x") => Colour::Lines { total: None, lines },
-        Ok(count) => count.parse().map_or(Colour::Failed, |total| Colour::Lines { total: Some(total), lines }),
+        Ok(count) => count.parse().map_or(Colour::Failed, |total| Colour::Lines {
+            total: Some(total),
+            lines,
+        }),
         Err(_) => Colour::Failed,
     })
 }
 
 // bat panics when it finds no home directory, which a jail has no passwd entry to give it for a user the system looks up elsewhere.
 fn bat_cmd(bat: &str) -> Vec<String> {
-    ["env", "HOME=/tmp", bat].iter().chain(BAT_FLAGS.iter()).map(|arg| arg.to_string()).collect()
+    ["env", "HOME=/tmp", bat]
+        .iter()
+        .chain(BAT_FLAGS.iter())
+        .map(|arg| arg.to_string())
+        .collect()
 }
 
 fn text_argv(bat: &str, name: &str, lang: &str, range: &str) -> Vec<String> {
@@ -390,7 +526,10 @@ fn json_argv(bat: &str, range: &str) -> Vec<String> {
         "export HOME=/tmp; cat > /tmp/i; if jq --indent 2 . /tmp/i > /tmp/j 2>/dev/null; then wc -l < /tmp/j; exec \"$2\" {flags} --language=json --line-range=\"$1\" /tmp/j; \
          else echo x; exec \"$2\" {flags} --language=json --line-range=\"$1\" /tmp/i; fi"
     );
-    ["sh", "-c", &script, "sh", range, bat].iter().map(|arg| arg.to_string()).collect()
+    ["sh", "-c", &script, "sh", range, bat]
+        .iter()
+        .map(|arg| arg.to_string())
+        .collect()
 }
 
 // Sample output: {"t":"code","token":4,"slot":"look","state":"styled","first":1,"total":2,"lines":[[5,"fn",0," main"],[]]}

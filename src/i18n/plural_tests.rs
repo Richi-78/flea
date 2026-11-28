@@ -20,9 +20,14 @@ fn plural_rules_equal_omarchy_jq_for_every_roster_code_and_count_0_through_10000
             eprintln!("SKIP i18n plural equality: jq is absent on the build host");
             return;
         }
-        result => assert!(result.expect("run jq --version").status.success(), "jq --version failed"),
+        result => assert!(
+            result.expect("run jq --version").status.success(),
+            "jq --version failed"
+        ),
     }
-    let root = crate::i18n::test_catalogs::english_paths().omarchy.join("default/i18n");
+    let root = crate::i18n::test_catalogs::english_paths()
+        .omarchy
+        .join("default/i18n");
     let (registry, rules, source) = if root.join("locales.json").exists() {
         (
             catalog::read(&root.join("locales.json")).expect("read installed Omarchy roster"),
@@ -30,26 +35,51 @@ fn plural_rules_equal_omarchy_jq_for_every_roster_code_and_count_0_through_10000
             root.display().to_string(),
         )
     } else {
-        (include_str!("fixtures/locales.json").into(), include_str!("fixtures/plural.jq").into(), "Omarchy bf9ee5c fixtures".into())
+        (
+            include_str!("fixtures/locales.json").into(),
+            include_str!("fixtures/plural.jq").into(),
+            "Omarchy bf9ee5c fixtures".into(),
+        )
     };
     let raw = document::parse(&registry).expect("valid Omarchy roster");
     let entries = raw.as_object().expect("Omarchy roster is an object");
     assert!(!entries.is_empty());
-    let codes = crate::jsondoc::Json::Arr(entries.iter().map(|(code, _)| {
-        assert!(locale::valid_code(code), "unrecognized roster code {code}");
-        crate::jsondoc::Json::Str(code.clone())
-    }).collect());
-    let query = format!("{rules}\n$codes[] as $code | range(0; 10001) as $n | plural_category($code; $n)");
-    let output = Command::new("jq").args(["-nr", "--argjson", "codes"])
-        .arg(crate::jsondoc::render(&codes)).arg(query).output().expect("run Omarchy plural.jq");
-    assert!(output.status.success(), "jq failed: {}", String::from_utf8_lossy(&output.stderr));
+    let codes = crate::jsondoc::Json::Arr(
+        entries
+            .iter()
+            .map(|(code, _)| {
+                assert!(locale::valid_code(code), "unrecognized roster code {code}");
+                crate::jsondoc::Json::Str(code.clone())
+            })
+            .collect(),
+    );
+    let query =
+        format!("{rules}\n$codes[] as $code | range(0; 10001) as $n | plural_category($code; $n)");
+    let output = Command::new("jq")
+        .args(["-nr", "--argjson", "codes"])
+        .arg(crate::jsondoc::render(&codes))
+        .arg(query)
+        .output()
+        .expect("run Omarchy plural.jq");
+    assert!(
+        output.status.success(),
+        "jq failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let output = String::from_utf8(output.stdout).unwrap();
     let mut actual = output.lines();
     for (code, _) in entries {
         for count in 0..=10_000 {
-            assert_eq!(actual.next(), Some(plural::category(code, count)), "code {code}, count {count}");
+            assert_eq!(
+                actual.next(),
+                Some(plural::category(code, count)),
+                "code {code}, count {count}"
+            );
         }
     }
     assert_eq!(actual.next(), None);
-    eprintln!("i18n plural equality: jq present, {} codes x 10001 counts (0..10000), source: {source}", entries.len());
+    eprintln!(
+        "i18n plural equality: jq present, {} codes x 10001 counts (0..10000), source: {source}",
+        entries.len()
+    );
 }

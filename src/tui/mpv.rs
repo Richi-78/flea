@@ -33,13 +33,23 @@ impl Process {
         let input = regfile::open_if_regular(path, O_NOFOLLOW)?;
         let after = input.metadata()?;
         if before.dev() != after.dev() || before.ino() != after.ino() {
-            return Err(super::preview::words::issue("tui.preview.changed", "Selected item changed"));
+            return Err(super::preview::words::issue(
+                "tui.preview.changed",
+                "Selected item changed",
+            ));
         }
         let directory = temporary()?;
         let endpoint = directory.join("ipc");
         let mut command = crate::backend::locale::command("mpv");
         command
-            .args(arguments(protocol, shm, &endpoint, geometry, terminal_size, pixels))
+            .args(arguments(
+                protocol,
+                shm,
+                &endpoint,
+                geometry,
+                terminal_size,
+                pixels,
+            ))
             .arg("--")
             .arg(format!(
                 "/proc/{}/fd/{}",
@@ -50,11 +60,18 @@ impl Process {
         // One start path in every mode, so none can choose another stdio or skip the relay.
         match spawn_relayed(command, Arc::clone(&poster), |bytes| {
             let mut stdout = io::stdout().lock();
-            stdout.write_all(bytes).and_then(|()| stdout.flush()).is_ok()
+            stdout
+                .write_all(bytes)
+                .and_then(|()| stdout.flush())
+                .is_ok()
         }) {
-            Ok((child, forwarder)) => {
-                Ok(Self { child, directory, _input: input, poster, forwarder })
-            }
+            Ok((child, forwarder)) => Ok(Self {
+                child,
+                directory,
+                _input: input,
+                poster,
+                forwarder,
+            }),
             Err(error) => {
                 cleanup(&directory);
                 Err(error)
@@ -68,7 +85,10 @@ fn spawn_relayed(
     poster: Arc<AtomicBool>,
     sink: impl FnMut(&[u8]) -> bool + Send + 'static,
 ) -> io::Result<(Child, Option<std::thread::JoinHandle<()>>)> {
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = command.spawn()?;
     let forwarder = child.stdout.take().map(|output| {
         let handoff = Arc::clone(&poster);
@@ -80,16 +100,38 @@ fn spawn_relayed(
 impl Process {
     // A reaped, harmless child lets the player's normal poll path observe a completed process.
     pub fn finished() -> Self {
-        let mut child = Command::new("/usr/bin/true").env_clear().stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().expect("true starts");
+        let mut child = Command::new("/usr/bin/true")
+            .env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("true starts");
         child.wait().expect("true is reaped");
         let input = File::open("/dev/null").expect("/dev/null opens");
-        Self { child, directory: PathBuf::from("/nonexistent"), _input: input, poster: Arc::new(AtomicBool::new(false)), forwarder: None }
+        Self {
+            child,
+            directory: PathBuf::from("/nonexistent"),
+            _input: input,
+            poster: Arc::new(AtomicBool::new(false)),
+            forwarder: None,
+        }
     }
     // A stand-in child for a player whose mpv has started but not yet connected.
     pub fn idle() -> Self {
-        let child = Command::new("sleep").arg("30").stdout(Stdio::null()).spawn().expect("sleep starts");
+        let child = Command::new("sleep")
+            .arg("30")
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("sleep starts");
         let input = File::open("/dev/null").expect("/dev/null opens");
-        Self { child, directory: PathBuf::from("/nonexistent"), _input: input, poster: Arc::new(AtomicBool::new(false)), forwarder: None }
+        Self {
+            child,
+            directory: PathBuf::from("/nonexistent"),
+            _input: input,
+            poster: Arc::new(AtomicBool::new(false)),
+            forwarder: None,
+        }
     }
     pub fn id(&self) -> u32 {
         self.child.id()
@@ -109,10 +151,19 @@ impl Drop for Process {
 const READ_CHUNK: usize = 65536;
 const SHM_ROOT: &str = "/dev/shm";
 // Reads mpv's output to its end, hands each run of whole escapes to sink until it refuses, then removes the last frame.
-pub fn relay(mut output: impl Read, poster: &AtomicBool, shm_root: &Path, mut sink: impl FnMut(&[u8]) -> bool) {
+pub fn relay(
+    mut output: impl Read,
+    poster: &AtomicBool,
+    shm_root: &Path,
+    mut sink: impl FnMut(&[u8]) -> bool,
+) {
     let mut buffer = [0u8; READ_CHUNK];
     let mut pending = Vec::new();
-    let mut handoff = Handoff { poster: poster.load(Ordering::Relaxed), drawing: false, shm: None };
+    let mut handoff = Handoff {
+        poster: poster.load(Ordering::Relaxed),
+        drawing: false,
+        shm: None,
+    };
     // A signal the TUI handles can interrupt a read; only EOF or a real error ends the relay.
     loop {
         let read = match output.read(&mut buffer) {
@@ -132,14 +183,21 @@ pub fn relay(mut output: impl Read, poster: &AtomicBool, shm_root: &Path, mut si
         poster.store(handoff.poster, Ordering::Relaxed);
     }
     // kitty unlinks each frame it reads, so the one mpv wrote last before it stopped would stay in shared memory.
-    if let Some(leftover) = handoff.shm.as_deref().and_then(|name| shm_leftover(shm_root, name)) {
+    if let Some(leftover) = handoff
+        .shm
+        .as_deref()
+        .and_then(|name| shm_leftover(shm_root, name))
+    {
         let _ = fs::remove_file(leftover);
     }
 }
 // Only a plain name under the shared memory root, the shape mpv gives its frames.
 pub fn shm_leftover(root: &Path, name: &str) -> Option<PathBuf> {
     let plain = name.strip_prefix('/')?;
-    let plain_ok = !plain.is_empty() && plain.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let plain_ok = !plain.is_empty()
+        && plain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
     plain_ok.then(|| root.join(plain))
 }
 // kitty 0.49 opens a shared memory frame only by a name that starts with a slash, and mpv 0.41 sends its names without one.
@@ -178,8 +236,13 @@ pub fn pass(bytes: &[u8], handoff: &mut Handoff) -> (Vec<u8>, usize) {
             break;
         } else if matches!(rest[1], b'_' | b'P' | b'^' | b'X' | b']') {
             // APC, DCS (sixel), PM, SOS and OSC run to the string terminator; an OSC may end at BEL instead.
-            let terminator = rest[2..].windows(2).position(|w| w == b"\x1b\\").map(|end| end + 4);
-            let bell = (rest[1] == b']').then(|| rest[2..].iter().position(|&b| b == 0x07).map(|end| end + 3)).flatten();
+            let terminator = rest[2..]
+                .windows(2)
+                .position(|w| w == b"\x1b\\")
+                .map(|end| end + 4);
+            let bell = (rest[1] == b']')
+                .then(|| rest[2..].iter().position(|&b| b == 0x07).map(|end| end + 3))
+                .flatten();
             match terminator.into_iter().chain(bell).min() {
                 Some(length) => length,
                 None => break,
@@ -198,19 +261,34 @@ pub fn pass(bytes: &[u8], handoff: &mut Handoff) -> (Vec<u8>, usize) {
             continue;
         }
         if let Some(control) = unit.strip_prefix(b"\x1b_G") {
-            let keys = control.split(|&b| b == b';' || b == 0x1b).next().unwrap_or_default();
-            let key = |name: &[u8]| keys.split(|&b| b == b',').find_map(|kv| kv.strip_prefix(name)?.strip_prefix(b"="));
+            let keys = control
+                .split(|&b| b == b';' || b == 0x1b)
+                .next()
+                .unwrap_or_default();
+            let key = |name: &[u8]| {
+                keys.split(|&b| b == b',')
+                    .find_map(|kv| kv.strip_prefix(name)?.strip_prefix(b"="))
+            };
             let action = key(b"a");
-            if handoff.poster && action == Some(b"d") && matches!(key(b"d"), None | Some(b"a" | b"A")) {
+            if handoff.poster
+                && action == Some(b"d")
+                && matches!(key(b"d"), None | Some(b"a" | b"A"))
+            {
                 continue;
             }
-            let absolute = if key(b"t") == Some(b"s") { shm_absolute(unit, &mut handoff.shm) } else { None };
+            let absolute = if key(b"t") == Some(b"s") {
+                shm_absolute(unit, &mut handoff.shm)
+            } else {
+                None
+            };
             out.extend_from_slice(absolute.as_deref().unwrap_or(unit));
             if matches!(action, Some(b"T")) {
                 handoff.drawing = true;
             }
             // A frame sent through shared memory or a file is whole in one escape; mpv 0.41 still marks it m=1.
-            if handoff.drawing && (key(b"m") != Some(b"1") || key(b"t").is_some_and(|medium| medium != b"d")) {
+            if handoff.drawing
+                && (key(b"m") != Some(b"1") || key(b"t").is_some_and(|medium| medium != b"d"))
+            {
                 handoff.drawing = false;
                 if handoff.poster {
                     out.extend_from_slice(POSTER_DELETE);
@@ -281,7 +359,10 @@ fn temporary() -> io::Result<PathBuf> {
         .args(["-d", "/tmp/flea-tui-XXXXXX"])
         .output()?;
     if !output.status.success() {
-        return Err(super::preview::words::issue("tui.preview.socket_create", "Could not create preview socket directory"));
+        return Err(super::preview::words::issue(
+            "tui.preview.socket_create",
+            "Could not create preview socket directory",
+        ));
     }
     let path = PathBuf::from(String::from_utf8_lossy(&output.stdout).trim());
     if !path.is_absolute()
@@ -290,7 +371,10 @@ fn temporary() -> io::Result<PathBuf> {
             .file_name()
             .is_some_and(|p| p.to_string_lossy().starts_with("flea-tui-"))
     {
-        return Err(super::preview::words::issue("tui.preview.socket_sandbox", "Preview socket directory is outside its sandbox"));
+        return Err(super::preview::words::issue(
+            "tui.preview.socket_sandbox",
+            "Preview socket directory is outside its sandbox",
+        ));
     }
     OpenOptions::new()
         .write(true)

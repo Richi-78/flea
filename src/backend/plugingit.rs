@@ -1,8 +1,8 @@
 // Git for plugins added from a URL: a clone, and an Update that pulls only into a plain repository.
-use flea::bytename::ExactText as _;
 use super::pluginfs::finish;
 use super::regfile;
 use crate::oflags::O_NOFOLLOW;
+use flea::bytename::ExactText as _;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};

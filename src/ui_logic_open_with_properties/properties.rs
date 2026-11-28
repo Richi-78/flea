@@ -23,11 +23,19 @@ pub struct Facts {
 }
 
 fn text(reply: &Json, key: &str) -> String {
-    reply.get(key).and_then(Json::as_str).unwrap_or("").to_string()
+    reply
+        .get(key)
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn number(reply: &Json, key: &str) -> f64 {
-    reply.get(key).and_then(Json::as_f64).filter(|n| n.is_finite()).unwrap_or(0.)
+    reply
+        .get(key)
+        .and_then(Json::as_f64)
+        .filter(|n| n.is_finite())
+        .unwrap_or(0.)
 }
 
 fn flag(reply: &Json, key: &str) -> bool {
@@ -49,8 +57,18 @@ impl Facts {
             owner: text(reply, "owner"),
             uid: number(reply, "uid").max(0.) as u64,
             gid: number(reply, "gid").max(0.) as u64,
-            tags: reply.get("tags").and_then(Json::as_array).unwrap_or(&[]).iter().filter_map(Json::as_str).map(str::to_string).collect(),
-            photo: reply.get("photo").filter(|photo| photo.as_object().is_some()).cloned(),
+            tags: reply
+                .get("tags")
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(Json::as_str)
+                .map(str::to_string)
+                .collect(),
+            photo: reply
+                .get("photo")
+                .filter(|photo| photo.as_object().is_some())
+                .cloned(),
         }
     }
 
@@ -115,12 +133,29 @@ pub fn begin(_facts: &Facts) -> Walk {
 /// A cancelled or refused walk ends as the floor already counted, so the card never counts forever.
 pub fn next(walk: Walk, reply: &Json) -> Walk {
     if flag(reply, "cancelled") {
-        return if walk.done { walk } else { Walk { partial: true, done: true, ..walk } };
+        return if walk.done {
+            walk
+        } else {
+            Walk {
+                partial: true,
+                done: true,
+                ..walk
+            }
+        };
     }
     if !flag(reply, "ok") {
-        return Walk { partial: true, done: true, ..walk };
+        return Walk {
+            partial: true,
+            done: true,
+            ..walk
+        };
     }
-    Walk { bytes: number(reply, "bytes").max(0.) as u64, items: number(reply, "items").max(0.) as u64, partial: flag(reply, "partial"), done: flag(reply, "done") }
+    Walk {
+        bytes: number(reply, "bytes").max(0.) as u64,
+        items: number(reply, "items").max(0.) as u64,
+        partial: flag(reply, "partial"),
+        done: flag(reply, "done"),
+    }
 }
 
 /// One drawn value: the value in the row's ink and an optional muted tail on the same line.
@@ -135,19 +170,33 @@ fn floor(walk: Option<Walk>) -> bool {
 }
 
 fn tail(i18n: &I18n, counting: bool) -> String {
-    if counting { i18n.tr("dialogs.file.properties.counting") } else { String::new() }
+    if counting {
+        i18n.tr("dialogs.file.properties.counting")
+    } else {
+        String::new()
+    }
 }
 
 /// A file's own bytes or a folder's walk; incomplete zero is unknown, positive partial bytes remain a floor.
 pub fn size(i18n: &I18n, bytes: u64, walk: Option<Walk>) -> Line {
     let shown = walk.map_or(bytes, |w| w.bytes);
-    let key = if floor(walk) { "dialogs.file.properties.size_floor" } else { "dialogs.file.properties.size" };
+    let key = if floor(walk) {
+        "dialogs.file.properties.size_floor"
+    } else {
+        "dialogs.file.properties.size"
+    };
     let locale = i18n.locale();
     Line {
         value: if shown == 0 && floor(walk) {
             i18n.tr("dialogs.file.properties.unknown")
         } else {
-            i18n.tr_args(key, &[&locale.format_size(shown), &locale.format_count(shown as i64)])
+            i18n.tr_args(
+                key,
+                &[
+                    &locale.format_size(shown),
+                    &locale.format_count(shown as i64),
+                ],
+            )
         },
         tail: tail(i18n, walk.is_some_and(|w| !w.done)),
     }
@@ -155,8 +204,15 @@ pub fn size(i18n: &I18n, bytes: u64, walk: Option<Walk>) -> Line {
 
 pub fn contains(i18n: &I18n, walk: Option<Walk>) -> Option<Line> {
     let walk = walk?;
-    let key = if floor(Some(walk)) { "dialogs.file.properties.contains_floor" } else { "items.count" };
-    Some(Line { value: i18n.trn(key, walk.items as i64), tail: tail(i18n, !walk.done) })
+    let key = if floor(Some(walk)) {
+        "dialogs.file.properties.contains_floor"
+    } else {
+        "items.count"
+    };
+    Some(Line {
+        value: i18n.trn(key, walk.items as i64),
+        tail: tail(i18n, !walk.done),
+    })
 }
 
 /// A fact's name, the label column's word.
@@ -213,7 +269,13 @@ pub struct Pair {
 }
 
 fn pair(label: Label, value: String) -> Pair {
-    Pair { name: Name::Own(label), line: Line { value, tail: String::new() } }
+    Pair {
+        name: Name::Own(label),
+        line: Line {
+            value,
+            tail: String::new(),
+        },
+    }
 }
 
 /// The Kind value: Folder for a directory, the MIME database's word for a file when one is known.
@@ -228,23 +290,65 @@ pub fn kind_word(i18n: &I18n, facts: &Facts, mime_kind: &str) -> String {
 }
 
 /// Board order: Path, Kind, Size, Contains for a folder, the facts view's extras, Tags, Modified, Permissions, Owner, Group, Link target.
-pub fn pairs(i18n: &I18n, facts: &Facts, walk: Option<Walk>, extras: &[(String, String)], mime_kind: &str) -> Vec<Pair> {
-    let mut out = vec![pair(Label::Path, facts.path.clone()), pair(Label::Kind, kind_word(i18n, facts, mime_kind))];
-    out.push(Pair { name: Name::Own(Label::Size), line: size(i18n, facts.bytes, walk) });
+pub fn pairs(
+    i18n: &I18n,
+    facts: &Facts,
+    walk: Option<Walk>,
+    extras: &[(String, String)],
+    mime_kind: &str,
+) -> Vec<Pair> {
+    let mut out = vec![
+        pair(Label::Path, facts.path.clone()),
+        pair(Label::Kind, kind_word(i18n, facts, mime_kind)),
+    ];
+    out.push(Pair {
+        name: Name::Own(Label::Size),
+        line: size(i18n, facts.bytes, walk),
+    });
     if facts.directory {
         let line = contains(i18n, walk).unwrap_or_default();
-        out.push(Pair { name: Name::Own(Label::Contains), line });
+        out.push(Pair {
+            name: Name::Own(Label::Contains),
+            line,
+        });
     }
-    out.extend(extras.iter().map(|(name, value)| Pair { name: Name::Extra(name.clone()), line: Line { value: value.clone(), tail: String::new() } }));
+    out.extend(extras.iter().map(|(name, value)| Pair {
+        name: Name::Extra(name.clone()),
+        line: Line {
+            value: value.clone(),
+            tail: String::new(),
+        },
+    }));
     // A foreign word stays untouched and shows here, so a tag another app set is visible.
     if !facts.tags.is_empty() {
         out.push(pair(Label::Tags, facts.tags.join(", ")));
     }
-    out.push(pair(Label::Modified, i18n.locale().format_date(facts.modified).unwrap_or_default()));
+    out.push(pair(
+        Label::Modified,
+        i18n.locale()
+            .format_date(facts.modified)
+            .unwrap_or_default(),
+    ));
     out.push(pair(Label::Permissions, facts.mode.clone()));
-    let owner = if facts.owner.is_empty() { i18n.tr("dialogs.file.properties.unknown") } else { facts.owner.clone() };
-    out.push(pair(Label::Owner, i18n.tr_args("dialogs.file.properties.owner_value", &[&owner, &facts.uid.to_string()])));
-    out.push(pair(Label::Group, i18n.tr_args("dialogs.file.properties.group_value", &[&facts.gid.to_string()])));
+    let owner = if facts.owner.is_empty() {
+        i18n.tr("dialogs.file.properties.unknown")
+    } else {
+        facts.owner.clone()
+    };
+    out.push(pair(
+        Label::Owner,
+        i18n.tr_args(
+            "dialogs.file.properties.owner_value",
+            &[&owner, &facts.uid.to_string()],
+        ),
+    ));
+    out.push(pair(
+        Label::Group,
+        i18n.tr_args(
+            "dialogs.file.properties.group_value",
+            &[&facts.gid.to_string()],
+        ),
+    ));
     if facts.symlink {
         out.push(pair(Label::LinkTarget, facts.target.clone()));
     }
@@ -293,7 +397,10 @@ pub fn several_pairs(i18n: &I18n, several: &Several) -> Vec<Pair> {
     };
     vec![
         pair(Label::Kinds, several.kinds.clone()),
-        Pair { name: Name::Own(Label::Combined), line: combined },
+        Pair {
+            name: Name::Own(Label::Combined),
+            line: combined,
+        },
         pair(Label::Newest, several.newest.clone()),
         pair(Label::Oldest, several.oldest.clone()),
     ]
@@ -302,15 +409,42 @@ pub fn several_pairs(i18n: &I18n, several: &Several) -> Vec<Pair> {
 /// A refusal the backend names by its fixed sentence, mapped to the card's own words; any other text stays the backend's.
 pub fn refusal(i18n: &I18n, error: &str) -> String {
     const KNOWN: [(&str, &str); 9] = [
-        ("The selected items stopped answering.", "dialogs.file.properties.err_stopped"),
-        ("Selected items changed; reopen the menu.", "dialogs.file.properties.err_items_changed"),
-        ("Selected item moved or disappeared; reopen the menu.", "dialogs.file.properties.err_moved"),
-        ("Selected item changed; reopen the menu.", "dialogs.file.properties.err_item_changed"),
-        ("Could not format the selected items' modification dates.", "dialogs.file.properties.err_dates"),
-        ("The selected items are too large to total.", "dialogs.file.properties.err_total"),
-        ("A menu request is still running; try again when it finishes.", "dialogs.file.properties.err_running"),
-        ("Menu request cancelled.", "dialogs.file.properties.err_cancelled"),
-        ("The menu stopped answering; reopen this window.", "dialogs.file.properties.err_menu_stopped"),
+        (
+            "The selected items stopped answering.",
+            "dialogs.file.properties.err_stopped",
+        ),
+        (
+            "Selected items changed; reopen the menu.",
+            "dialogs.file.properties.err_items_changed",
+        ),
+        (
+            "Selected item moved or disappeared; reopen the menu.",
+            "dialogs.file.properties.err_moved",
+        ),
+        (
+            "Selected item changed; reopen the menu.",
+            "dialogs.file.properties.err_item_changed",
+        ),
+        (
+            "Could not format the selected items' modification dates.",
+            "dialogs.file.properties.err_dates",
+        ),
+        (
+            "The selected items are too large to total.",
+            "dialogs.file.properties.err_total",
+        ),
+        (
+            "A menu request is still running; try again when it finishes.",
+            "dialogs.file.properties.err_running",
+        ),
+        (
+            "Menu request cancelled.",
+            "dialogs.file.properties.err_cancelled",
+        ),
+        (
+            "The menu stopped answering; reopen this window.",
+            "dialogs.file.properties.err_menu_stopped",
+        ),
     ];
     match KNOWN.iter().find(|(sentence, _)| *sentence == error) {
         Some((_, key)) => i18n.tr(key),
@@ -334,5 +468,8 @@ pub fn facts_request(id: u64) -> String {
 /// The snapshot that captures the selection before Properties asks; it names the listing its rows were read from, as the menu's does.
 pub fn snapshot_request(id: u64, listing: usize, rows: &[usize], cursor: usize) -> String {
     let rows: Vec<String> = rows.iter().map(usize::to_string).collect();
-    format!(r#"{{"c":"menuaction","op":"snapshot","id":{id},"listing":{listing},"rows":[{}],"cursor":{cursor}}}"#, rows.join(","))
+    format!(
+        r#"{{"c":"menuaction","op":"snapshot","id":{id},"listing":{listing},"rows":[{}],"cursor":{cursor}}}"#,
+        rows.join(",")
+    )
 }

@@ -82,11 +82,22 @@ pub struct RailEntry {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
     Disabled,
-    Action { action: String },
-    Confirm { menu_action: String },
-    Menu { menu_action: String },
-    Place { rail_index: Option<usize>, identity: String },
-    Recent { path: String },
+    Action {
+        action: String,
+    },
+    Confirm {
+        menu_action: String,
+    },
+    Menu {
+        menu_action: String,
+    },
+    Place {
+        rail_index: Option<usize>,
+        identity: String,
+    },
+    Recent {
+        path: String,
+    },
     Nothing,
 }
 
@@ -140,13 +151,25 @@ pub fn menu_candidates(entries: &[MenuEntry], hint: impl Fn(&str) -> String) -> 
         for leaf in entry.submenu.iter().filter(|leaf| !leaf.separator) {
             let sheet_wording = !leaf.sheet_label.is_empty();
             out.push(Candidate {
-                label: if sheet_wording { leaf.sheet_label.clone() } else { leaf.label.clone() },
+                label: if sheet_wording {
+                    leaf.sheet_label.clone()
+                } else {
+                    leaf.label.clone()
+                },
                 section: 1,
-                where_: if sheet_wording { Text::Empty } else { entry.label.clone() },
+                where_: if sheet_wording {
+                    Text::Empty
+                } else {
+                    entry.label.clone()
+                },
                 menu_action: action_with_sub(action, &leaf.id),
                 parent_action: action.to_string(),
                 disabled: entry.disabled || leaf.disabled,
-                reason: if leaf.reason.is_empty() { entry.reason.clone() } else { leaf.reason.clone() },
+                reason: if leaf.reason.is_empty() {
+                    entry.reason.clone()
+                } else {
+                    leaf.reason.clone()
+                },
                 danger: entry.danger,
                 ..Default::default()
             });
@@ -179,12 +202,17 @@ pub fn place_candidates(rail: &[RailEntry]) -> Vec<Candidate> {
         .enumerate()
         .filter(|(_, entry)| !entry.label.is_empty() && entry.kind != "recent")
         .map(|(index, entry)| Candidate {
-            label: Text::args("settings.sheet.open_place", vec![Text::data(entry.label.clone())]),
+            label: Text::args(
+                "settings.sheet.open_place",
+                vec![Text::data(entry.label.clone())],
+            ),
             name: entry.label.clone(),
             section: 2,
             where_: place_where(&entry.group),
             rail_index: Some(index),
-            place: Some(PlaceRef { identity: entry.identity.clone() }),
+            place: Some(PlaceRef {
+                identity: entry.identity.clone(),
+            }),
             ..Default::default()
         })
         .collect()
@@ -235,7 +263,9 @@ fn location_of(path: &str) -> String {
 // Replaces the home prefix with "~" when the path is home or under it.
 fn tilde(path: &str, home: &str) -> String {
     match path.strip_prefix(home) {
-        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => format!("~{rest}"),
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("~{rest}")
+        }
         _ => path.to_string(),
     }
 }
@@ -248,7 +278,10 @@ pub fn match_of(label: &str, query: &str) -> Option<Match> {
     }
     let text = label.to_lowercase();
     let at = text.find(&needle)?;
-    Some(Match { start: text[..at].chars().count(), length: needle.chars().count() })
+    Some(Match {
+        start: text[..at].chars().count(),
+        length: needle.chars().count(),
+    })
 }
 
 // One action, one row: the key row keeps its place and takes the menu's wording and verdict.
@@ -256,7 +289,11 @@ pub fn unique(candidates: &[Candidate]) -> Vec<Candidate> {
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<Candidate> = Vec::new();
     for candidate in candidates {
-        let run = if candidate.action.is_empty() { candidate.menu_action.clone() } else { candidate.action.clone() };
+        let run = if candidate.action.is_empty() {
+            candidate.menu_action.clone()
+        } else {
+            candidate.action.clone()
+        };
         if run.is_empty() {
             out.push(candidate.clone());
             continue;
@@ -287,7 +324,10 @@ fn worded(row: &Candidate, needle: &str, catalog: &I18n) -> Candidate {
     let label = row.label.resolve(catalog).to_lowercase();
     let menu = row.menu_label.resolve(catalog).to_lowercase();
     if !label.contains(needle) && menu.contains(needle) {
-        Candidate { label: row.menu_label.clone(), ..row.clone() }
+        Candidate {
+            label: row.menu_label.clone(),
+            ..row.clone()
+        }
     } else {
         row.clone()
     }
@@ -298,7 +338,12 @@ fn label_contains(row: &Candidate, label: &str, needle: &str) -> bool {
     if row.action != "keymapSheet" {
         return label.contains(needle);
     }
-    label.match_indices(needle).any(|(at, _)| label[..at].chars().last().is_none_or(|before| !before.is_alphanumeric()))
+    label.match_indices(needle).any(|(at, _)| {
+        label[..at]
+            .chars()
+            .last()
+            .is_none_or(|before| !before.is_alphanumeric())
+    })
 }
 
 // Ranks the candidates for one query line: exact name, exact label, substring label, then keys.
@@ -326,17 +371,27 @@ pub fn rank(candidates: &[Candidate], query: &str, catalog: &I18n) -> Vec<Candid
             keyed.push(row.clone());
         }
     }
-    let rows: Vec<Candidate> =
-        exact_place.into_iter().chain(exact).chain(matched).chain(keyed).take(RESULT_LIMIT).collect();
+    let rows: Vec<Candidate> = exact_place
+        .into_iter()
+        .chain(exact)
+        .chain(matched)
+        .chain(keyed)
+        .take(RESULT_LIMIT)
+        .collect();
     without_listed_parents(rows)
 }
 
 // A flyout parent whose leaves the bounded list shows is not itself a row.
 fn without_listed_parents(rows: Vec<Candidate>) -> Vec<Candidate> {
-    let listed: HashSet<String> =
-        rows.iter().filter(|row| !row.parent_action.is_empty()).map(|row| row.parent_action.clone()).collect();
+    let listed: HashSet<String> = rows
+        .iter()
+        .filter(|row| !row.parent_action.is_empty())
+        .map(|row| row.parent_action.clone())
+        .collect();
     rows.into_iter()
-        .filter(|row| !(row.section == 1 && row.parent_action.is_empty() && listed.contains(&row.menu_action)))
+        .filter(|row| {
+            !(row.section == 1 && row.parent_action.is_empty() && listed.contains(&row.menu_action))
+        })
         .collect()
 }
 
@@ -346,20 +401,31 @@ pub fn dispatch(row: &Candidate) -> Decision {
         return Decision::Disabled;
     }
     if row.section == 0 && !row.action.is_empty() {
-        return Decision::Action { action: row.action.clone() };
+        return Decision::Action {
+            action: row.action.clone(),
+        };
     }
     if row.section == 1 && !row.menu_action.is_empty() {
         return if row.danger {
-            Decision::Confirm { menu_action: row.menu_action.clone() }
+            Decision::Confirm {
+                menu_action: row.menu_action.clone(),
+            }
         } else {
-            Decision::Menu { menu_action: row.menu_action.clone() }
+            Decision::Menu {
+                menu_action: row.menu_action.clone(),
+            }
         };
     }
     if let (2, Some(place)) = (row.section, &row.place) {
-        return Decision::Place { rail_index: row.rail_index, identity: place.identity.clone() };
+        return Decision::Place {
+            rail_index: row.rail_index,
+            identity: place.identity.clone(),
+        };
     }
     if row.section == 3 && !row.path.is_empty() {
-        return Decision::Recent { path: row.path.clone() };
+        return Decision::Recent {
+            path: row.path.clone(),
+        };
     }
     Decision::Nothing
 }
@@ -367,7 +433,10 @@ pub fn dispatch(row: &Candidate) -> Decision {
 // The rail row an opened place points at, found by identity so duplicate labels never swap.
 pub fn place_index(entries: &[RailEntry], decided: &Decision) -> Option<usize> {
     let (rail_index, want) = match decided {
-        Decision::Place { rail_index, identity } => (*rail_index, identity.as_str()),
+        Decision::Place {
+            rail_index,
+            identity,
+        } => (*rail_index, identity.as_str()),
         _ => return None,
     };
     if want.is_empty() {

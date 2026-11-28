@@ -1,11 +1,11 @@
 // Application discovery uses the same GIO registry that launches the selected desktop entry.
 use super::menu_registry_work::Work;
 use super::trashmanifest::Cancellation;
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::Read;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
@@ -17,26 +17,42 @@ const ESRCH: i32 = 3;
 const EINTR: i32 = 4;
 const POLLIN: i16 = 1;
 #[repr(C)]
-struct PollFd { fd: i32, events: i16, revents: i16 }
+struct PollFd {
+    fd: i32,
+    events: i16,
+    revents: i16,
+}
 extern "C" {
     fn pidfd_open(pid: i32, flags: u32) -> i32;
     fn poll(fds: *mut PollFd, count: usize, timeout: i32) -> i32;
 }
-struct Running { pid: i32, pidfd: OwnedFd, work: Work }
+struct Running {
+    pid: i32,
+    pidfd: OwnedFd,
+    work: Work,
+}
 
 // The icon theme read once, shared by every clone of the registry.
 type IconCache = Arc<Mutex<Option<Arc<HashMap<String, PathBuf>>>>>;
 
 #[derive(Clone, Default)]
-pub(crate) struct Registry { running: Arc<Mutex<Option<Running>>>,
-                             icons: IconCache }
+pub(crate) struct Registry {
+    running: Arc<Mutex<Option<Running>>>,
+    icons: IconCache,
+}
 
 impl Registry {
     pub fn cancel(&self) -> Result<(), String> {
-        let running = self.running.lock().map_err(|_| "The application list stopped answering.")?;
+        let running = self
+            .running
+            .lock()
+            .map_err(|_| "The application list stopped answering.")?;
         if let Some(child) = running.as_ref() {
             // Reaping also holds this lock, so cancellation cannot target a reused PID or process group.
-            terminate(child.pid, child.work.group()).map_err(|e| { eprintln!("flea: application cancel, kill: {}", e); child.work.unstopped(&e) })?;
+            terminate(child.pid, child.work.group()).map_err(|e| {
+                eprintln!("flea: application cancel, kill: {}", e);
+                child.work.unstopped(&e)
+            })?;
         }
         Ok(())
     }
@@ -54,22 +70,37 @@ impl Registry {
         let output = reader(child.stdout.take().unwrap(), self.clone())?;
         let errors = match reader(child.stderr.take().unwrap(), self.clone()) {
             Ok(reader) => reader,
-            Err(error) => { drop(owned); let _ = output.join(); return Err(error); }
+            Err(error) => {
+                drop(owned);
+                let _ = output.join();
+                return Err(error);
+            }
         };
         let output = match output.join() {
             Ok(result) => result,
-            Err(_) => { drop(owned); let _ = errors.join(); return Err("The application list could not be read.".into()); }
+            Err(_) => {
+                drop(owned);
+                let _ = errors.join();
+                return Err("The application list could not be read.".into());
+            }
         };
-        let errors = errors.join().map_err(|_| "The application list could not be read.".to_string())?;
+        let errors = errors
+            .join()
+            .map_err(|_| "The application list could not be read.".to_string())?;
         let status = owned.wait()?;
         cancelled(cancel)?;
         let stdout = output?;
         let stderr = errors?;
         if !status.success() {
             let detail = String::from_utf8_lossy(&stderr);
-            return Err(format!("The application list could not be read: {}.", detail.lines().last().unwrap_or("no reason was given")));
+            return Err(format!(
+                "The application list could not be read: {}.",
+                detail.lines().last().unwrap_or("no reason was given")
+            ));
         }
-        String::from_utf8(stdout).map_err(|_| "The application list could not be read: the answer was not valid text.".into())
+        String::from_utf8(stdout).map_err(|_| {
+            "The application list could not be read: the answer was not valid text.".into()
+        })
     }
 
     // The name an entry's Icon= resolves to, following /usr/share/omarchy/shell/services/AppLibrary.qml:
@@ -77,30 +108,68 @@ impl Registry {
     // resolve a name such as "zoom" to an action icon instead. A name the index cannot place is
     // returned as it came, for the themed lookup ui/MenuRow.qml does with it.
     fn icon(&self, name: &str, cancel: &Cancellation) -> Result<String, String> {
-        if name.is_empty() || name.starts_with('/') { return Ok(name.into()); }
+        if name.is_empty() || name.starts_with('/') {
+            return Ok(name.into());
+        }
         let index = self.icon_index(cancel)?;
-        Ok(index.get(name).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| name.into()))
+        Ok(index
+            .get(name)
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| name.into()))
     }
 
     // Scanned once per process, the way that service scans once per shell start.
     fn icon_index(&self, cancel: &Cancellation) -> Result<Arc<HashMap<String, PathBuf>>, String> {
-        let mut held = self.icons.lock().map_err(|_| "The application list stopped answering.")?;
-        if let Some(index) = held.as_ref() { return Ok(index.clone()); }
+        let mut held = self
+            .icons
+            .lock()
+            .map_err(|_| "The application list stopped answering.")?;
+        if let Some(index) = held.as_ref() {
+            return Ok(index.clone());
+        }
         let index = Arc::new(icon_index(cancel)?);
         *held = Some(index.clone());
         Ok(index)
     }
 
-    pub fn launch(&self, desktop: &Path, paths: &[&Path], cancel: &Cancellation) -> Result<(), String> {
+    pub fn launch(
+        &self,
+        desktop: &Path,
+        paths: &[&Path],
+        cancel: &Cancellation,
+    ) -> Result<(), String> {
         use std::os::raw::c_ulong;
         const PR_SET_THP_DISABLE: i32 = 41;
-        extern "C" { fn prctl(option: i32, ...) -> i32; }
+        extern "C" {
+            fn prctl(option: i32, ...) -> i32;
+        }
         let mut command = Command::new("gio");
         command.args(super::menu_many::launch_args(desktop, paths));
         // Foreign applications retain the released THP policy; this child hook cannot allocate.
-        unsafe { command.pre_exec(|| if prctl(PR_SET_THP_DISABLE, 0 as c_ulong, 0 as c_ulong, 0 as c_ulong, 0 as c_ulong) == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }); }
-        self.launch_command(&mut command, cancel)
-            .map_err(|error| format!("Could not open {} with {}: {}.", super::menu_many::named(paths), desktop.display(), error.trim_end_matches('.')))
+        unsafe {
+            command.pre_exec(|| {
+                if prctl(
+                    PR_SET_THP_DISABLE,
+                    0 as c_ulong,
+                    0 as c_ulong,
+                    0 as c_ulong,
+                    0 as c_ulong,
+                ) == 0
+                {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::last_os_error())
+                }
+            });
+        }
+        self.launch_command(&mut command, cancel).map_err(|error| {
+            format!(
+                "Could not open {} with {}: {}.",
+                super::menu_many::named(paths),
+                desktop.display(),
+                error.trim_end_matches('.')
+            )
+        })
     }
 
     fn launch_command(&self, command: &mut Command, cancel: &Cancellation) -> Result<(), String> {
@@ -108,27 +177,64 @@ impl Registry {
         command.stdout(Stdio::null()).stderr(Stdio::null());
         let status = OwnedChild::start(command, self, cancel, Work::Launch)?.wait()?;
         Work::Launch.check(cancel)?;
-        if status.success() { return Ok(()); }
+        if status.success() {
+            return Ok(());
+        }
         // A launcher ended by a signal has no exit status to name.
-        Err(match status.code() { Some(code) => format!("The application could not be started (exit status {}).", code), None => "The application could not be started.".into() })
+        Err(match status.code() {
+            Some(code) => format!(
+                "The application could not be started (exit status {}).",
+                code
+            ),
+            None => "The application could not be started.".into(),
+        })
     }
 }
 
-struct OwnedChild { child: Option<Child>, registry: Registry, work: Work }
+struct OwnedChild {
+    child: Option<Child>,
+    registry: Registry,
+    work: Work,
+}
 
 impl OwnedChild {
-    fn start(command: &mut Command, registry: &Registry, cancel: &Cancellation, work: Work) -> Result<Self, String> {
+    fn start(
+        command: &mut Command,
+        registry: &Registry,
+        cancel: &Cancellation,
+        work: Work,
+    ) -> Result<Self, String> {
         work.check(cancel)?;
-        let mut child = command.stdin(Stdio::null()).process_group(0).spawn().map_err(|e| work.unstarted(&e))?;
+        let mut child = command
+            .stdin(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .map_err(|e| work.unstarted(&e))?;
         let raw = unsafe { pidfd_open(child.id() as i32, 0) };
         if raw < 0 {
             let cause = std::io::Error::last_os_error();
             // The cleanup faults follow the first cause in the log; the person reads the one that started it.
-            for e in [terminate(child.id() as i32, work.group()).err(), child.wait().err()].into_iter().flatten() { eprintln!("flea: {}", work.unobserved(&e)); }
+            for e in [
+                terminate(child.id() as i32, work.group()).err(),
+                child.wait().err(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                eprintln!("flea: {}", work.unobserved(&e));
+            }
             return Err(work.unobserved(&cause));
         }
-        *registry.running.lock().unwrap() = Some(Running { pid: child.id() as i32, pidfd: unsafe { OwnedFd::from_raw_fd(raw) }, work });
-        let owned = Self { child: Some(child), registry: registry.clone(), work };
+        *registry.running.lock().unwrap() = Some(Running {
+            pid: child.id() as i32,
+            pidfd: unsafe { OwnedFd::from_raw_fd(raw) },
+            work,
+        });
+        let owned = Self {
+            child: Some(child),
+            registry: registry.clone(),
+            work,
+        };
         work.check(cancel)?;
         Ok(owned)
     }
@@ -136,7 +242,15 @@ impl OwnedChild {
     // One Registry runs one child at a time: MenuActions drives a single worker thread and every
     // query and launch goes through it, so the slot this reads is always this child's own.
     fn wait(mut self) -> Result<ExitStatus, String> {
-        let descriptor = self.registry.running.lock().unwrap().as_ref().unwrap().pidfd.as_raw_fd();
+        let descriptor = self
+            .registry
+            .running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .pidfd
+            .as_raw_fd();
         wait_exit(descriptor).map_err(|e| self.work.unobserved(&e))?;
         self.reap()
     }
@@ -151,9 +265,15 @@ impl OwnedChild {
 
 impl Drop for OwnedChild {
     fn drop(&mut self) {
-        if self.child.is_none() { return; }
-        if let Err(error) = self.registry.cancel() { eprintln!("flea: {}", error); }
-        if let Err(error) = self.reap() { eprintln!("flea: {}", error); }
+        if self.child.is_none() {
+            return;
+        }
+        if let Err(error) = self.registry.cancel() {
+            eprintln!("flea: {}", error);
+        }
+        if let Err(error) = self.reap() {
+            eprintln!("flea: {}", error);
+        }
     }
 }
 
@@ -163,38 +283,69 @@ thread_local! { static REFUSED_KILL: std::cell::Cell<Option<i32>> = const { std:
 
 fn terminate(pid: i32, group: bool) -> Result<(), std::io::Error> {
     #[cfg(test)]
-    if let Some(errno) = REFUSED_KILL.with(|refused| refused.get()) { return Err(std::io::Error::from_raw_os_error(errno)); }
-    let sent = if group { crate::procsignal::signal_group(pid, SIGKILL) } else { crate::procsignal::signal_process(pid, SIGKILL) };
+    if let Some(errno) = REFUSED_KILL.with(|refused| refused.get()) {
+        return Err(std::io::Error::from_raw_os_error(errno));
+    }
+    let sent = if group {
+        crate::procsignal::signal_group(pid, SIGKILL)
+    } else {
+        crate::procsignal::signal_process(pid, SIGKILL)
+    };
     if let Err(error) = sent {
-        if error.raw_os_error() != Some(ESRCH) { return Err(error); }
+        if error.raw_os_error() != Some(ESRCH) {
+            return Err(error);
+        }
     }
     Ok(())
 }
 
-fn cancelled(cancel: &Cancellation) -> Result<(), String> { Work::List.check(cancel) }
+fn cancelled(cancel: &Cancellation) -> Result<(), String> {
+    Work::List.check(cancel)
+}
 
-fn reader(pipe: impl Read + Send + 'static, registry: Registry) -> Result<std::thread::JoinHandle<Result<Vec<u8>, String>>, String> {
-    std::thread::Builder::new().spawn(move || {
-        let mut bytes = Vec::new();
-        if let Err(error) = pipe.take(MAX_REGISTRY_BYTES + 1).read_to_end(&mut bytes) {
-            registry.cancel()?;
-            return Err(format!("The application list could not be read: {}.", crate::error::io_message(&error)));
-        }
-        if bytes.len() as u64 > MAX_REGISTRY_BYTES {
-            registry.cancel()?;
-            return Err("The application list could not be read: it is too large.".into());
-        }
-        Ok(bytes)
-    }).map_err(|e| format!("The application list could not be read: {}.", crate::error::io_message(&e)))
+fn reader(
+    pipe: impl Read + Send + 'static,
+    registry: Registry,
+) -> Result<std::thread::JoinHandle<Result<Vec<u8>, String>>, String> {
+    std::thread::Builder::new()
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            if let Err(error) = pipe.take(MAX_REGISTRY_BYTES + 1).read_to_end(&mut bytes) {
+                registry.cancel()?;
+                return Err(format!(
+                    "The application list could not be read: {}.",
+                    crate::error::io_message(&error)
+                ));
+            }
+            if bytes.len() as u64 > MAX_REGISTRY_BYTES {
+                registry.cancel()?;
+                return Err("The application list could not be read: it is too large.".into());
+            }
+            Ok(bytes)
+        })
+        .map_err(|e| {
+            format!(
+                "The application list could not be read: {}.",
+                crate::error::io_message(&e)
+            )
+        })
 }
 
 fn wait_exit(fd: i32) -> Result<(), std::io::Error> {
     loop {
-        let mut descriptor = PollFd { fd, events: POLLIN, revents: 0 };
+        let mut descriptor = PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        };
         let result = unsafe { poll(&mut descriptor, 1, -1) };
-        if result > 0 && descriptor.revents & POLLIN != 0 { return Ok(()); }
+        if result > 0 && descriptor.revents & POLLIN != 0 {
+            return Ok(());
+        }
         let error = std::io::Error::last_os_error();
-        if result < 0 && error.raw_os_error() == Some(EINTR) { continue; }
+        if result < 0 && error.raw_os_error() == Some(EINTR) {
+            continue;
+        }
         return Err(error);
     }
 }
@@ -211,46 +362,101 @@ pub(crate) struct Application {
 }
 
 // The flyout's registry, plus the whole installed set and the kind's own name that the dialog groups by.
-pub(crate) struct Catalogue { pub mime: String, pub kind: String,
-                              pub handlers: Vec<Application>, pub installed: Vec<Application> }
+pub(crate) struct Catalogue {
+    pub mime: String,
+    pub kind: String,
+    pub handlers: Vec<Application>,
+    pub installed: Vec<Application>,
+}
 
-pub(crate) fn catalogue(registry: &Registry, path: &Path, whole: bool, cancel: &Cancellation) -> Result<Catalogue, String> {
+pub(crate) fn catalogue(
+    registry: &Registry,
+    path: &Path,
+    whole: bool,
+    cancel: &Cancellation,
+) -> Result<Catalogue, String> {
     let mime = content_type(registry, path, cancel)?;
     // The flyout draws the registry alone, and it is asked for on every row menu that opens. Walking
     // every applications directory for a dialog nobody opened cost that menu a scan it never drew.
-    let installed = if whole { installed(registry, cancel)? } else { Vec::new() };
-    Ok(Catalogue { kind: describe(&mime, cancel)?, handlers: handlers(registry, &mime, cancel)?, installed, mime })
+    let installed = if whole {
+        installed(registry, cancel)?
+    } else {
+        Vec::new()
+    };
+    Ok(Catalogue {
+        kind: describe(&mime, cancel)?,
+        handlers: handlers(registry, &mime, cancel)?,
+        installed,
+        mime,
+    })
 }
 
-pub(crate) fn content_type(registry: &Registry, path: &Path, cancel: &Cancellation) -> Result<String, String> {
+pub(crate) fn content_type(
+    registry: &Registry,
+    path: &Path,
+    cancel: &Cancellation,
+) -> Result<String, String> {
     // Symlinks are followed here, unlike the listing's own lookup: Open with acts on the file the
     // user opens, and typing the link instead reports inode/symlink, which nothing can open.
-    let info = registry.query(&["info".as_ref(), "--attributes=standard::content-type".as_ref(), path.as_os_str()], cancel)?;
+    let info = registry.query(
+        &[
+            "info".as_ref(),
+            "--attributes=standard::content-type".as_ref(),
+            path.as_os_str(),
+        ],
+        cancel,
+    )?;
     // Sample GIO info attribute: "  standard::content-type: text/plain".
-    info.lines().find_map(|line| line.trim().strip_prefix("standard::content-type: "))
-        .filter(|m| !m.is_empty()).map(str::to_string)
+    info.lines()
+        .find_map(|line| line.trim().strip_prefix("standard::content-type: "))
+        .filter(|m| !m.is_empty())
+        .map(str::to_string)
         .ok_or_else(|| "The selected item's file type is unknown.".into())
 }
 
 // The desktop's own default handler, written the one way the desktop reads it back.
-pub(crate) fn set_default(registry: &Registry, mime: &str, id: &str, cancel: &Cancellation) -> Result<(), String> {
-    registry.query(&["mime".as_ref(), mime.as_ref(), id.as_ref()], cancel)
+pub(crate) fn set_default(
+    registry: &Registry,
+    mime: &str,
+    id: &str,
+    cancel: &Cancellation,
+) -> Result<(), String> {
+    registry
+        .query(&["mime".as_ref(), mime.as_ref(), id.as_ref()], cancel)
         .map(|_| ())
         .map_err(|error| format!("Could not make {} the default for {}: {}", id, mime, error))
 }
 
 // The applications the registry names for one type, the desktop's own default at the head.
-pub(crate) fn handlers(registry: &Registry, mime: &str, cancel: &Cancellation) -> Result<Vec<Application>, String> {
+pub(crate) fn handlers(
+    registry: &Registry,
+    mime: &str,
+    cancel: &Cancellation,
+) -> Result<Vec<Application>, String> {
     let output = registry.query(&["mime".as_ref(), mime.as_ref()], cancel)?;
     // Sample GIO mime output: the default is named on its own line before the indented registry.
     // "Default application for \u{201c}text/plain\u{201d}: org.gnome.TextEditor.desktop".
-    let default = output.lines().find(|line| line.starts_with("Default application")).map(crate::desktopid::default_id).unwrap_or_default().to_string();
+    let default = output
+        .lines()
+        .find(|line| line.starts_with("Default application"))
+        .map(crate::desktopid::default_id)
+        .unwrap_or_default()
+        .to_string();
     let mut apps: Vec<Application> = Vec::new();
     // Sample GIO mime registry row: "\torg.gnome.TextEditor.desktop".
-    for line in output.lines().filter(|line| line.starts_with('\t') || line.starts_with("  ")) {
+    for line in output
+        .lines()
+        .filter(|line| line.starts_with('\t') || line.starts_with("  "))
+    {
         cancelled(cancel)?;
         let id = line.trim();
-        if !id.ends_with(".desktop") || id.contains('/') || id.contains('\0') || apps.iter().any(|a: &Application| a.id == id) { continue; }
+        if !id.ends_with(".desktop")
+            || id.contains('/')
+            || id.contains('\0')
+            || apps.iter().any(|a: &Application| a.id == id)
+        {
+            continue;
+        }
         if let Some(path) = desktop_file(id, cancel)? {
             if let Some(mut app) = launchable(id, &path)? {
                 app.icon = registry.icon(&app.icon, cancel)?;
@@ -285,7 +491,11 @@ fn data_roots() -> Vec<PathBuf> {
     } else if let Some(home) = std::env::var_os("HOME") {
         roots.push(PathBuf::from(home).join(".local/share"));
     }
-    roots.extend(std::env::split_paths(&std::env::var_os("XDG_DATA_DIRS").filter(|p| !p.is_empty()).unwrap_or_else(|| "/usr/local/share:/usr/share".into())));
+    roots.extend(std::env::split_paths(
+        &std::env::var_os("XDG_DATA_DIRS")
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into()),
+    ));
     roots.retain(|root| root.is_absolute());
     roots
 }
@@ -299,20 +509,26 @@ fn icon_index(cancel: &Cancellation) -> Result<HashMap<String, PathBuf>, String>
     let mut svg: HashMap<String, PathBuf> = HashMap::new();
     let mut png: HashMap<String, PathBuf> = HashMap::new();
     let mut roots: Vec<PathBuf> = Vec::new();
-    if let Some(home) = std::env::var_os("HOME") { roots.push(PathBuf::from(home).join(".icons")); }
+    if let Some(home) = std::env::var_os("HOME") {
+        roots.push(PathBuf::from(home).join(".icons"));
+    }
     roots.extend(data_roots().into_iter().map(|root| root.join("icons")));
     for root in roots {
         cancelled(cancel)?;
         let mut pending = vec![root];
         while let Some(at) = pending.pop() {
             cancelled(cancel)?;
-            let Ok(entries) = std::fs::read_dir(at) else { continue; };
+            let Ok(entries) = std::fs::read_dir(at) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 let path = entry.path();
                 match entry.file_type() {
                     Ok(kind) if kind.is_dir() => pending.push(path),
                     // A device icon is what entries such as Print Settings name instead of an app icon.
-                    Ok(_) if in_group(&path, "apps") || in_group(&path, "devices") => index_icon(&path, &mut svg, &mut png),
+                    Ok(_) if in_group(&path, "apps") || in_group(&path, "devices") => {
+                        index_icon(&path, &mut svg, &mut png)
+                    }
                     _ => (),
                 }
             }
@@ -322,15 +538,29 @@ fn icon_index(cancel: &Cancellation) -> Result<HashMap<String, PathBuf>, String>
     if let Ok(entries) = std::fs::read_dir("/usr/share/pixmaps") {
         for entry in entries.flatten() {
             cancelled(cancel)?;
-            if entry.file_type().map(|kind| kind.is_file()).unwrap_or(false) { index_icon(&entry.path(), &mut svg, &mut png); }
+            if entry
+                .file_type()
+                .map(|kind| kind.is_file())
+                .unwrap_or(false)
+            {
+                index_icon(&entry.path(), &mut svg, &mut png);
+            }
         }
     }
-    for (name, path) in png { svg.entry(name).or_insert(path); }
+    for (name, path) in png {
+        svg.entry(name).or_insert(path);
+    }
     Ok(svg)
 }
 
 fn index_icon(path: &Path, svg: &mut HashMap<String, PathBuf>, png: &mut HashMap<String, PathBuf>) {
-    let Some(name) = path.file_stem().map(|stem| stem.to_string_lossy().to_string()).filter(|name| !name.is_empty()) else { return; };
+    let Some(name) = path
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().to_string())
+        .filter(|name| !name.is_empty())
+    else {
+        return;
+    };
     let target = match path.extension().and_then(|ext| ext.to_str()) {
         Some("svg") => svg,
         Some("png") => png,
@@ -342,7 +572,10 @@ fn index_icon(path: &Path, svg: &mut HashMap<String, PathBuf>, png: &mut HashMap
 // The icon's own directory, not any ancestor: /opt/apps/share/icons/.../mimetypes matched "apps"
 // through its prefix and let a whole non-application category win names in the index.
 fn in_group(path: &Path, group: &str) -> bool {
-    path.parent().and_then(Path::file_name).map(|dir| dir == group).unwrap_or(false)
+    path.parent()
+        .and_then(Path::file_name)
+        .map(|dir| dir == group)
+        .unwrap_or(false)
 }
 
 // OpenWith.html's ALL APPLICATIONS group, alphabetical: every entry that declares itself an
@@ -355,20 +588,35 @@ fn installed(registry: &Registry, cancel: &Cancellation) -> Result<Vec<Applicati
         let mut pending = vec![dir.clone()];
         while let Some(at) = pending.pop() {
             cancelled(cancel)?;
-            let Ok(entries) = std::fs::read_dir(at) else { continue; };
+            let Ok(entries) = std::fs::read_dir(at) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 cancelled(cancel)?;
                 let path = entry.path();
-                let Ok(kind) = entry.file_type() else { continue; };
-                if kind.is_dir() { pending.push(path); continue; }
-                if path.extension() != Some(OsStr::new("desktop")) { continue; }
-                let Ok(id) = path.strip_prefix(&dir) else { continue; };
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
+                if kind.is_dir() {
+                    pending.push(path);
+                    continue;
+                }
+                if path.extension() != Some(OsStr::new("desktop")) {
+                    continue;
+                }
+                let Ok(id) = path.strip_prefix(&dir) else {
+                    continue;
+                };
                 let id = id.to_string_lossy().replace('/', "-");
                 // The first root that names an id owns it, the way the desktop resolves one itself.
-                if apps.iter().any(|a| a.id == id) { continue; }
+                if apps.iter().any(|a| a.id == id) {
+                    continue;
+                }
                 // A dangling symlink or an unreadable entry is skipped, not fatal: one of them in
                 // any applications directory used to take Open with away from every file on the box.
-                let Ok(Some(mut app)) = launchable(&id, &path) else { continue; };
+                let Ok(Some(mut app)) = launchable(&id, &path) else {
+                    continue;
+                };
                 app.icon = registry.icon(&app.icon, cancel)?;
                 apps.push(app);
             }
@@ -407,15 +655,21 @@ fn launchable(id: &str, path: &Path) -> Result<Option<Application>, String> {
 // The kind's own name, from the shared mime database the desktop describes a type with.
 // Sample row: "  <comment>PNG image</comment>"; the translated siblings carry an xml:lang attribute.
 fn describe(mime: &str, cancel: &Cancellation) -> Result<String, String> {
-    if mime.contains("..") || mime.matches('/').count() != 1 { return Ok(mime.into()); }
+    if mime.contains("..") || mime.matches('/').count() != 1 {
+        return Ok(mime.into());
+    }
     for root in data_roots() {
         cancelled(cancel)?;
         let path = root.join("mime").join(format!("{}.xml", mime));
-        let Ok(text) = std::fs::read_to_string(&path) else { continue; };
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
         for line in text.lines() {
             let line = line.trim();
             if let Some(rest) = line.strip_prefix("<comment>") {
-                if let Some(name) = rest.strip_suffix("</comment>") { return Ok(name.into()); }
+                if let Some(name) = rest.strip_suffix("</comment>") {
+                    return Ok(name.into());
+                }
             }
         }
     }
@@ -427,24 +681,40 @@ fn desktop_file(id: &str, cancel: &Cancellation) -> Result<Option<PathBuf>, Stri
         cancelled(cancel)?;
         let apps = root.join("applications");
         let direct = apps.join(id);
-        if direct.is_file() { return Ok(Some(direct)); }
+        if direct.is_file() {
+            return Ok(Some(direct));
+        }
         let mut pending = vec![apps.clone()];
         while let Some(dir) = pending.pop() {
             cancelled(cancel)?;
-            let Ok(entries) = std::fs::read_dir(dir) else { continue; };
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
             for entry in entries.flatten() {
                 cancelled(cancel)?;
-                let Ok(kind) = entry.file_type() else { continue; };
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
                 let path = entry.path();
-                if kind.is_dir() { pending.push(path); }
-                else if path.strip_prefix(&apps).map(|relative| relative.to_string_lossy().replace('/', "-") == id).unwrap_or(false) && path.is_file() { return Ok(Some(path)); }
+                if kind.is_dir() {
+                    pending.push(path);
+                } else if path
+                    .strip_prefix(&apps)
+                    .map(|relative| relative.to_string_lossy().replace('/', "-") == id)
+                    .unwrap_or(false)
+                    && path.is_file()
+                {
+                    return Ok(Some(path));
+                }
             }
         }
     }
     Ok(None)
 }
 
-pub(crate) fn desktop_label(path: &Path) -> Result<Option<String>, String> { desktop_key(path, "Name=") }
+pub(crate) fn desktop_label(path: &Path) -> Result<Option<String>, String> {
+    desktop_key(path, "Name=")
+}
 
 // Sample Exec=viewer\s%F keeps the legacy menu reader's value "viewer %F".
 pub(crate) fn desktop_key(path: &Path, key: &str) -> Result<Option<String>, String> {
@@ -460,17 +730,32 @@ pub(crate) fn desktop_exec_raw(path: &Path) -> Result<Option<String>, String> {
 // Sample Desktop Entry: "[Desktop Entry]\nName=Text Editor\nIcon=accessories-text-editor\nExec=editor %U";
 // GIO alone interprets Exec. Only the [Desktop Entry] group is read, so an action group cannot answer.
 fn desktop_key_raw(path: &Path, key: &str) -> Result<Option<String>, String> {
-    let file = super::regfile::open_if_regular(path, 0).map_err(|e| format!("Could not read application {}: {}.", path.display(), e))?;
+    let file = super::regfile::open_if_regular(path, 0)
+        .map_err(|e| format!("Could not read application {}: {}.", path.display(), e))?;
     let mut bytes = Vec::new();
-    file.take(MAX_REGISTRY_BYTES + 1).read_to_end(&mut bytes).map_err(|e| format!("Could not read application {}: {}.", path.display(), e))?;
-    if bytes.len() as u64 > MAX_REGISTRY_BYTES { return Err(format!("Application {} could not be read: it is too large.", path.display())); }
-    let text = std::str::from_utf8(&bytes).map_err(|_| format!("Application {} could not be read: it is not valid text.", path.display()))?;
+    file.take(MAX_REGISTRY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Could not read application {}: {}.", path.display(), e))?;
+    if bytes.len() as u64 > MAX_REGISTRY_BYTES {
+        return Err(format!(
+            "Application {} could not be read: it is too large.",
+            path.display()
+        ));
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| {
+        format!(
+            "Application {} could not be read: it is not valid text.",
+            path.display()
+        )
+    })?;
     let mut entry = false;
     for line in text.lines() {
         // Trimmed: a file written with CRLF or a trailing space is still a desktop file, and an
         // exact compare dropped it from the list with no diagnostic at all.
         let line = line.trim_end();
-        if line.starts_with('[') { entry = line == "[Desktop Entry]"; }
+        if line.starts_with('[') {
+            entry = line == "[Desktop Entry]";
+        }
         if entry {
             if let Some(name) = line.strip_prefix(key) {
                 return Ok(Some(name.trim().to_string()));
@@ -505,7 +790,9 @@ mod tests {
     fn started(registry: &Registry) -> i32 {
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if let Some(child) = registry.running.lock().unwrap().as_ref() { return child.pid; }
+            if let Some(child) = registry.running.lock().unwrap().as_ref() {
+                return child.pid;
+            }
             std::thread::yield_now();
         }
         panic!("the owned GIO child did not start");
@@ -515,9 +802,13 @@ mod tests {
     impl Drop for TestApplication {
         fn drop(&mut self) {
             if matches!(self.0.try_wait(), Ok(None)) {
-                if let Err(error) = self.0.kill() { eprintln!("test application cleanup: {}", error); }
+                if let Err(error) = self.0.kill() {
+                    eprintln!("test application cleanup: {}", error);
+                }
             }
-            if let Err(error) = self.0.wait() { eprintln!("test application reap: {}", error); }
+            if let Err(error) = self.0.wait() {
+                eprintln!("test application reap: {}", error);
+            }
         }
     }
 
@@ -531,17 +822,27 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let mut command = Command::new("/bin/sh");
             command.args(["-c", "sleep 600 & wait"]);
-            sent.send(running.capture(&mut command, &generation)).unwrap();
+            sent.send(running.capture(&mut command, &generation))
+                .unwrap();
         });
         started(&registry);
         cancel.next();
         registry.cancel().unwrap();
-        assert!(received.recv_timeout(Duration::from_secs(5)).unwrap().unwrap_err().contains("cancelled"));
+        assert!(received
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err()
+            .contains("cancelled"));
         worker.join().unwrap();
         assert!(registry.running.lock().unwrap().is_none());
         let mut next = Command::new("/usr/bin/printf");
         next.arg("ready");
-        assert_eq!(registry.capture(&mut next, &Cancellation::default()).unwrap(), "ready");
+        assert_eq!(
+            registry
+                .capture(&mut next, &Cancellation::default())
+                .unwrap(),
+            "ready"
+        );
     }
 
     #[test]
@@ -554,67 +855,152 @@ mod tests {
         let worker = std::thread::spawn(move || {
             let mut command = Command::new("/usr/bin/sleep");
             command.arg("600");
-            sent.send(running.launch_command(&mut command, &generation)).unwrap();
+            sent.send(running.launch_command(&mut command, &generation))
+                .unwrap();
         });
         let group = started(&registry);
-        let mut application = TestApplication(Command::new("/usr/bin/sleep").arg("600")
-            .process_group(group).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
-        assert!(!registry.running.lock().unwrap().as_ref().unwrap().work.group());
+        let mut application = TestApplication(
+            Command::new("/usr/bin/sleep")
+                .arg("600")
+                .process_group(group)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        assert!(!registry
+            .running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .work
+            .group());
         cancel.next();
         registry.cancel().unwrap();
-        assert!(received.recv_timeout(Duration::from_secs(5)).unwrap().unwrap_err().contains("cancelled"));
+        assert!(received
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap_err()
+            .contains("cancelled"));
         worker.join().unwrap();
-        assert!(application.0.try_wait().unwrap().is_none(), "cancelling the chooser must not kill an application sharing the launcher's group");
+        assert!(
+            application.0.try_wait().unwrap().is_none(),
+            "cancelling the chooser must not kill an application sharing the launcher's group"
+        );
         assert!(registry.running.lock().unwrap().is_none());
-        assert!(registry.launch_command(&mut Command::new("/usr/bin/true"), &Cancellation::default()).is_ok());
+        assert!(registry
+            .launch_command(&mut Command::new("/usr/bin/true"), &Cancellation::default())
+            .is_ok());
     }
 
     #[test]
     fn early_failure_reaps_the_owned_query_before_the_next_request() {
         let registry = Registry::default();
         let mut command = Command::new("/usr/bin/sleep");
-        command.arg("600").stdout(Stdio::null()).stderr(Stdio::null());
-        let owned = OwnedChild::start(&mut command, &registry, &Cancellation::default(), Work::List).unwrap();
-        let descriptor = registry.running.lock().unwrap().as_ref().unwrap().pidfd.try_clone().unwrap();
+        command
+            .arg("600")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let owned = OwnedChild::start(
+            &mut command,
+            &registry,
+            &Cancellation::default(),
+            Work::List,
+        )
+        .unwrap();
+        let descriptor = registry
+            .running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .pidfd
+            .try_clone()
+            .unwrap();
         drop(owned);
         assert!(registry.running.lock().unwrap().is_none());
         assert!(wait_exit(descriptor.as_raw_fd()).is_ok());
-        assert!(registry.launch_command(&mut Command::new("/usr/bin/true"), &Cancellation::default()).is_ok());
+        assert!(registry
+            .launch_command(&mut Command::new("/usr/bin/true"), &Cancellation::default())
+            .is_ok());
     }
 
     #[test]
     fn desktop_metadata_is_bounded_and_missing_files_are_named() {
         let d = crate::backend::testdir::TestDir::new("menu-desktop");
-        let valid = d.file("valid.desktop", "[Desktop Entry]\nName=Text\\sEditor\nExec=editor %U\n");
-        assert_eq!(desktop_label(&valid).unwrap().as_deref(), Some("Text Editor"));
+        let valid = d.file(
+            "valid.desktop",
+            "[Desktop Entry]\nName=Text\\sEditor\nExec=editor %U\n",
+        );
+        assert_eq!(
+            desktop_label(&valid).unwrap().as_deref(),
+            Some("Text Editor")
+        );
         let link = d.join("linked.desktop");
         std::os::unix::fs::symlink(&valid, &link).unwrap();
-        assert_eq!(desktop_label(&link).unwrap().as_deref(), Some("Text Editor"));
+        assert_eq!(
+            desktop_label(&link).unwrap().as_deref(),
+            Some("Text Editor")
+        );
         let fifo = d.join("fifo.desktop");
         crate::backend::fifotest::mkfifo(&fifo);
-        assert!(crate::backend::fifotest::within("desktop_label", move || desktop_label(&fifo)).unwrap_err().contains("not a regular file"));
+        assert!(
+            crate::backend::fifotest::within("desktop_label", move || desktop_label(&fifo))
+                .unwrap_err()
+                .contains("not a regular file")
+        );
         let missing = d.join("missing.desktop");
-        assert!(desktop_label(&missing).unwrap_err().contains("missing.desktop"));
+        assert!(desktop_label(&missing)
+            .unwrap_err()
+            .contains("missing.desktop"));
         let large = d.join("large.desktop");
         std::fs::write(&large, vec![b'x'; MAX_REGISTRY_BYTES as usize + 1]).unwrap();
-        assert_eq!(desktop_label(&large).unwrap_err(), format!("Application {} could not be read: it is too large.", large.display()));
+        assert_eq!(
+            desktop_label(&large).unwrap_err(),
+            format!(
+                "Application {} could not be read: it is too large.",
+                large.display()
+            )
+        );
         let binary = d.join("binary.desktop");
         std::fs::write(&binary, [0xff, 0xfe, b'\n']).unwrap();
-        assert_eq!(desktop_label(&binary).unwrap_err(), format!("Application {} could not be read: it is not valid text.", binary.display()));
+        assert_eq!(
+            desktop_label(&binary).unwrap_err(),
+            format!(
+                "Application {} could not be read: it is not valid text.",
+                binary.display()
+            )
+        );
         let cancel = Cancellation::default();
         cancel.next();
-        assert!(desktop_file("valid.desktop", &cancel).unwrap_err().contains("cancelled"));
+        assert!(desktop_file("valid.desktop", &cancel)
+            .unwrap_err()
+            .contains("cancelled"));
     }
 
     #[test]
     fn unavailable_failed_and_oversized_queries_are_named_errors() {
         let registry = Registry::default();
         let cancel = Cancellation::default();
-        assert!(registry.capture(&mut Command::new("/definitely-missing-gio-test-helper"), &cancel).unwrap_err().starts_with("Could not start the application list: "));
-        assert!(registry.capture(&mut Command::new("/usr/bin/false"), &cancel).unwrap_err().starts_with("The application list could not be read: "));
+        assert!(registry
+            .capture(
+                &mut Command::new("/definitely-missing-gio-test-helper"),
+                &cancel
+            )
+            .unwrap_err()
+            .starts_with("Could not start the application list: "));
+        assert!(registry
+            .capture(&mut Command::new("/usr/bin/false"), &cancel)
+            .unwrap_err()
+            .starts_with("The application list could not be read: "));
         let mut large = Command::new("/usr/bin/head");
         large.args(["-c", &(MAX_REGISTRY_BYTES + 1).to_string(), "/dev/zero"]);
-        assert_eq!(registry.capture(&mut large, &cancel).unwrap_err(), "The application list could not be read: it is too large.");
+        assert_eq!(
+            registry.capture(&mut large, &cancel).unwrap_err(),
+            "The application list could not be read: it is too large."
+        );
         assert!(registry.running.lock().unwrap().is_none());
     }
 }

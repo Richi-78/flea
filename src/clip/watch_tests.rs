@@ -14,7 +14,11 @@ const NO_RETRY_WAIT: Duration = Duration::ZERO;
 fn hello(conn: &mut Conn) {
     let registry = expect(conn, 1, 1);
     let callback = expect(conn, 1, 0);
-    advertise(conn, registry, &[("wl_seat", 1), ("ext_data_control_manager_v1", 1)]);
+    advertise(
+        conn,
+        registry,
+        &[("wl_seat", 1), ("ext_data_control_manager_v1", 1)],
+    );
     conn.send(callback, 0, &[], &[]).unwrap();
     let _ = expect(conn, 2, 0);
     let _ = expect(conn, 2, 0);
@@ -41,7 +45,11 @@ fn serve_n(conn: &mut Conn, answers: &HashMap<String, Vec<u8>>, n: usize) -> Vec
     let mut seen = 0;
     while asked.len() < n {
         seen += 1;
-        assert!(seen <= n + 16, "too many non-receive events for {} receives", n);
+        assert!(
+            seen <= n + 16,
+            "too many non-receive events for {} receives",
+            n
+        );
         let event = conn.next_raw(WATCHDOG_MS).unwrap().expect("a receive");
         if event.opcode == 1 {
             continue;
@@ -52,7 +60,9 @@ fn serve_n(conn: &mut Conn, answers: &HashMap<String, Vec<u8>>, n: usize) -> Vec
         let fd = conn.take_fd(WATCHDOG_MS).unwrap().expect("a pipe");
         use std::io::Write;
         let mut file = std::fs::File::from(fd);
-        let answer = answers.get(&mime).unwrap_or_else(|| panic!("unanswered mime {}", mime));
+        let answer = answers
+            .get(&mime)
+            .unwrap_or_else(|| panic!("unanswered mime {}", mime));
         file.write_all(answer).unwrap();
         asked.push((event.sender, mime));
     }
@@ -81,7 +91,8 @@ fn events(conn: Conn) -> std::sync::mpsc::Receiver<wire::RawEvent> {
 }
 
 fn next_within(rx: &std::sync::mpsc::Receiver<wire::RawEvent>, what: &str) -> wire::RawEvent {
-    rx.recv_timeout(watchdog()).unwrap_or_else(|_| panic!("{} within the deadline", what))
+    rx.recv_timeout(watchdog())
+        .unwrap_or_else(|_| panic!("{} within the deadline", what))
 }
 
 #[test]
@@ -94,32 +105,61 @@ fn a_watcher_reports_copy_then_none_then_cut_and_dedups_a_repeat() {
     hello(&mut conn);
     let token_a = "ab12cd34ab12cd34ab12cd34ab12cd34";
     let mut answers = HashMap::new();
-    answers.insert(format::FLEA.to_string(), format::build_flea("copy", token_a));
-    answers.insert(format::GNOME.to_string(), format::build_gnome("copy", &["/tmp/a.txt".to_string()]));
+    answers.insert(
+        format::FLEA.to_string(),
+        format::build_flea("copy", token_a),
+    );
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("copy", &["/tmp/a.txt".to_string()]),
+    );
     // A Flea copy: token and files both land.
     offer(&mut conn, 10, &[format::FLEA, format::GNOME]);
-    assert_eq!(serve_n(&mut conn, &answers, 2).iter().map(|(_, m)| m.clone()).collect::<Vec<_>>(),
-        vec![format::FLEA.to_string(), format::GNOME.to_string()]);
+    assert_eq!(
+        serve_n(&mut conn, &answers, 2)
+            .iter()
+            .map(|(_, m)| m.clone())
+            .collect::<Vec<_>>(),
+        vec![format::FLEA.to_string(), format::GNOME.to_string()]
+    );
     let line = changed(&rx);
     assert_eq!(field_str(&line, "clip").as_deref(), Some("copy"));
     assert_eq!(field_str(&line, "token").as_deref(), Some(token_a));
-    assert_eq!(field_str_array(&line, "paths"), vec!["/tmp/a.txt".to_string()]);
+    assert_eq!(
+        field_str_array(&line, "paths"),
+        vec!["/tmp/a.txt".to_string()]
+    );
     // Text only: none, and no receive is ever issued for its offer.
     offer(&mut conn, 11, &["text/plain;charset=utf-8"]);
     let line = changed(&rx);
     assert_eq!(field_str(&line, "clip").as_deref(), Some("none"));
     assert!(field_str_array(&line, "paths").is_empty());
     // A foreign cut: gnome's own word decides, no token rides along.
-    answers.insert(format::GNOME.to_string(), format::build_gnome("cut", &["/tmp/q.txt".to_string()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("cut", &["/tmp/q.txt".to_string()]),
+    );
     offer(&mut conn, 12, &[format::GNOME]);
-    assert_eq!(serve_n(&mut conn, &answers, 1), vec![(12, format::GNOME.to_string())]);
+    assert_eq!(
+        serve_n(&mut conn, &answers, 1),
+        vec![(12, format::GNOME.to_string())]
+    );
     let line = changed(&rx);
     assert_eq!(field_str(&line, "clip").as_deref(), Some("cut"));
-    assert_eq!(field_str_array(&line, "paths"), vec!["/tmp/q.txt".to_string()]);
+    assert_eq!(
+        field_str_array(&line, "paths"),
+        vec!["/tmp/q.txt".to_string()]
+    );
     // The same token twice: received twice, emitted once.
     let token_b = "ff12cd34ff12cd34ff12cd34ff12cd34";
-    answers.insert(format::FLEA.to_string(), format::build_flea("copy", token_b));
-    answers.insert(format::GNOME.to_string(), format::build_gnome("copy", &["/tmp/r.txt".to_string()]));
+    answers.insert(
+        format::FLEA.to_string(),
+        format::build_flea("copy", token_b),
+    );
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("copy", &["/tmp/r.txt".to_string()]),
+    );
     offer(&mut conn, 13, &[format::FLEA, format::GNOME]);
     serve_n(&mut conn, &answers, 2);
     let line = changed(&rx);
@@ -127,12 +167,23 @@ fn a_watcher_reports_copy_then_none_then_cut_and_dedups_a_repeat() {
     offer(&mut conn, 14, &[format::FLEA, format::GNOME]);
     serve_n(&mut conn, &answers, 2);
     // A later distinct selection must be the very next line, so the repeat emitted nothing between.
-    answers.insert(format::GNOME.to_string(), format::build_gnome("cut", &["/tmp/sentinel.txt".to_string()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("cut", &["/tmp/sentinel.txt".to_string()]),
+    );
     offer(&mut conn, 15, &[format::GNOME]);
     serve_n(&mut conn, &answers, 1);
     let line = changed(&rx);
-    assert_eq!(field_str(&line, "clip").as_deref(), Some("cut"), "a repeated token emits once: {}", line);
-    assert_eq!(field_str_array(&line, "paths"), vec!["/tmp/sentinel.txt".to_string()]);
+    assert_eq!(
+        field_str(&line, "clip").as_deref(),
+        Some("cut"),
+        "a repeated token emits once: {}",
+        line
+    );
+    assert_eq!(
+        field_str_array(&line, "paths"),
+        vec!["/tmp/sentinel.txt".to_string()]
+    );
 }
 
 #[test]
@@ -144,27 +195,43 @@ fn a_dropped_connection_reconnects_once() {
     let mut conn = over(stream);
     hello(&mut conn);
     let mut answers = HashMap::new();
-    answers.insert(format::GNOME.to_string(), format::build_gnome("copy", &["/tmp/a.txt".to_string()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("copy", &["/tmp/a.txt".to_string()]),
+    );
     offer(&mut conn, 10, &[format::GNOME]);
     serve_n(&mut conn, &answers, 1);
     let line = changed(&rx);
-    assert_eq!(field_str_array(&line, "paths"), vec!["/tmp/a.txt".to_string()]);
+    assert_eq!(
+        field_str_array(&line, "paths"),
+        vec!["/tmp/a.txt".to_string()]
+    );
     // The drop: the watcher comes back on a new connection.
     drop(conn);
     let stream = crate::clip::testutil::accept(&listener, watchdog()).unwrap();
     let mut conn = over(stream);
     hello(&mut conn);
-    answers.insert(format::GNOME.to_string(), format::build_gnome("cut", &["/tmp/b.txt".to_string()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("cut", &["/tmp/b.txt".to_string()]),
+    );
     offer(&mut conn, 10, &[format::GNOME]);
     serve_n(&mut conn, &answers, 1);
     let line = changed(&rx);
     assert_eq!(field_str(&line, "clip").as_deref(), Some("cut"));
-    assert_eq!(field_str_array(&line, "paths"), vec!["/tmp/b.txt".to_string()]);
+    assert_eq!(
+        field_str_array(&line, "paths"),
+        vec!["/tmp/b.txt".to_string()]
+    );
     // Failed reconnects must keep their cause in the final changed line.
     drop(listener);
     drop(conn);
     let error = field_str(&changed(&rx), "error").expect("the lost connection cause");
-    assert!(error.starts_with("the clipboard connection was lost: the compositor at "), "{}", error);
+    assert!(
+        error.starts_with("the clipboard connection was lost: the compositor at "),
+        "{}",
+        error
+    );
     assert!(error.contains("did not answer"), "{}", error);
 }
 
@@ -217,15 +284,24 @@ fn clear_case(gnome: Vec<u8>, wanted: Vec<String>) -> bool {
 #[test]
 fn a_spent_foreign_cut_clears() {
     let gnome = format::build_gnome("cut", &["/tmp/a.txt".to_string(), "/tmp/b.txt".to_string()]);
-    assert!(clear_case(gnome, vec!["/tmp/a.txt".to_string(), "/tmp/b.txt".to_string()]));
+    assert!(clear_case(
+        gnome,
+        vec!["/tmp/a.txt".to_string(), "/tmp/b.txt".to_string()]
+    ));
 }
 
 #[test]
 fn a_copy_and_a_stale_cut_never_clear() {
     let gnome = format::build_gnome("copy", &["/tmp/a.txt".to_string()]);
-    assert!(!clear_case(gnome, vec!["/tmp/a.txt".to_string()]), "the cut form never clears a copy");
+    assert!(
+        !clear_case(gnome, vec!["/tmp/a.txt".to_string()]),
+        "the cut form never clears a copy"
+    );
     let gnome = format::build_gnome("cut", &["/tmp/a.txt".to_string()]);
-    assert!(!clear_case(gnome, vec!["/tmp/other.txt".to_string()]), "another copy arriving in between clears nothing");
+    assert!(
+        !clear_case(gnome, vec!["/tmp/other.txt".to_string()]),
+        "another copy arriving in between clears nothing"
+    );
 }
 
 #[test]
@@ -280,18 +356,34 @@ fn a_capped_refusal_does_not_dedup_the_previous_selection() {
     let first = changed(&rx);
     assert_eq!(field_str(&first, "clip").as_deref(), Some("copy"));
     assert_eq!(field_str_array(&first, "paths"), vec!["/tmp/a.txt"]);
-    let paths: Vec<String> = (0..=format::MAX_CLIP_PATHS).map(|i| format!("/tmp/f{:06}.txt", i)).collect();
-    answers.insert(format::GNOME.to_string(), format::build_gnome("copy", &paths));
+    let paths: Vec<String> = (0..=format::MAX_CLIP_PATHS)
+        .map(|i| format!("/tmp/f{:06}.txt", i))
+        .collect();
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("copy", &paths),
+    );
     offer(&mut conn, CAPPED_OFFER, &[format::GNOME]);
-    assert_eq!(serve_n(&mut conn, &answers, 1), vec![(CAPPED_OFFER, format::GNOME.to_string())]);
+    assert_eq!(
+        serve_n(&mut conn, &answers, 1),
+        vec![(CAPPED_OFFER, format::GNOME.to_string())]
+    );
     // Refused out loud, never as a 100001-path changed line.
     let line = changed(&rx);
     assert_eq!(field_str(&line, "clip").as_deref(), Some("none"));
-    assert!(line.contains("100001 items are selected, and the clipboard takes at most 100000"), "an honest error line: {}", line);
+    assert!(
+        line.contains("100001 items are selected, and the clipboard takes at most 100000"),
+        "an honest error line: {}",
+        line
+    );
     answers.insert(format::GNOME.to_string(), selection);
     offer(&mut conn, REPEATED_OFFER, &[format::GNOME]);
     serve_n(&mut conn, &answers, 1);
-    assert_eq!(changed(&rx), first, "the selection before the refusal must emit again");
+    assert_eq!(
+        changed(&rx),
+        first,
+        "the selection before the refusal must emit again"
+    );
 }
 
 #[test]
@@ -303,7 +395,10 @@ fn a_primary_selection_retires_only_its_offer_and_keeps_the_clipboard() {
     let mut conn = over(stream);
     hello(&mut conn);
     let mut answers = HashMap::new();
-    answers.insert(format::GNOME.to_string(), format::build_gnome("copy", &["/tmp/a".into()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("copy", &["/tmp/a".into()]),
+    );
     offer(&mut conn, 10, &[format::GNOME]);
     serve_n(&mut conn, &answers, 1);
     assert_eq!(field_str(&changed(&rx), "clip").as_deref(), Some("copy"));
@@ -311,13 +406,23 @@ fn a_primary_selection_retires_only_its_offer_and_keeps_the_clipboard() {
     wire::put_u32(&mut payload, 11);
     conn.send(6, 0, &payload, &[]).unwrap();
     conn.send(6, 3, &payload, &[]).unwrap();
-    let retired = conn.next_raw(WATCHDOG_MS).unwrap().expect("primary offer retired");
-    assert_eq!((retired.sender, retired.opcode), (11, 1), "primary must keep the clipboard offer");
+    let retired = conn
+        .next_raw(WATCHDOG_MS)
+        .unwrap()
+        .expect("primary offer retired");
+    assert_eq!(
+        (retired.sender, retired.opcode),
+        (11, 1),
+        "primary must keep the clipboard offer"
+    );
     payload.clear();
     wire::put_u32(&mut payload, 10);
     conn.send(6, 1, &payload, &[]).unwrap();
     serve_n(&mut conn, &answers, 1);
-    answers.insert(format::GNOME.to_string(), format::build_gnome("cut", &["/tmp/sentinel".into()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("cut", &["/tmp/sentinel".into()]),
+    );
     offer(&mut conn, 12, &[format::GNOME]);
     serve_n(&mut conn, &answers, 1);
     let sentinel = changed(&rx);

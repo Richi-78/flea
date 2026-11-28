@@ -241,7 +241,9 @@ fn fifo_writer_probe_keeps_observing_after_eof_until_the_call_answers() {
 pub fn peek(path: PathBuf) -> Vec<u8> {
     within("a peek at a fifo", move || {
         let mut buf = vec![0u8; 64];
-        let n = std::fs::File::open(&path).and_then(|mut f| f.read(&mut buf)).unwrap_or(0);
+        let n = std::fs::File::open(&path)
+            .and_then(|mut f| f.read(&mut buf))
+            .unwrap_or(0);
         buf.truncate(n);
         buf
     })
@@ -284,7 +286,10 @@ impl Drop for FifoWriter {
 fn await_written(signal: &Path) {
     let deadline = Instant::now() + BOUND;
     while !signal.exists() {
-        assert!(Instant::now() < deadline, "the fifo writer never signalled that its write finished");
+        assert!(
+            Instant::now() < deadline,
+            "the fifo writer never signalled that its write finished"
+        );
         std::thread::sleep(POLL);
     }
 }

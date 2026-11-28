@@ -79,7 +79,9 @@ mod tests {
 
     #[test]
     fn probe_size_stays_between_the_live_heap_and_ratchet() {
-        for heap_bytes in (ARENA_BYTES..RATCHET_BYTES - PROBE_MARGIN_BYTES).step_by(PROBE_MARGIN_BYTES) {
+        for heap_bytes in
+            (ARENA_BYTES..RATCHET_BYTES - PROBE_MARGIN_BYTES).step_by(PROBE_MARGIN_BYTES)
+        {
             let probe_bytes = probe_bytes(heap_bytes);
             assert!(probe_bytes > heap_bytes);
             assert!(probe_bytes < RATCHET_BYTES);
@@ -131,10 +133,19 @@ mod tests {
             .env("MALLOC_ARENA_MAX", "1")
             .output()
             .expect("the test binary re-executes");
-        let report = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
         assert!(out.status.success(), "the probe child failed: {}", report);
         // Renaming the test would filter the child to nothing and exit 0, so it has to say it ran one.
-        assert!(report.contains("1 passed"), "the probe child ran no test, so {} no longer names one: {}", test, report);
+        assert!(
+            report.contains("1 passed"),
+            "the probe child ran no test, so {} no longer names one: {}",
+            test,
+            report
+        );
     }
 
     const ARENA_CHILD_MARKER: &str = "FLEA_ARENA_PROBE";
@@ -142,7 +153,10 @@ mod tests {
     // Threads that allocate as a picture job does; each would open its own arena without the cap.
     const HELPER_THREADS: usize = 4;
     extern "C" {
-        fn open_memstream(buf: *mut *mut std::ffi::c_char, size: *mut usize) -> *mut std::ffi::c_void;
+        fn open_memstream(
+            buf: *mut *mut std::ffi::c_char,
+            size: *mut usize,
+        ) -> *mut std::ffi::c_void;
         fn malloc_info(options: i32, stream: *mut std::ffi::c_void) -> i32;
         fn fclose(stream: *mut std::ffi::c_void) -> i32;
         fn free(ptr: *mut std::ffi::c_void);
@@ -159,7 +173,9 @@ mod tests {
             fclose(stream);
             let text = std::slice::from_raw_parts(buf as *const u8, size).to_vec();
             free(buf.cast());
-            text.windows(b"<heap nr=\"".len()).filter(|w| w == b"<heap nr=\"").count()
+            text.windows(b"<heap nr=\"".len())
+                .filter(|w| w == b"<heap nr=\"")
+                .count()
         }
     }
 
@@ -195,14 +211,27 @@ mod tests {
             .env_remove("GLIBC_TUNABLES")
             .output()
             .expect("the test binary re-executes");
-        let report = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        assert!(out.status.success(), "the arena probe child failed: {}", report);
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            out.status.success(),
+            "the arena probe child failed: {}",
+            report
+        );
         // The main arena alone before the helpers and after them; a missing or wider cap gives each helper its own.
-        assert!(report.contains(&format!("{}1 then 1\n", ARENA_REPORT)), "a helper thread opened an arena of its own: {}", report);
+        assert!(
+            report.contains(&format!("{}1 then 1\n", ARENA_REPORT)),
+            "a helper thread opened an arena of its own: {}",
+            report
+        );
     }
 
     const GIVE_BACK_MARKER: &str = "FLEA_GIVE_BACK_PROBE";
-    const GIVE_BACK_TEST: &str = "heap::tests::a_sent_picture_returns_the_heap_pages_freed_below_live_blocks";
+    const GIVE_BACK_TEST: &str =
+        "heap::tests::a_sent_picture_returns_the_heap_pages_freed_below_live_blocks";
     // Under the pinned threshold, so every block comes from [heap]; 128 of them free 1 MiB below the block kept after them.
     const SMALL_BYTES: usize = 8192;
     const SMALL_BLOCKS: usize = 128;
@@ -214,10 +243,17 @@ mod tests {
         let smaps = std::fs::read_to_string("/proc/self/smaps").expect("smaps is readable");
         let mut in_heap = false;
         for line in smaps.lines() {
-            if line.split_whitespace().next().is_some_and(|range| range.contains('-') && range.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit())) {
+            if line.split_whitespace().next().is_some_and(|range| {
+                range.contains('-') && range.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit())
+            }) {
                 in_heap = line.ends_with("[heap]");
             } else if let Some(kb) = line.strip_prefix("Anonymous:").filter(|_| in_heap) {
-                return kb.trim().trim_end_matches("kB").trim().parse().expect("Anonymous is a number of kB");
+                return kb
+                    .trim()
+                    .trim_end_matches("kB")
+                    .trim()
+                    .parse()
+                    .expect("Anonymous is a number of kB");
             }
         }
         0
@@ -225,14 +261,24 @@ mod tests {
 
     fn give_back_probe() {
         pin_mmap_threshold();
-        let blocks: Vec<Vec<u8>> = (0..SMALL_BLOCKS).map(|_| std::hint::black_box(vec![1u8; SMALL_BYTES])).collect();
+        let blocks: Vec<Vec<u8>> = (0..SMALL_BLOCKS)
+            .map(|_| std::hint::black_box(vec![1u8; SMALL_BYTES]))
+            .collect();
         let kept = std::hint::black_box(vec![1u8; SMALL_BYTES]);
-        assert!(in_heap(blocks[0].as_ptr() as usize) && in_heap(kept.as_ptr() as usize), "the blocks are outside [heap], so the check below could not fail");
+        assert!(
+            in_heap(blocks[0].as_ptr() as usize) && in_heap(kept.as_ptr() as usize),
+            "the blocks are outside [heap], so the check below could not fail"
+        );
         drop(blocks);
         let before = heap_anonymous_kb();
         crate::tui::graphics::send(&mut Vec::new(), vec![1u8; 1]).expect("a Vec takes the write");
         let after = heap_anonymous_kb();
-        assert!(after + GIVE_BACK_MIN_KB <= before, "[heap] kept {} of {} kB after a picture was sent", after, before);
+        assert!(
+            after + GIVE_BACK_MIN_KB <= before,
+            "[heap] kept {} of {} kB after a picture was sent",
+            after,
+            before
+        );
     }
 
     #[test]

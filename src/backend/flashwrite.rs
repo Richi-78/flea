@@ -37,7 +37,14 @@ pub(crate) struct Job<'a> {
 }
 
 impl<'a> Job<'a> {
-    pub(crate) fn new(image: &'a std::path::Path, kind: &'a str, member: &'a str, dest: &'a std::fs::File, drive_bytes: u64, cancel: &'a AtomicBool) -> Job<'a> {
+    pub(crate) fn new(
+        image: &'a std::path::Path,
+        kind: &'a str,
+        member: &'a str,
+        dest: &'a std::fs::File,
+        drive_bytes: u64,
+        cancel: &'a AtomicBool,
+    ) -> Job<'a> {
         Job {
             image,
             kind,
@@ -68,22 +75,43 @@ impl<'a> Job<'a> {
 }
 
 // Writes the image to dest and answers one XXH64 per 4 MiB for the verify plus the written byte count.
-pub fn write_stream(job: &Job, on_progress: &mut dyn FnMut(u64, u64)) -> Result<(Vec<u64>, u64), Fail> {
+pub fn write_stream(
+    job: &Job,
+    on_progress: &mut dyn FnMut(u64, u64),
+) -> Result<(Vec<u64>, u64), Fail> {
     if job.kind == "iso" || job.kind == "img" {
         let src = std::fs::File::open(job.image).map_err(|e| Fail::Io(e.to_string()))?;
-        return drive(Feed { source: Box::new(src), unpacker: None }, job, on_progress, &mut || {});
+        return drive(
+            Feed {
+                source: Box::new(src),
+                unpacker: None,
+            },
+            job,
+            on_progress,
+            &mut || {},
+        );
     }
     let (mut child, input) = super::flashpipe::spawn_producer(job)?;
     let Some(pipe) = child.stdout.take() else {
         super::flashpipe::try_kill(&mut child);
         return Err(Fail::Decompress("the unpacker has no output".to_string()));
     };
-    let feed = Feed { source: Box::new(pipe), unpacker: Some(Unpacker { stall: job.stall, input: input.as_ref() }) };
-    let out = drive(feed, job, on_progress, &mut || super::flashpipe::try_kill(&mut child));
+    let feed = Feed {
+        source: Box::new(pipe),
+        unpacker: Some(Unpacker {
+            stall: job.stall,
+            input: input.as_ref(),
+        }),
+    };
+    let out = drive(feed, job, on_progress, &mut || {
+        super::flashpipe::try_kill(&mut child)
+    });
     let status = child.wait().map_err(|e| Fail::Decompress(e.to_string()))?;
     let done = out?;
     if !status.success() {
-        return Err(Fail::Decompress(format!("the unpacker exited with status {status}")));
+        return Err(Fail::Decompress(format!(
+            "the unpacker exited with status {status}"
+        )));
     }
     Ok(done)
 }

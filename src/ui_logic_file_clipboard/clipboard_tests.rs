@@ -11,7 +11,10 @@ fn copy_marks_locally_before_it_reaches_the_wire() {
     let en = english();
     let mut pane = Pane::new();
     pane.clip(&en, false, Some(paths(&["/a/f1"])), vec![]);
-    assert_eq!(pane.sent[0], r#"{"c":"clipSet","op":"copy","paths":["/a/f1"]}"#);
+    assert_eq!(
+        pane.sent[0],
+        r#"{"c":"clipSet","op":"copy","paths":["/a/f1"]}"#
+    );
     assert_eq!(pane.said[0].text, "Copied 1 item");
     assert!(pane.said[0].paste_hint);
     assert!(!pane.said[0].error);
@@ -25,10 +28,20 @@ fn an_own_watcher_token_changes_nothing() {
     pane.set_ok("own");
     assert_eq!(pane.current().token, "own");
     let before = pane.current();
-    let counts = (pane.session.borrow().generation(), pane.session.borrow().revision());
+    let counts = (
+        pane.session.borrow().generation(),
+        pane.session.borrow().revision(),
+    );
     pane.changed("copy", paths(&["/a/f1"]), "own");
     assert_eq!(pane.current(), before);
-    assert_eq!((pane.session.borrow().generation(), pane.session.borrow().revision()), counts, "an own echo replaces nothing");
+    assert_eq!(
+        (
+            pane.session.borrow().generation(),
+            pane.session.borrow().revision()
+        ),
+        counts,
+        "an own echo replaces nothing"
+    );
 }
 
 #[test]
@@ -54,13 +67,22 @@ fn a_failed_setter_keeps_the_local_clip_and_says_the_scope_once() {
     let mut pane = Pane::new();
     pane.clip(&en, true, Some(paths(&["/a/f2"])), vec![]);
     let before = pane.current();
-    let (outs, _validated) = pane.session.borrow_mut().on_set(&en, 1, false, "", "no compositor");
+    let (outs, _validated) = pane
+        .session
+        .borrow_mut()
+        .on_set(&en, 1, false, "", "no compositor");
     pane.apply(outs);
     assert_eq!(pane.current(), before);
-    assert_eq!(pane.said[1].text, "Copied in this window only: no compositor");
+    assert_eq!(
+        pane.said[1].text,
+        "Copied in this window only: no compositor"
+    );
     assert!(pane.said[1].error);
     let said = pane.said.len();
-    let (outs, _validated) = pane.session.borrow_mut().on_set(&en, 1, false, "", "no compositor");
+    let (outs, _validated) = pane
+        .session
+        .borrow_mut()
+        .on_set(&en, 1, false, "", "no compositor");
     pane.apply(outs);
     assert_eq!(pane.said.len(), said);
 }
@@ -69,9 +91,15 @@ fn a_failed_setter_keeps_the_local_clip_and_says_the_scope_once() {
 fn a_failed_clear_names_the_system_clipboard() {
     let en = english();
     let mut pane = Pane::new();
-    let outs = pane.session.borrow_mut().on_clear(&en, false, "no compositor");
+    let outs = pane
+        .session
+        .borrow_mut()
+        .on_clear(&en, false, "no compositor");
     pane.apply(outs);
-    assert_eq!(pane.said[0].text, "Could not clear the system clipboard: no compositor");
+    assert_eq!(
+        pane.said[0].text,
+        "Could not clear the system clipboard: no compositor"
+    );
     assert!(pane.said[0].error);
 }
 
@@ -83,7 +111,11 @@ fn a_failed_watch_keeps_the_local_copy_and_reads_before_paste() {
     pane.set_ok("copy-token");
     pane.watch_error();
     assert!(pane.watch_failed());
-    assert_eq!(pane.current().paths, paths(&["/a/f1"]), "the failed watch keeps the local copy");
+    assert_eq!(
+        pane.current().paths,
+        paths(&["/a/f1"]),
+        "the failed watch keeps the local copy"
+    );
     pane.paste(&en, super::PendingPaste::transfer("/dest"));
     assert_eq!(pane.sent.last().unwrap(), r#"{"c":"clipGet"}"#);
     assert!(pane.asked.is_empty());
@@ -102,7 +134,10 @@ fn a_failed_read_still_pastes_the_local_cut() {
     assert_eq!(pane.sent.last().unwrap(), r#"{"c":"clipGet"}"#);
     assert!(pane.asked.is_empty());
     pane.paste(&en, super::PendingPaste::transfer("/dest"));
-    assert_eq!(pane.said.last().unwrap().text, "Still reading the clipboard; try again.");
+    assert_eq!(
+        pane.said.last().unwrap().text,
+        "Still reading the clipboard; try again."
+    );
     assert_eq!(pane.sent.len(), 2);
     pane.get_err(&en);
     assert_eq!(pane.pasted(), "move:/a/f2");
@@ -192,7 +227,10 @@ fn words_resolve_through_the_catalog() {
     assert!(words::landed(&en, false, 1).paste_hint);
     assert_eq!(words::landed(&en, false, 3).text, "Copied 3 items");
     assert_eq!(words::landed(&en, true, 2).text, "Cut 2 items");
-    assert_eq!(en.tr("menu.refusal.empty_clipboard"), "There is nothing to paste; y copies and x cuts.");
+    assert_eq!(
+        en.tr("menu.refusal.empty_clipboard"),
+        "There is nothing to paste; y copies and x cuts."
+    );
 }
 
 // Clipboard.receive gives each set's token to its own clip object (ui/js/Clipboard.js:85), so the newest of two equal cuts keeps the newest token.
@@ -205,7 +243,10 @@ fn two_equal_cuts_keep_the_newest_token() {
     pane.set_ok("11111111111111111111111111111111");
     pane.set_ok("22222222222222222222222222222222");
     let (current, entry) = pane.captured();
-    assert_eq!(current.token, "22222222222222222222222222222222", "the live owner is the second set");
+    assert_eq!(
+        current.token, "22222222222222222222222222222222",
+        "the live owner is the second set"
+    );
     let outs = pane.session.borrow_mut().spent(&current, &entry, true);
     pane.apply(outs);
     assert_eq!(
@@ -252,13 +293,27 @@ fn an_own_token_offered_again_after_a_foreign_selection_applies() {
     let mut pane = Pane::new();
     pane.clip(&en, true, Some(paths(&["/a/f2"])), vec![]);
     pane.set_ok("own-token");
-    let counts = (pane.session.borrow().generation(), pane.session.borrow().revision());
+    let counts = (
+        pane.session.borrow().generation(),
+        pane.session.borrow().revision(),
+    );
     pane.changed("cut", paths(&["/a/f2"]), "own-token");
     assert_eq!(pane.current().token, "own-token", "the own echo is ignored");
-    assert_eq!((pane.session.borrow().generation(), pane.session.borrow().revision()), counts, "the own echo replaces nothing");
+    assert_eq!(
+        (
+            pane.session.borrow().generation(),
+            pane.session.borrow().revision()
+        ),
+        counts,
+        "the own echo replaces nothing"
+    );
     pane.changed("copy", paths(&["/other/b"]), "");
     assert_eq!(pane.current().paths, paths(&["/other/b"]));
     pane.changed("cut", paths(&["/a/f2"]), "own-token");
-    assert_eq!(pane.current().paths, paths(&["/a/f2"]), "the re-offered own bytes replace the foreign selection");
+    assert_eq!(
+        pane.current().paths,
+        paths(&["/a/f2"]),
+        "the re-offered own bytes replace the foreign selection"
+    );
     assert!(pane.current().moving);
 }

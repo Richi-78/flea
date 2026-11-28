@@ -35,7 +35,10 @@ impl Live {
     }
 
     pub fn running(&self) -> Option<usize> {
-        self.0.lock().ok().and_then(|held| held.as_ref().map(|(id, _)| *id))
+        self.0
+            .lock()
+            .ok()
+            .and_then(|held| held.as_ref().map(|(id, _)| *id))
     }
 
     // The id is what keeps a cancel off the operation after the one it was aimed at, and the lock is
@@ -100,7 +103,10 @@ mod tests {
         live.claim(7, &flag);
         // The stdin helper's own call, made while the loop is inside a read_dir on a FUSE mount.
         live.cancel(7);
-        assert!(flag.load(Ordering::Relaxed), "the operation on the thread is the one a cancel reaches");
+        assert!(
+            flag.load(Ordering::Relaxed),
+            "the operation on the thread is the one a cancel reaches"
+        );
         assert_eq!(live.running(), Some(7));
     }
 
@@ -113,10 +119,19 @@ mod tests {
         let second = Arc::new(AtomicBool::new(false));
         live.claim(8, &second);
         live.cancel(7);
-        assert!(!second.load(Ordering::Relaxed), "an id that is not running cancels nothing");
-        assert!(!first.load(Ordering::Relaxed), "and the flag it was aimed at is not set either");
+        assert!(
+            !second.load(Ordering::Relaxed),
+            "an id that is not running cancels nothing"
+        );
+        assert!(
+            !first.load(Ordering::Relaxed),
+            "and the flag it was aimed at is not set either"
+        );
         live.cancel(8);
-        assert!(second.load(Ordering::Relaxed), "the one that is running still takes its own cancel");
+        assert!(
+            second.load(Ordering::Relaxed),
+            "the one that is running still takes its own cancel"
+        );
     }
 
     #[test]
@@ -127,9 +142,15 @@ mod tests {
         live.finished();
         live.cancel(1);
         assert_eq!(live.running(), None);
-        assert!(!flag.load(Ordering::Relaxed), "a cancel with nothing running reaches the flag Live held");
+        assert!(
+            !flag.load(Ordering::Relaxed),
+            "a cancel with nothing running reaches the flag Live held"
+        );
         live.claim(1, &flag);
-        assert!(!flag.load(Ordering::Relaxed), "and it does not carry over to the next claim of that id");
+        assert!(
+            !flag.load(Ordering::Relaxed),
+            "and it does not carry over to the next claim of that id"
+        );
     }
 
     #[test]

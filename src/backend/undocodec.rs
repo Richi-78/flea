@@ -1,10 +1,10 @@
 // The shared journal's wire form, both directions; a Copied nonce reattaches only in its recorder.
-use flea::bytename::ExactText as _;
-use super::undoshare::StoredRedo;
 #[cfg(test)]
 use super::undoshare::Doc;
+use super::undoshare::StoredRedo;
 use crate::backend::undo::{Entry, ItemIdentity, Step};
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::path::PathBuf;
 
 #[path = "undodecode.rs"]
@@ -178,7 +178,11 @@ pub(crate) fn entry(entry: &Entry) -> Json {
     ])
 }
 
-fn replay_step(st: &Step, input: &Option<ItemIdentity>, parent: &Option<(PathBuf, ItemIdentity)>) -> Json {
+fn replay_step(
+    st: &Step,
+    input: &Option<ItemIdentity>,
+    parent: &Option<(PathBuf, ItemIdentity)>,
+) -> Json {
     let mut pairs = vec![("s", step(st))];
     match input {
         Some(id) => pairs.push(("in", identity(id))),
@@ -197,12 +201,23 @@ pub(crate) fn stored_redo(stored: &StoredRedo) -> Json {
             let (op, steps) = replay.steps_data();
             obj(vec![
                 ("op", s(&op)),
-                ("steps", arr(steps.iter().map(|(st, input, parent)| replay_step(st, input, parent)).collect())),
+                (
+                    "steps",
+                    arr(steps
+                        .iter()
+                        .map(|(st, input, parent)| replay_step(st, input, parent))
+                        .collect()),
+                ),
             ])
         }
-        StoredRedo::Err(error) => obj(vec![
-            ("err", obj(vec![("where", s(&error.where_)), ("path", s(&error.path)), ("msg", s(&error.msg))])),
-        ]),
+        StoredRedo::Err(error) => obj(vec![(
+            "err",
+            obj(vec![
+                ("where", s(&error.where_)),
+                ("path", s(&error.path)),
+                ("msg", s(&error.msg)),
+            ]),
+        )]),
     }
 }
 
@@ -272,7 +287,9 @@ pub(crate) fn checked_uri(value: &Json) -> Option<String> {
 
 fn checked_op(value: &Json) -> Option<String> {
     match value {
-        Json::Str(text) if !text.is_empty() && text.len() <= MAX_OP && !text.contains('\0') => Some(text.clone()),
+        Json::Str(text) if !text.is_empty() && text.len() <= MAX_OP && !text.contains('\0') => {
+            Some(text.clone())
+        }
         _ => None,
     }
 }

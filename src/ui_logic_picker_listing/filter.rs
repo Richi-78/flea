@@ -11,7 +11,10 @@ pub fn filter_request(filter: Option<&FilterDef>) -> (Vec<String>, Vec<String>) 
 }
 
 fn string_array(items: &[String]) -> String {
-    let quoted: Vec<String> = items.iter().map(|item| format!("\"{}\"", escape(item))).collect();
+    let quoted: Vec<String> = items
+        .iter()
+        .map(|item| format!("\"{}\"", escape(item)))
+        .collect();
     format!("[{}]", quoted.join(","))
 }
 

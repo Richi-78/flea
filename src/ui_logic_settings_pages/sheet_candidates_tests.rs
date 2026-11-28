@@ -16,25 +16,45 @@ fn hint(action: &str) -> String {
 }
 
 fn entry(label: &str, action: &str) -> MenuEntry {
-    MenuEntry { label: Text::data(label), action: action.into(), ..Default::default() }
+    MenuEntry {
+        label: Text::data(label),
+        action: action.into(),
+        ..Default::default()
+    }
 }
 
 fn leaf(id: &str, label: &str) -> MenuLeaf {
-    MenuLeaf { id: id.into(), label: Text::data(label), ..Default::default() }
+    MenuLeaf {
+        id: id.into(),
+        label: Text::data(label),
+        ..Default::default()
+    }
 }
 
 fn fixture_entries() -> Vec<MenuEntry> {
     let mut compress = entry("Compress", "compress");
     compress.submenu = vec![
         leaf(".zip", "Compress to .zip"),
-        MenuLeaf { separator: true, ..Default::default() },
-        MenuLeaf { disabled: true, ..leaf(".7z", "Compress to .7z") },
+        MenuLeaf {
+            separator: true,
+            ..Default::default()
+        },
+        MenuLeaf {
+            disabled: true,
+            ..leaf(".7z", "Compress to .7z")
+        },
     ];
     let mut delete = entry("Delete permanently", "deletePermanently");
     delete.danger = true;
     let mut paste = entry("Paste", "paste");
     paste.disabled = true;
-    vec![entry("Move to Trash", "trash"), delete, entry("Permissions", "permissions"), paste, compress]
+    vec![
+        entry("Move to Trash", "trash"),
+        delete,
+        entry("Permissions", "permissions"),
+        paste,
+        compress,
+    ]
 }
 
 fn rail() -> Vec<RailEntry> {
@@ -53,7 +73,9 @@ fn rail() -> Vec<RailEntry> {
 }
 
 fn find<'a>(rows: &'a [Candidate], label: &str) -> &'a Candidate {
-    rows.iter().find(|row| say(&row.label) == label).expect("row present")
+    rows.iter()
+        .find(|row| say(&row.label) == label)
+        .expect("row present")
 }
 
 #[test]
@@ -62,10 +84,22 @@ fn menu_candidates_list_every_non_separator_entry_and_leaf() {
     assert_eq!(menus.len(), 7);
     assert_eq!(find(&menus, "Delete permanently").keys, "shift-delete");
     assert_eq!(find(&menus, "Permissions").keys, "");
-    assert_eq!(find(&menus, "Compress to .zip").where_, Text::data("Compress"));
+    assert_eq!(
+        find(&menus, "Compress to .zip").where_,
+        Text::data("Compress")
+    );
     assert_eq!(find(&menus, "Compress to .zip").keys, "");
-    assert_eq!(menus.iter().filter(|row| say(&row.where_) == "Compress").count(), 2);
-    assert_eq!(find(&menus, "Compress to .zip").menu_action, "compress:.zip");
+    assert_eq!(
+        menus
+            .iter()
+            .filter(|row| say(&row.where_) == "Compress")
+            .count(),
+        2
+    );
+    assert_eq!(
+        find(&menus, "Compress to .zip").menu_action,
+        "compress:.zip"
+    );
     assert!(menus.iter().all(|row| !say(&row.label).is_empty()));
 }
 
@@ -100,14 +134,25 @@ fn place_candidates_name_each_group_and_skip_recent() {
 
 #[test]
 fn place_candidates_name_devices() {
-    let device = RailEntry { label: "USB".into(), group: "device".into(), kind: "device".into(), identity: "device:usb".into() };
+    let device = RailEntry {
+        label: "USB".into(),
+        group: "device".into(),
+        kind: "device".into(),
+        identity: "device:usb".into(),
+    };
     let places = place_candidates(&[device]);
     assert_eq!(say(&places[0].where_), "Devices");
 }
 
 #[test]
 fn recent_candidates_abbreviate_home_and_keep_a_root_whole() {
-    let recents = recent_candidates(&["/home/gm/Documents/claude/mix.flac".into(), "/etc/hosts".into()], "/home/gm");
+    let recents = recent_candidates(
+        &[
+            "/home/gm/Documents/claude/mix.flac".into(),
+            "/etc/hosts".into(),
+        ],
+        "/home/gm",
+    );
     assert_eq!(say(&recents[0].label), "Open mix.flac");
     assert_eq!(say(&recents[0].where_), "~/Documents/claude");
     assert_eq!(say(&recents[1].where_), "/etc");
@@ -116,16 +161,34 @@ fn recent_candidates_abbreviate_home_and_keep_a_root_whole() {
 #[test]
 fn dispatch_fixture_rows_run_as_their_surface_would() {
     let menus = menu_candidates(&fixture_entries(), hint);
-    assert_eq!(dispatch(find(&menus, "Move to Trash")), Decision::Menu { menu_action: "trash".into() });
+    assert_eq!(
+        dispatch(find(&menus, "Move to Trash")),
+        Decision::Menu {
+            menu_action: "trash".into()
+        }
+    );
     assert_eq!(
         dispatch(find(&menus, "Delete permanently")),
-        Decision::Confirm { menu_action: "deletePermanently".into() }
+        Decision::Confirm {
+            menu_action: "deletePermanently".into()
+        }
     );
     assert_eq!(dispatch(find(&menus, "Paste")), Decision::Disabled);
     let places = place_candidates(&rail());
-    assert_eq!(dispatch(find(&places, "Open Trash")), Decision::Place { rail_index: Some(1), identity: "trash:///".into() });
+    assert_eq!(
+        dispatch(find(&places, "Open Trash")),
+        Decision::Place {
+            rail_index: Some(1),
+            identity: "trash:///".into()
+        }
+    );
     let recents = recent_candidates(&["/home/gm/Documents/claude/mix.flac".into()], "/home/gm");
-    assert_eq!(dispatch(&recents[0]), Decision::Recent { path: "/home/gm/Documents/claude/mix.flac".into() });
+    assert_eq!(
+        dispatch(&recents[0]),
+        Decision::Recent {
+            path: "/home/gm/Documents/claude/mix.flac".into()
+        }
+    );
 }
 
 #[test]
@@ -137,7 +200,12 @@ fn action_key_dispatches_as_its_key() {
         context: "listing",
         group: "",
     }]);
-    assert_eq!(dispatch(&rows[0]), Decision::Action { action: "trash".into() });
+    assert_eq!(
+        dispatch(&rows[0]),
+        Decision::Action {
+            action: "trash".into()
+        }
+    );
 }
 
 #[test]
@@ -146,15 +214,21 @@ fn flyout_leaves_survive_the_dedupe_as_distinct_runs() {
     compress.submenu = vec![leaf("zip", ".zip"), leaf("tar", ".tar")];
     let mut open_with = entry("Open with", "openWith");
     open_with.submenu = vec![leaf("a.desktop", "Alpha"), leaf("b.desktop", "Beta")];
-    let rows = unique(&action_candidates(&sheet("default", Frontend::Gui, &english())).into_iter()
-        .chain(menu_candidates(&[compress, open_with], no_key))
-        .collect::<Vec<_>>());
+    let rows = unique(
+        &action_candidates(&sheet("default", Frontend::Gui, &english()))
+            .into_iter()
+            .chain(menu_candidates(&[compress, open_with], no_key))
+            .collect::<Vec<_>>(),
+    );
     let runs: Vec<String> = rows
         .iter()
         .filter(|row| say(&row.where_) == "Compress" || say(&row.where_) == "Open with")
         .map(|row| row.menu_action.clone())
         .collect();
-    assert_eq!(runs.join("|"), "compress:zip|compress:tar|openWith:a.desktop|openWith:b.desktop");
+    assert_eq!(
+        runs.join("|"),
+        "compress:zip|compress:tar|openWith:a.desktop|openWith:b.desktop"
+    );
 }
 
 fn no_key(_: &str) -> String {
@@ -164,19 +238,33 @@ fn no_key(_: &str) -> String {
 #[test]
 fn sheet_rows_name_no_place_for_listing_keys_and_no_raw_context_id() {
     let rows = sheet_actions();
-    let rename = rows.iter().find(|row| row.action == "rename").expect("rename row");
+    let rename = rows
+        .iter()
+        .find(|row| row.action == "rename")
+        .expect("rename row");
     assert_eq!(say(&rename.where_), "");
-    assert!(rows.iter().all(|row| say(&row.where_) != "media" && say(&row.where_) != "all"));
+    assert!(rows
+        .iter()
+        .all(|row| say(&row.where_) != "media" && say(&row.where_) != "all"));
 }
 
 // tests/sheet-query.qml checkCompress: a leaf with its own sheet wording is its own row and names no parent.
 #[test]
 fn a_leaf_with_sheet_wording_names_no_parent() {
     let mut compress = entry("Compress", "compress");
-    compress.submenu = vec![MenuLeaf { sheet_label: Text::data("Compress to .zip"), ..leaf(".zip", ".zip") }];
+    compress.submenu = vec![MenuLeaf {
+        sheet_label: Text::data("Compress to .zip"),
+        ..leaf(".zip", ".zip")
+    }];
     let menus = menu_candidates(&[compress], hint);
     let row = find(&menus, "Compress to .zip");
     assert_eq!(row.where_, Text::Empty);
     assert_eq!(row.menu_action, "compress:.zip");
-    assert_eq!(menus.iter().filter(|row| say(&row.label).contains("Compress to .")).count(), 1);
+    assert_eq!(
+        menus
+            .iter()
+            .filter(|row| say(&row.label).contains("Compress to ."))
+            .count(),
+        1
+    );
 }

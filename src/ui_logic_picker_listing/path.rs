@@ -55,7 +55,13 @@ pub fn view_switch<'a>(current: &str, next: &'a str) -> Option<&'a str> {
 }
 
 // Visible tiles as listing rows; an empty listing has none.
-pub fn tile_range(content_y: f64, cell_h: f64, tile_rows: usize, columns: usize, total: usize) -> Option<(usize, usize)> {
+pub fn tile_range(
+    content_y: f64,
+    cell_h: f64,
+    tile_rows: usize,
+    columns: usize,
+    total: usize,
+) -> Option<(usize, usize)> {
     if total == 0 {
         return None;
     }
@@ -64,9 +70,14 @@ pub fn tile_range(content_y: f64, cell_h: f64, tile_rows: usize, columns: usize,
     let rows = total.div_ceil(columns);
     let first_row = (content_y / cell).floor().max(0.0) as usize;
     let bottom = content_y + tile_rows.max(1) as f64 * cell;
-    let last_row = rows.saturating_sub(1).min(((bottom / cell).ceil() as usize).saturating_sub(1));
+    let last_row = rows
+        .saturating_sub(1)
+        .min(((bottom / cell).ceil() as usize).saturating_sub(1));
     let first = (first_row.min(rows - 1) * columns).min(total - 1);
-    let last = ((last_row + 1) * columns).saturating_sub(1).min(total - 1).max(first);
+    let last = ((last_row + 1) * columns)
+        .saturating_sub(1)
+        .min(total - 1)
+        .max(first);
     Some((first, last))
 }
 
@@ -83,7 +94,10 @@ pub fn grid_target(index: usize, delta: isize, columns: usize, total: usize) -> 
     }
     let at = index.min(end);
     let next = next as usize;
-    if columns > 0 && ((delta == -1 && at.is_multiple_of(columns)) || (delta == 1 && next.is_multiple_of(columns))) {
+    if columns > 0
+        && ((delta == -1 && at.is_multiple_of(columns))
+            || (delta == 1 && next.is_multiple_of(columns)))
+    {
         return at;
     }
     next

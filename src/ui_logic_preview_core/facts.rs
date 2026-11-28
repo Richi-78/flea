@@ -33,12 +33,22 @@ pub struct Extra {
 }
 
 // A multi-selection, an error and a preview still arriving outrank what the row is.
-pub fn state(row: Option<&Row>, selection_count: usize, loading: bool, error: &str, kind_name: &str) -> State {
+pub fn state(
+    row: Option<&Row>,
+    selection_count: usize,
+    loading: bool,
+    error: &str,
+    kind_name: &str,
+) -> State {
     if selection_count > 1 {
         return State::Multi;
     }
     let Some(row) = row else {
-        return if loading { State::Loading } else { State::Unsupported };
+        return if loading {
+            State::Loading
+        } else {
+            State::Unsupported
+        };
     };
     if !error.is_empty() {
         return State::Error;
@@ -64,12 +74,22 @@ pub fn state(row: Option<&Row>, selection_count: usize, loading: bool, error: &s
     }
 }
 
-pub fn is_previewable(row: Option<&Row>) -> bool { row.is_some_and(|r| !r.is_dir) }
+pub fn is_previewable(row: Option<&Row>) -> bool {
+    row.is_some_and(|r| !r.is_dir)
+}
 
-fn count(i18n: &I18n, n: u64) -> String { i18n.locale().format_count(n as i64) }
-fn floor(i18n: &I18n, text: &str) -> String { i18n.tr_args("preview.floor", &[text]) }
-pub fn size(i18n: &I18n, bytes: u64) -> String { i18n.locale().format_size(bytes) }
-pub fn date(i18n: &I18n, mtime: i64) -> String { i18n.locale().format_date(mtime).unwrap_or_default() }
+fn count(i18n: &I18n, n: u64) -> String {
+    i18n.locale().format_count(n as i64)
+}
+fn floor(i18n: &I18n, text: &str) -> String {
+    i18n.tr_args("preview.floor", &[text])
+}
+pub fn size(i18n: &I18n, bytes: u64) -> String {
+    i18n.locale().format_size(bytes)
+}
+pub fn date(i18n: &I18n, mtime: i64) -> String {
+    i18n.locale().format_date(mtime).unwrap_or_default()
+}
 
 // A count the backend stopped early is a floor; a file it could not open states none.
 pub fn line_count(meta: Option<&Meta>, i18n: &I18n) -> String {
@@ -86,7 +106,11 @@ pub fn line_count(meta: Option<&Meta>, i18n: &I18n) -> String {
 // A frame header's size wins; a camera RAW has none, so its sensor size stands in.
 pub fn pixels(meta: Option<&Meta>, i18n: &I18n) -> String {
     let Some(m) = meta else { return String::new() };
-    let (w, h) = if m.w > 0 && m.h > 0 { (m.w, m.h) } else { m.photo.as_ref().map_or((0, 0), |p| (p.w, p.h)) };
+    let (w, h) = if m.w > 0 && m.h > 0 {
+        (m.w, m.h)
+    } else {
+        m.photo.as_ref().map_or((0, 0), |p| (p.w, p.h))
+    };
     if w > 0 && h > 0 {
         i18n.tr_args("preview.pixels", &[&w.to_string(), &h.to_string()])
     } else {
@@ -94,19 +118,35 @@ pub fn pixels(meta: Option<&Meta>, i18n: &I18n) -> String {
     }
 }
 
-pub fn frames(meta: Option<&Meta>) -> String { meta.filter(|m| m.frames > 1).map_or(String::new(), |m| m.frames.to_string()) }
+pub fn frames(meta: Option<&Meta>) -> String {
+    meta.filter(|m| m.frames > 1)
+        .map_or(String::new(), |m| m.frames.to_string())
+}
 
 // Duration and rate off the meta answer; nothing probed yet is empty rather than zero.
 pub fn media_extra(meta: Option<&Meta>, i18n: &I18n) -> (String, String) {
-    let Some(m) = meta else { return Default::default() };
-    let duration = if m.duration_ms > 0 { photo::duration(m.duration_ms) } else { String::new() };
+    let Some(m) = meta else {
+        return Default::default();
+    };
+    let duration = if m.duration_ms > 0 {
+        photo::duration(m.duration_ms)
+    } else {
+        String::new()
+    };
     (duration, photo::sample_rate(m.sample_rate, i18n))
 }
 
 // Entries and the unpacked total off the archive's own index; zero means a failed or absent read.
 pub fn archive_extra(meta: Option<&Meta>, i18n: &I18n) -> (String, String) {
     match meta.and_then(|m| m.entries.filter(|e| *e > 0).map(|e| (m, e))) {
-        Some((m, entries)) => (count(i18n, entries), if m.unpacked > 0 { size(i18n, m.unpacked) } else { String::new() }),
+        Some((m, entries)) => (
+            count(i18n, entries),
+            if m.unpacked > 0 {
+                size(i18n, m.unpacked)
+            } else {
+                String::new()
+            },
+        ),
         None => Default::default(),
     }
 }
@@ -119,7 +159,10 @@ pub fn archive_line(meta: Option<&Meta>, i18n: &I18n) -> String {
         Some(entries) if entries > 0 => {
             let head = i18n.trn("preview.entries", entries as i64);
             if m.unpacked > 0 {
-                format!("{head}{FACT_SEP}{}", i18n.tr_args("preview.unpacked_size", &[&size(i18n, m.unpacked)]))
+                format!(
+                    "{head}{FACT_SEP}{}",
+                    i18n.tr_args("preview.unpacked_size", &[&size(i18n, m.unpacked)])
+                )
             } else {
                 head
             }
@@ -146,7 +189,12 @@ pub fn archive_more(meta: Option<&Meta>, shown: Option<usize>) -> u64 {
 }
 
 // TallPreviews: text, code, an archive list and a PDF fill the column down to the name.
-pub fn tall(state: State) -> bool { matches!(state, State::Text | State::Code | State::Archive | State::Pdf) }
+pub fn tall(state: State) -> bool {
+    matches!(
+        state,
+        State::Text | State::Code | State::Archive | State::Pdf
+    )
+}
 
 pub fn tall_height(column: f64, margin: f64, name: f64, facts: f64, gap: f64) -> f64 {
     (column - 2.0 * margin - name - facts - 2.0 * gap).max(0.0)
@@ -163,7 +211,10 @@ pub fn compact_count(state: State, meta: Option<&Meta>, extra: &Extra, i18n: &I1
             Some(entries) => i18n.trn("preview.entries", entries as i64),
             None => String::new(),
         },
-        _ => match meta.filter(|m| !m.lines_failed).and_then(|m| m.lines.map(|l| (m, l))) {
+        _ => match meta
+            .filter(|m| !m.lines_failed)
+            .and_then(|m| m.lines.map(|l| (m, l)))
+        {
             Some((m, lines)) if m.partial => floor(i18n, &i18n.trn("preview.lines", lines as i64)),
             Some((_, lines)) => i18n.trn("preview.lines", lines as i64),
             None => String::new(),
@@ -172,8 +223,17 @@ pub fn compact_count(state: State, meta: Option<&Meta>, extra: &Extra, i18n: &I1
 }
 
 // The tall kinds' one facts line: the Kind apart, so it alone elides, then the size and the count.
-pub fn compact_line(state: State, row: Option<&Row>, meta: Option<&Meta>, kind_name: &str, extra: &Extra, i18n: &I18n) -> (String, String) {
-    let Some(row) = row else { return Default::default() };
+pub fn compact_line(
+    state: State,
+    row: Option<&Row>,
+    meta: Option<&Meta>,
+    kind_name: &str,
+    extra: &Extra,
+    i18n: &I18n,
+) -> (String, String) {
+    let Some(row) = row else {
+        return Default::default();
+    };
     let mut parts = vec![size(i18n, row.size)];
     let counted = compact_count(state, meta, extra, i18n);
     if !counted.is_empty() {
@@ -187,35 +247,73 @@ pub fn compact_line(state: State, row: Option<&Row>, meta: Option<&Meta>, kind_n
     }
 }
 
-fn pair(i18n: &I18n, key: &str, value: String) -> Fact { Fact { label: i18n.tr(key), value } }
+fn pair(i18n: &I18n, key: &str, value: String) -> Fact {
+    Fact {
+        label: i18n.tr(key),
+        value,
+    }
+}
 
 // A label with no value is not drawn; the row goes rather than printing a label with nothing after it.
-fn filled(rows: Vec<Fact>) -> Vec<Fact> { rows.into_iter().filter(|f| !f.value.is_empty()).collect() }
+fn filled(rows: Vec<Fact>) -> Vec<Fact> {
+    rows.into_iter().filter(|f| !f.value.is_empty()).collect()
+}
 
-pub fn facts(state: State, row: &Row, meta: Option<&Meta>, kind_name: &str, extra: &Extra, i18n: &I18n) -> Vec<Fact> {
+pub fn facts(
+    state: State,
+    row: &Row,
+    meta: Option<&Meta>,
+    kind_name: &str,
+    extra: &Extra,
+    i18n: &I18n,
+) -> Vec<Fact> {
     filled(state_rows(state, row, meta, kind_name, extra, i18n))
 }
 
-fn or(first: &str, second: String) -> String { if first.is_empty() { second } else { first.into() } }
+fn or(first: &str, second: String) -> String {
+    if first.is_empty() {
+        second
+    } else {
+        first.into()
+    }
+}
 
-fn state_rows(state: State, row: &Row, meta: Option<&Meta>, kind_name: &str, extra: &Extra, i18n: &I18n) -> Vec<Fact> {
+fn state_rows(
+    state: State,
+    row: &Row,
+    meta: Option<&Meta>,
+    kind_name: &str,
+    extra: &Extra,
+    i18n: &I18n,
+) -> Vec<Fact> {
     let kind = || pair(i18n, "preview.fact.kind", kind_name.into());
     let row_size = || pair(i18n, "preview.fact.size", size(i18n, row.size));
     let mode = || pair(i18n, "preview.fact.mode", permissions(row.mode));
-    let mut rows = vec![kind(), row_size(), pair(i18n, "preview.fact.modified", date(i18n, row.mtime))];
+    let mut rows = vec![
+        kind(),
+        row_size(),
+        pair(i18n, "preview.fact.modified", date(i18n, row.mtime)),
+    ];
     match state {
         State::Image => {
             let shot = photo::photo_facts(meta.and_then(|m| m.photo.as_ref()), i18n);
             rows.extend([
-                pair(i18n, "preview.fact.camera", shot.camera), pair(i18n, "preview.fact.lens", shot.lens),
-                pair(i18n, "preview.fact.exposure", shot.exposure), pair(i18n, "preview.fact.focal", shot.focal),
-                pair(i18n, "preview.fact.pixels", pixels(meta, i18n)), pair(i18n, "preview.fact.frames", frames(meta)),
+                pair(i18n, "preview.fact.camera", shot.camera),
+                pair(i18n, "preview.fact.lens", shot.lens),
+                pair(i18n, "preview.fact.exposure", shot.exposure),
+                pair(i18n, "preview.fact.focal", shot.focal),
+                pair(i18n, "preview.fact.pixels", pixels(meta, i18n)),
+                pair(i18n, "preview.fact.frames", frames(meta)),
                 pair(i18n, "preview.fact.taken", shot.taken),
             ]);
         }
         State::Video | State::Audio => {
             let (duration, rate) = media_extra(meta, i18n);
-            rows.push(pair(i18n, "preview.fact.duration", or(&extra.duration, duration)));
+            rows.push(pair(
+                i18n,
+                "preview.fact.duration",
+                or(&extra.duration, duration),
+            ));
             rows.push(if state == State::Video {
                 pair(i18n, "preview.fact.pixels", pixels(meta, i18n))
             } else {
@@ -224,7 +322,10 @@ fn state_rows(state: State, row: &Row, meta: Option<&Meta>, kind_name: &str, ext
         }
         State::Pdf => rows.push(pair(i18n, "preview.fact.pages", extra.pages.clone())),
         State::Text => rows.push(pair(i18n, "preview.fact.lines", line_count(meta, i18n))),
-        State::Code => rows.extend([pair(i18n, "preview.fact.lines", line_count(meta, i18n)), mode()]),
+        State::Code => rows.extend([
+            pair(i18n, "preview.fact.lines", line_count(meta, i18n)),
+            mode(),
+        ]),
         State::Archive => {
             let (entries, unpacked) = archive_extra(meta, i18n);
             let (entries, unpacked) = (or(&extra.entries, entries), or(&extra.unpacked, unpacked));
@@ -236,15 +337,37 @@ fn state_rows(state: State, row: &Row, meta: Option<&Meta>, kind_name: &str, ext
             rows.push(pair(i18n, "preview.fact.entries", value));
         }
         State::Symlink => {
-            let points = if meta.is_some_and(|m| m.target_dir) { "preview.points.folder" } else { "preview.points.file" };
+            let points = if meta.is_some_and(|m| m.target_dir) {
+                "preview.points.folder"
+            } else {
+                "preview.points.file"
+            };
             return vec![
                 pair(i18n, "preview.fact.kind", i18n.tr("preview.symlink.kind")),
-                pair(i18n, "preview.fact.target", meta.map_or(String::new(), |m| m.target.clone())),
-                pair(i18n, "preview.fact.points_at", i18n.tr(points)), mode(),
+                pair(
+                    i18n,
+                    "preview.fact.target",
+                    meta.map_or(String::new(), |m| m.target.clone()),
+                ),
+                pair(i18n, "preview.fact.points_at", i18n.tr(points)),
+                mode(),
             ];
         }
-        State::Loading => return vec![kind(), row_size(), pair(i18n, "preview.fact.state", i18n.tr("preview.state.loading"))],
-        State::Error => return vec![kind(), row_size(), mode(), pair(i18n, "preview.fact.owner", extra.owner.clone())],
+        State::Loading => {
+            return vec![
+                kind(),
+                row_size(),
+                pair(i18n, "preview.fact.state", i18n.tr("preview.state.loading")),
+            ]
+        }
+        State::Error => {
+            return vec![
+                kind(),
+                row_size(),
+                mode(),
+                pair(i18n, "preview.fact.owner", extra.owner.clone()),
+            ]
+        }
         _ => rows.push(mode()),
     }
     rows
@@ -302,7 +425,11 @@ pub fn kind_groups(rows: &[Option<Row>]) -> Vec<Group> {
         let word = Word::of(&row.icon);
         match groups.iter_mut().find(|g| g.word == word) {
             Some(group) => group.count += 1,
-            None => groups.push(Group { word, icon: row.icon.clone(), count: 1 }),
+            None => groups.push(Group {
+                word,
+                icon: row.icon.clone(),
+                count: 1,
+            }),
         }
     }
     groups
@@ -312,15 +439,26 @@ pub fn kind_groups(rows: &[Option<Row>]) -> Vec<Group> {
 pub const MULTI_MARK_CAP: usize = 3;
 
 pub fn multi_marks(rows: &[Option<Row>]) -> Vec<String> {
-    kind_groups(rows).into_iter().take(MULTI_MARK_CAP).map(|g| g.icon).collect()
+    kind_groups(rows)
+        .into_iter()
+        .take(MULTI_MARK_CAP)
+        .map(|g| g.icon)
+        .collect()
 }
 
 // "2 images, 1 video, 1 text"; a floor marks every part.
 pub fn kind_summary(groups: &[Group], floored: bool, i18n: &I18n) -> String {
-    let parts: Vec<String> = groups.iter().map(|g| {
-        let text = i18n.trn(g.word.key(), g.count as i64);
-        if floored { floor(i18n, &text) } else { text }
-    }).collect();
+    let parts: Vec<String> = groups
+        .iter()
+        .map(|g| {
+            let text = i18n.trn(g.word.key(), g.count as i64);
+            if floored {
+                floor(i18n, &text)
+            } else {
+                text
+            }
+        })
+        .collect();
     parts.join(&i18n.tr("preview.list_separator"))
 }
 
@@ -328,14 +466,50 @@ pub fn kind_summary(groups: &[Group], floored: bool, i18n: &I18n) -> String {
 pub fn multi_facts(rows: &[Option<Row>], selection_count: Option<usize>, i18n: &I18n) -> Vec<Fact> {
     let present: Vec<&Row> = rows.iter().flatten().collect();
     let bytes: u64 = present.iter().map(|r| r.size).sum();
-    let newest = present.iter().map(|r| r.mtime).filter(|m| *m != 0).max().unwrap_or(0);
-    let oldest = present.iter().map(|r| r.mtime).filter(|m| *m != 0).min().unwrap_or(0);
+    let newest = present
+        .iter()
+        .map(|r| r.mtime)
+        .filter(|m| *m != 0)
+        .max()
+        .unwrap_or(0);
+    let oldest = present
+        .iter()
+        .map(|r| r.mtime)
+        .filter(|m| *m != 0)
+        .min()
+        .unwrap_or(0);
     let floored = selection_count.is_some_and(|c| c > present.len());
-    let mark = |text: String| if floored && !text.is_empty() { floor(i18n, &text) } else { text };
+    let mark = |text: String| {
+        if floored && !text.is_empty() {
+            floor(i18n, &text)
+        } else {
+            text
+        }
+    };
     filled(vec![
-        pair(i18n, "preview.fact.kinds", kind_summary(&kind_groups(rows), floored, i18n)),
+        pair(
+            i18n,
+            "preview.fact.kinds",
+            kind_summary(&kind_groups(rows), floored, i18n),
+        ),
         pair(i18n, "preview.fact.combined", mark(size(i18n, bytes))),
-        pair(i18n, "preview.fact.newest", if newest > 0 { mark(date(i18n, newest)) } else { String::new() }),
-        pair(i18n, "preview.fact.oldest", if oldest > 0 { mark(date(i18n, oldest)) } else { String::new() }),
+        pair(
+            i18n,
+            "preview.fact.newest",
+            if newest > 0 {
+                mark(date(i18n, newest))
+            } else {
+                String::new()
+            },
+        ),
+        pair(
+            i18n,
+            "preview.fact.oldest",
+            if oldest > 0 {
+                mark(date(i18n, oldest))
+            } else {
+                String::new()
+            },
+        ),
     ])
 }

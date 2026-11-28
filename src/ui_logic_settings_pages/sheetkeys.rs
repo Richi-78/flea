@@ -19,7 +19,10 @@ pub enum SheetKey {
 
 // Shift, Control, Alt, AltGr, Meta and CapsLock: keys that carry no text on their own.
 pub fn is_bare_modifier(key: &str) -> bool {
-    matches!(key, "Shift" | "Control" | "Alt" | "AltGr" | "Meta" | "CapsLock")
+    matches!(
+        key,
+        "Shift" | "Control" | "Alt" | "AltGr" | "Meta" | "CapsLock"
+    )
 }
 
 // One printable character that is not DEL; a single UTF-16 unit, as the oracle counts length.
@@ -45,7 +48,11 @@ pub fn sheet_key(query: &str, key: &str, text: &str) -> SheetKey {
         }
     }
     if key == "Backspace" {
-        return if query.is_empty() { SheetKey::Close } else { SheetKey::Backspace };
+        return if query.is_empty() {
+            SheetKey::Close
+        } else {
+            SheetKey::Backspace
+        };
     }
     if is_printable(text) {
         return SheetKey::Type;
@@ -66,8 +73,19 @@ pub fn step_cursor(cursor: i64, delta: i64, count: i64) -> i64 {
 
 // Actions that still run while a listing is out; every other action is swallowed.
 const ANSWERED_WHILE_LISTING: [&str; 13] = [
-    "open", "parent", "historyBack", "historyForward", "escape", "viewList", "viewColumns", "viewGrid",
-    "viewDual", "sidebar", "windowNew", "togglePreview", "reload",
+    "open",
+    "parent",
+    "historyBack",
+    "historyForward",
+    "escape",
+    "viewList",
+    "viewColumns",
+    "viewGrid",
+    "viewDual",
+    "sidebar",
+    "windowNew",
+    "togglePreview",
+    "reload",
 ];
 
 // What a sheet row run does: refuse with a message and keep the sheet open, or close and run.

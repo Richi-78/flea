@@ -61,6 +61,8 @@ pub struct PathView {
     pub line: RefCell<Line>,
     /// The field was opened at least once, so its frame has a place to report.
     pub built: bool,
+    /// Which rendered surface owns the active field: 0 is chrome, 1/2 are the left/right pane title.
+    pub editing_slot: usize,
     pub corner: f32,
     pub(crate) probe: Option<crate::visual::Probe>,
     pub(crate) pointer: Pointer,
@@ -95,6 +97,7 @@ impl PathView {
             paint: Rc::new(RefCell::new(Paint::new())),
             line: RefCell::new(Line::default()),
             built: false,
+            editing_slot: 0,
             drop_target: None,
             corner: 0.,
             probe: None,
@@ -184,12 +187,24 @@ impl PathView {
 
     /// keys.toml's pathBar action, and the pointer's tap on inert ground.
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_at(0, window, cx);
+    }
+
+    pub(crate) fn open_at(&mut self, slot: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.strip_press = None;
+        if self.entry.editing {
+            return;
+        }
+        let slot = slot.min(2);
+        if slot > 0 {
+            self.inputs.side = slot - 1;
+        }
         let path = self.path().to_owned();
         self.tapped = false;
         if !self.entry.start(&path) {
             return;
         }
+        self.editing_slot = slot;
         self.built = true;
         self.scroll = 0.;
         // Losing the keyboard closes the bar, so it never commits against a window that has moved on.
@@ -208,6 +223,7 @@ impl PathView {
         if !self.entry.close() {
             return;
         }
+        self.editing_slot = 0;
         self.jump.close();
         self.text_menu.close();
         self.pressed_row = None;

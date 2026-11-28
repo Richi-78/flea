@@ -52,7 +52,11 @@ impl Pane {
     }
 
     pub fn fork(&self) -> Self {
-        Self { session: Rc::clone(&self.session), queue: Queue::new(), ..Self::new() }
+        Self {
+            session: Rc::clone(&self.session),
+            queue: Queue::new(),
+            ..Self::new()
+        }
     }
 
     pub fn on(&mut self, backend: u64) -> &mut Self {
@@ -76,11 +80,19 @@ impl Pane {
     pub fn clip(&mut self, en: &I18n, moving: bool, paths: Option<Vec<String>>, rows: Vec<usize>) {
         let path = self.path.clone();
         let busy = paths.is_none() && self.copy_as_pending.is_some();
-        let view = View { path: &path, listing: self.listing, paths_busy: busy, list_in_flight: self.list_in_flight };
+        let view = View {
+            path: &path,
+            listing: self.listing,
+            paths_busy: busy,
+            list_in_flight: self.list_in_flight,
+        };
         let out = self.queue.take(en, moving, paths, rows, view);
         match out {
             TakeOut::Publish(paths, moving) => {
-                let outs = self.session.borrow_mut().set(self.backend, paths.clone(), moving);
+                let outs = self
+                    .session
+                    .borrow_mut()
+                    .set(self.backend, paths.clone(), moving);
                 self.apply(outs);
                 self.said.push(words::landed(en, moving, paths.len()));
             }
@@ -97,7 +109,12 @@ impl Pane {
     pub fn clip_failed(&mut self, en: &I18n) {
         self.queue.failed();
         let path = self.path.clone();
-        let view = View { path: &path, listing: self.listing, paths_busy: false, list_in_flight: self.list_in_flight };
+        let view = View {
+            path: &path,
+            listing: self.listing,
+            paths_busy: false,
+            list_in_flight: self.list_in_flight,
+        };
         match self.queue.step(en, view) {
             TakeOut::AskPaths(rows) if !rows.is_empty() => self.rows_asked.push(rows),
             TakeOut::Busy(said) => self.said.push(said),
@@ -107,13 +124,22 @@ impl Pane {
 
     pub fn resolved(&mut self, en: &I18n, list: Vec<String>) {
         let path = self.path.clone();
-        let view = View { path: &path, listing: self.listing, paths_busy: false, list_in_flight: self.list_in_flight };
+        let view = View {
+            path: &path,
+            listing: self.listing,
+            paths_busy: false,
+            list_in_flight: self.list_in_flight,
+        };
         match self.queue.resolved(en, list, view) {
             Some(Ok(publish)) => {
                 let paths = publish.paths.clone();
-                let outs = self.session.borrow_mut().set(self.backend, paths.clone(), publish.moving);
+                let outs =
+                    self.session
+                        .borrow_mut()
+                        .set(self.backend, paths.clone(), publish.moving);
                 self.apply(outs);
-                self.said.push(words::landed(en, publish.moving, paths.len()));
+                self.said
+                    .push(words::landed(en, publish.moving, paths.len()));
             }
             Some(Err(stale)) => self.said.push(stale),
             None => {}
@@ -127,27 +153,40 @@ impl Pane {
 
     pub fn set_ok(&mut self, token: &str) {
         let backend = self.backend;
-        let (outs, _validated) = self.session.borrow_mut().on_set(&english(), backend, true, token, "");
+        let (outs, _validated) =
+            self.session
+                .borrow_mut()
+                .on_set(&english(), backend, true, token, "");
         self.apply(outs);
     }
 
     pub fn changed(&mut self, clip: &str, paths: Vec<String>, token: &str) {
         let backend = self.backend;
-        let outs = self.session.borrow_mut().on_changed(backend, clip, paths, token.into(), "");
+        let outs = self
+            .session
+            .borrow_mut()
+            .on_changed(backend, clip, paths, token.into(), "");
         self.apply(outs);
     }
 
     pub fn watch_error(&mut self) {
         let backend = self.backend;
-        let outs =
-            self.session.borrow_mut().on_changed(backend, "none", Vec::new(), String::new(), "no data-control");
+        let outs = self.session.borrow_mut().on_changed(
+            backend,
+            "none",
+            Vec::new(),
+            String::new(),
+            "no data-control",
+        );
         self.apply(outs);
     }
 
     pub fn get_ok(&mut self, en: &I18n, clip: &str, paths: Vec<String>, token: &str) {
         let backend = self.backend;
         let (_, pendings) =
-            self.session.borrow_mut().on_get(backend, true, clip, paths, token.to_string());
+            self.session
+                .borrow_mut()
+                .on_get(backend, true, clip, paths, token.to_string());
         for pending in pendings {
             self.fire(en, &pending);
         }
@@ -155,7 +194,10 @@ impl Pane {
 
     pub fn get_err(&mut self, en: &I18n) {
         let backend = self.backend;
-        let (_, pendings) = self.session.borrow_mut().on_get(backend, false, "", Vec::new(), String::new());
+        let (_, pendings) =
+            self.session
+                .borrow_mut()
+                .on_get(backend, false, "", Vec::new(), String::new());
         for pending in pendings {
             self.fire(en, &pending);
         }
@@ -163,7 +205,10 @@ impl Pane {
 
     pub fn paste(&mut self, en: &I18n, pending: PendingPaste) {
         let backend = self.backend;
-        let (outs, read) = self.session.borrow_mut().read_for_paste(en, backend, pending.clone());
+        let (outs, read) = self
+            .session
+            .borrow_mut()
+            .read_for_paste(en, backend, pending.clone());
         self.apply(outs);
         if read == ReadOut::Now {
             self.fire(en, &pending);
@@ -171,16 +216,33 @@ impl Pane {
     }
 
     fn fire(&mut self, en: &I18n, pending: &PendingPaste) {
-        let stamp = Stamp { year: 2026, month: 9, day: 23, hour: 10, minute: 14, second: 32 };
+        let stamp = Stamp {
+            year: 2026,
+            month: 9,
+            day: 23,
+            hour: 10,
+            minute: 14,
+            second: 32,
+        };
         let path = self.path.clone();
-        let outs = plan(&self.session.borrow().current().clone(), en, pending, &path, self.list_in_flight, self.recent, stamp);
+        let outs = plan(
+            &self.session.borrow().current().clone(),
+            en,
+            pending,
+            &path,
+            self.list_in_flight,
+            self.recent,
+            stamp,
+        );
         self.apply(outs);
     }
 
     pub fn pasted(&self) -> String {
         match self.asked.last() {
             Some(PasteAsk::Transfer { op, paths, .. }) => format!("{op}:{}", paths.join(",")),
-            Some(PasteAsk::Link { kind, paths, .. }) => format!("link:{}:{}", kind.op(), paths.join(",")),
+            Some(PasteAsk::Link { kind, paths, .. }) => {
+                format!("link:{}:{}", kind.op(), paths.join(","))
+            }
             Some(PasteAsk::Image { .. }) => "image".into(),
             None => "nothing".into(),
         }
@@ -195,7 +257,11 @@ impl Pane {
             }
             None => {
                 if self.copy_as_pending.is_some() || self.queue.pending() {
-                    self.said.push(Said { text: words::resolving(&english()), error: false, paste_hint: false });
+                    self.said.push(Said {
+                        text: words::resolving(&english()),
+                        error: false,
+                        paste_hint: false,
+                    });
                     return;
                 }
                 self.copy_as_pending = Some((format, self.path.clone()));

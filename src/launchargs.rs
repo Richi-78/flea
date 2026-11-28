@@ -51,7 +51,9 @@ impl Options {
         if options.want_tui && want_gui {
             return Err("--tui and --gui cannot be used together".into());
         }
-        options.tui_options.validate(options.want_tui, options.print_target)?;
+        options
+            .tui_options
+            .validate(options.want_tui, options.print_target)?;
         Ok(options)
     }
 }

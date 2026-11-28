@@ -7,7 +7,10 @@ const SPLIT_DASHES: usize = 8;
 // Every dash to slash reading of the id, verbatim first; a dash is one subdir or one of the name, so resolve tries each split. Past SPLIT_DASHES only the verbatim and the all-slash reading remain.
 pub(crate) fn spellings(id: &str) -> Vec<String> {
     if id.matches('-').count() > SPLIT_DASHES {
-        return vec![format!("applications/{}", id), format!("applications/{}", id.replace('-', "/"))];
+        return vec![
+            format!("applications/{}", id),
+            format!("applications/{}", id.replace('-', "/")),
+        ];
     }
     let mut forms = vec![id.to_string()];
     for (at, _) in id.match_indices('-') {
@@ -19,7 +22,10 @@ pub(crate) fn spellings(id: &str) -> Vec<String> {
             forms.push(split);
         }
     }
-    forms.into_iter().map(|form| format!("applications/{}", form)).collect()
+    forms
+        .into_iter()
+        .map(|form| format!("applications/{}", form))
+        .collect()
 }
 
 // Sample id: "nvim.desktop" answers its applications/ file; "org-gnome-Nautilus.desktop" also tries the dash to slash subdir spelling, the way the data dirs themselves lay vendor files out.
@@ -27,7 +33,10 @@ pub fn resolve(id: &str) -> Option<PathBuf> {
     if id.is_empty() || id.contains('/') || id.contains('\0') {
         return None;
     }
-    spellings(id).into_iter().filter_map(|s| crate::userfile::data_file(&s)).next()
+    spellings(id)
+        .into_iter()
+        .filter_map(|s| crate::userfile::data_file(&s))
+        .next()
 }
 
 // The text editor the desktop names for text/plain, or "" when it names none.
@@ -45,7 +54,11 @@ pub fn text_editor() -> String {
 
 // Sample line: "Default application for 'text/plain': nvim.desktop" names nvim.desktop; "No default applications for 'text/plain'", a translated line and an id without ".desktop" name none.
 pub(crate) fn default_id(line: &str) -> &str {
-    line.strip_prefix("Default application for ").and_then(|rest| rest.rsplit_once(':')).map(|(_, id)| id.trim()).filter(|id| id.ends_with(".desktop")).unwrap_or_default()
+    line.strip_prefix("Default application for ")
+        .and_then(|rest| rest.rsplit_once(':'))
+        .map(|(_, id)| id.trim())
+        .filter(|id| id.ends_with(".desktop"))
+        .unwrap_or_default()
 }
 
 // Sample output: "Default application for 'text/plain': nvim.desktop\nRegistered applications:\n\tnvim.desktop"; only the first line can name the default.
@@ -85,7 +98,10 @@ pub fn handler(path: &std::path::Path) -> Option<(String, String)> {
 // An installed entry's own launchable file and Name=, never a spelling of its id; None when either cannot be read.
 pub fn named_entry(id: &str) -> Option<(PathBuf, String)> {
     let app = crate::backend::menu_registry::resolve(id, &Default::default()).ok()?;
-    let name = crate::backend::menu_registry::desktop_label(&app.path).ok().flatten().filter(|n| !n.trim().is_empty())?;
+    let name = crate::backend::menu_registry::desktop_label(&app.path)
+        .ok()
+        .flatten()
+        .filter(|n| !n.trim().is_empty())?;
     Some((app.path, name))
 }
 
@@ -128,7 +144,13 @@ mod tests {
         let dashed = |dashes: usize| format!("{}.desktop", vec!["a"; dashes + 1].join("-"));
         assert_eq!(spellings(&dashed(SPLIT_DASHES)).len(), 1 << SPLIT_DASHES);
         let past = dashed(SPLIT_DASHES + 1);
-        assert_eq!(spellings(&past), [format!("applications/{}", past), format!("applications/{}", past.replace('-', "/"))]);
+        assert_eq!(
+            spellings(&past),
+            [
+                format!("applications/{}", past),
+                format!("applications/{}", past.replace('-', "/"))
+            ]
+        );
     }
 
     // A file name can hold over a hundred dashes, and 2^30 readings would never finish: the ladder stays at most 256, verbatim first, all-slash form present.
@@ -157,7 +179,10 @@ mod tests {
 
     #[test]
     fn the_handler_line_names_the_desktop_id_or_nothing() {
-        assert_eq!(handler_of("Default application for 'text/plain': nvim.desktop"), "nvim.desktop");
+        assert_eq!(
+            handler_of("Default application for 'text/plain': nvim.desktop"),
+            "nvim.desktop"
+        );
         assert_eq!(handler_of("No default applications for 'text/plain'"), "");
         assert_eq!(handler_of("junk"), "");
         assert_eq!(handler_of(""), "");
@@ -183,7 +208,13 @@ mod tests {
 
     #[test]
     fn translated_handler_lines_name_nothing() {
-        assert_eq!(handler_of("Aplicaci\u{f3}n predeterminada para 'text/plain': nvim.desktop"), "");
-        assert_eq!(handler_of("Standardanwendung f\u{fc}r 'text/plain': nvim.desktop"), "");
+        assert_eq!(
+            handler_of("Aplicaci\u{f3}n predeterminada para 'text/plain': nvim.desktop"),
+            ""
+        );
+        assert_eq!(
+            handler_of("Standardanwendung f\u{fc}r 'text/plain': nvim.desktop"),
+            ""
+        );
     }
 }

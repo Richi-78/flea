@@ -18,15 +18,25 @@ pub(crate) enum Read {
 pub(crate) fn read(text: &str) -> Read {
     #[cfg(test)]
     super::undoprobe::decode();
-    let Ok(root) = parse(text) else { return Read::Malformed };
-    let Some(pairs) = root.as_object() else { return Read::Malformed };
-    if pairs.iter().any(|(key, _)| !["v", "gen", "jobGen", "undo", "redo"].contains(&key.as_str())) {
+    let Ok(root) = parse(text) else {
+        return Read::Malformed;
+    };
+    let Some(pairs) = root.as_object() else {
+        return Read::Malformed;
+    };
+    if pairs
+        .iter()
+        .any(|(key, _)| !["v", "gen", "jobGen", "undo", "redo"].contains(&key.as_str()))
+    {
         return Read::Malformed;
     }
     match get(pairs, "v") {
-        Some(Json::Num(literal)) if literal.parse::<u64>().is_ok_and(|v| v > VERSION as u64) => return Read::Newer,
+        Some(Json::Num(literal)) if literal.parse::<u64>().is_ok_and(|v| v > VERSION as u64) => {
+            return Read::Newer
+        }
         // v1 files predate the barrier kind and v2 the merge kinds; both still read, anything else is foreign.
-        Some(Json::Num(literal)) if literal == "1" || literal == "2" || literal == &VERSION.to_string() => {}
+        Some(Json::Num(literal))
+            if literal == "1" || literal == "2" || literal == &VERSION.to_string() => {}
         _ => return Read::Malformed,
     }
     match decode_pairs(pairs) {
@@ -37,8 +47,16 @@ pub(crate) fn read(text: &str) -> Read {
 
 // Every entry rendered once, each as it reads inside the document, so a size is a sum and a write is a join.
 fn encode_pieces(doc: &Doc) -> (Vec<String>, Vec<String>) {
-    let undo = doc.undo.iter().map(|e| render_at(&entry(e), ITEM_DEPTH)).collect();
-    let redo = doc.redo.iter().map(|r| render_at(&stored_redo(r), ITEM_DEPTH)).collect();
+    let undo = doc
+        .undo
+        .iter()
+        .map(|e| render_at(&entry(e), ITEM_DEPTH))
+        .collect();
+    let redo = doc
+        .redo
+        .iter()
+        .map(|r| render_at(&stored_redo(r), ITEM_DEPTH))
+        .collect();
     (undo, redo)
 }
 
@@ -127,7 +145,13 @@ fn write_list(out: &mut impl Write, pieces: &[String]) {
     }
     let _ = out.write_char('[');
     for (index, piece) in pieces.iter().enumerate() {
-        let _ = write!(out, "{}\n{}{}", if index > 0 { "," } else { "" }, INDENT.repeat(ITEM_DEPTH), piece);
+        let _ = write!(
+            out,
+            "{}\n{}{}",
+            if index > 0 { "," } else { "" },
+            INDENT.repeat(ITEM_DEPTH),
+            piece
+        );
     }
     let _ = write!(out, "\n{}]", INDENT);
 }

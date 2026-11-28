@@ -8,7 +8,10 @@ fn exif_tiff() -> Vec<u8> {
     let mut b = b"II*\x00".to_vec();
     b.extend_from_slice(&8u32.to_le_bytes());
     b.extend_from_slice(&2u16.to_le_bytes());
-    for (tag, val) in [(0x010Fu16, b"FUJIFILM\0".as_slice()), (0x0110, b"X-T5\0".as_slice())] {
+    for (tag, val) in [
+        (0x010Fu16, b"FUJIFILM\0".as_slice()),
+        (0x0110, b"X-T5\0".as_slice()),
+    ] {
         b.extend_from_slice(&tag.to_le_bytes());
         b.extend_from_slice(&2u16.to_le_bytes());
         b.extend_from_slice(&(val.len() as u32).to_le_bytes());
@@ -71,7 +74,10 @@ fn hostile_offsets_are_refused_and_junk_is_no_preview() {
     let j = jpeg(100, 80);
     // The header is whole and the offset is inside the file, but the JPEG's last byte is missing: None, never a wrapped read.
     let whole = raf(128, j.len() as u32, &j);
-    assert!(rawembed::inspect(&write(&d, "whole.raf", &whole)).is_some(), "the control: the whole file inspects");
+    assert!(
+        rawembed::inspect(&write(&d, "whole.raf", &whole)).is_some(),
+        "the control: the whole file inspects"
+    );
     let p = write(&d, "past.raf", &whole[..whole.len() - 1]);
     assert!(rawembed::inspect(&p).is_none());
     // Zero length: recognised, nothing to validate.

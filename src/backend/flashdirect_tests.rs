@@ -19,7 +19,9 @@ fn pattern(bytes: usize) -> Vec<u8> {
 }
 
 fn digests(body: &[u8]) -> Vec<u64> {
-    body.chunks(CHUNK_BYTES).map(crate::backend::xxh64::hash).collect()
+    body.chunks(CHUNK_BYTES)
+        .map(crate::backend::xxh64::hash)
+        .collect()
 }
 
 fn flash(job: &Job) -> Result<(Vec<u64>, u64), Fail> {
@@ -28,46 +30,75 @@ fn flash(job: &Job) -> Result<(Vec<u64>, u64), Fail> {
 
 #[test]
 fn b3_a_piped_flash_lands_whole_on_an_o_direct_target() {
-    let Some(dir) = DirectDir::new("direct-piped") else { return };
+    let Some(dir) = DirectDir::new("direct-piped") else {
+        return;
+    };
     let body = pattern(RAGGED_BYTES);
     std::fs::write(dir.join("in.img"), &body).unwrap();
     let dest = dir.direct_target("drive.img", DRIVE_BYTES);
     let cancel = AtomicBool::new(false);
     let image = dir.join("in.img");
     let mut job = Job::new(&image, "gz", "", &dest, DRIVE_BYTES, &cancel);
-    job.decompressor = Some(vec!["/bin/cat".to_string(), dir.join("in.img").to_string_lossy().to_string()]);
+    job.decompressor = Some(vec![
+        "/bin/cat".to_string(),
+        dir.join("in.img").to_string_lossy().to_string(),
+    ]);
     let (table, written) = flash(&job).unwrap_or_else(|f| panic!("the piped flash failed: {f:?}"));
     assert_eq!((written, table), (RAGGED_BYTES as u64, digests(&body)));
-    assert_eq!(&std::fs::read(dir.join("drive.img")).unwrap()[..RAGGED_BYTES], &body[..], "every byte landed");
+    assert_eq!(
+        &std::fs::read(dir.join("drive.img")).unwrap()[..RAGGED_BYTES],
+        &body[..],
+        "every byte landed"
+    );
 }
 
 #[test]
 fn b4_a_raw_image_with_a_ragged_tail_lands_on_an_o_direct_target() {
-    let Some(dir) = DirectDir::new("direct-raw") else { return };
+    let Some(dir) = DirectDir::new("direct-raw") else {
+        return;
+    };
     let body = pattern(RAGGED_BYTES);
     std::fs::write(dir.join("in.img"), &body).unwrap();
     let dest = dir.direct_target("drive.img", DRIVE_BYTES);
     let cancel = AtomicBool::new(false);
     let image = dir.join("in.img");
-    let (table, written) = flash(&Job::new(&image, "img", "", &dest, DRIVE_BYTES, &cancel)).unwrap_or_else(|f| panic!("the raw flash failed: {f:?}"));
+    let (table, written) = flash(&Job::new(&image, "img", "", &dest, DRIVE_BYTES, &cancel))
+        .unwrap_or_else(|f| panic!("the raw flash failed: {f:?}"));
     assert_eq!((written, table), (RAGGED_BYTES as u64, digests(&body)));
-    assert_eq!(&std::fs::read(dir.join("drive.img")).unwrap()[..RAGGED_BYTES], &body[..], "the tail landed");
+    assert_eq!(
+        &std::fs::read(dir.join("drive.img")).unwrap()[..RAGGED_BYTES],
+        &body[..],
+        "the tail landed"
+    );
 }
 
 #[test]
 fn b3_a_verify_reads_an_o_direct_target_through_aligned_buffers() {
-    let Some(dir) = DirectDir::new("direct-verify") else { return };
+    let Some(dir) = DirectDir::new("direct-verify") else {
+        return;
+    };
     let body = pattern(RAGGED_BYTES);
     let dest = dir.direct_target("drive.img", DRIVE_BYTES);
     std::fs::write(dir.join("drive.img"), &body).unwrap();
     let cancel = AtomicBool::new(false);
-    let out = verify(&dest, &digests(&body), RAGGED_BYTES as u64, &cancel, &mut |_| {});
-    assert!(out.is_ok(), "the read-back of a ragged image verifies: {out:?}");
+    let out = verify(
+        &dest,
+        &digests(&body),
+        RAGGED_BYTES as u64,
+        &cancel,
+        &mut |_| {},
+    );
+    assert!(
+        out.is_ok(),
+        "the read-back of a ragged image verifies: {out:?}"
+    );
 }
 
 #[test]
 fn b3_a_verify_still_catches_a_flipped_byte_on_an_o_direct_target() {
-    let Some(dir) = DirectDir::new("direct-flip") else { return };
+    let Some(dir) = DirectDir::new("direct-flip") else {
+        return;
+    };
     let mut body = pattern(RAGGED_BYTES);
     let table = digests(&body);
     body[CHUNK_BYTES + 10] ^= 0xff;
@@ -83,16 +114,32 @@ fn b3_a_verify_still_catches_a_flipped_byte_on_an_o_direct_target() {
 #[test]
 fn b3_a_wipe_zeroes_both_ends_of_an_o_direct_target() {
     for bytes in [DRIVE_BYTES, 16 * 1024 * 1024, RAGGED_DRIVE_BYTES] {
-        let Some(dir) = DirectDir::new("direct-wipe") else { return };
+        let Some(dir) = DirectDir::new("direct-wipe") else {
+            return;
+        };
         let dest = dir.direct_target("drive.img", bytes);
         std::fs::write(dir.join("drive.img"), vec![FILL; bytes as usize]).unwrap();
-        assert!(wipe_ends(&dest, bytes), "the wipe of {bytes} bytes succeeds");
+        assert!(
+            wipe_ends(&dest, bytes),
+            "the wipe of {bytes} bytes succeeds"
+        );
         let body = std::fs::read(dir.join("drive.img")).unwrap();
         let wipe = WIPE_BYTES as usize;
-        assert!(body[..wipe].iter().all(|b| *b == 0), "the first MiB is zero");
-        assert!(body[body.len() - wipe..].iter().all(|b| *b == 0), "the last MiB is zero");
+        assert!(
+            body[..wipe].iter().all(|b| *b == 0),
+            "the first MiB is zero"
+        );
+        assert!(
+            body[body.len() - wipe..].iter().all(|b| *b == 0),
+            "the last MiB is zero"
+        );
         // The last wipe starts on a block, so up to one block before the last MiB goes with it.
-        assert!(body[wipe..body.len() - wipe - DIRECT_ALIGN].iter().all(|b| *b == FILL), "the middle is untouched");
+        assert!(
+            body[wipe..body.len() - wipe - DIRECT_ALIGN]
+                .iter()
+                .all(|b| *b == FILL),
+            "the middle is untouched"
+        );
     }
 }
 

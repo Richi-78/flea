@@ -1,115 +1,115 @@
-mod capabilities;
 #[cfg(test)]
 mod action_key_tests;
-pub(crate) mod cwd;
-mod external_editor;
-mod parity;
-mod tmux;
 mod actions;
-mod calendar;
-mod detail;
 mod batch;
+mod calendar;
+mod capabilities;
+pub(crate) mod cells;
 mod chafa;
+mod claims;
+mod combine;
+#[cfg(test)]
+mod combine_process_tests;
+#[cfg(test)]
+mod combine_tests;
 mod completion;
 mod contents;
 #[cfg(test)]
-mod contents_tests;
+mod contents_exact_tests;
+#[cfg(test)]
+mod contents_fix2_tests;
+#[cfg(test)]
+mod contents_fix_tests;
 #[cfg(test)]
 mod contents_process_tests;
 #[cfg(test)]
 mod contents_state_tests;
 #[cfg(test)]
-mod contents_exact_tests;
-#[cfg(test)]
-mod contents_fix_tests;
-#[cfg(test)]
-mod contents_fix2_tests;
-pub(crate) mod cells;
-mod filter;
-mod finder;
-mod parity17;
-mod gone;
-mod claims;
-mod layout;
-mod look;
-mod pane;
-mod pane_state;
-mod picture;
-mod stage;
-mod still;
-mod syntax;
-mod icons;
-mod editor;
-mod editor_words;
-mod editor_input;
-mod sort_actions;
-mod empty;
-mod prompts;
-mod combine;
+mod contents_tests;
 mod convert;
 #[cfg(test)]
-mod combine_tests;
-#[cfg(test)]
-mod combine_process_tests;
-mod print;
-#[cfg(test)]
-mod convert_tests;
+mod convert_lifecycle_tests;
 #[cfg(test)]
 mod convert_process_tests;
 #[cfg(test)]
 mod convert_real_tests;
 #[cfg(test)]
-mod convert_lifecycle_tests;
-#[cfg(test)]
 mod convert_review_tests;
 #[cfg(test)]
-mod print_tests;
-#[cfg(test)]
-mod print_fix_tests;
-#[cfg(test)]
-mod print_guard_tests;
-#[cfg(test)]
-mod print_ui_tests;
-#[cfg(test)]
-mod print_process_tests;
-mod trashview;
+mod convert_tests;
+pub(crate) mod cwd;
+mod detail;
+mod editor;
+mod editor_input;
+mod editor_words;
+mod empty;
+mod external_editor;
+mod filter;
+mod finder;
+mod footer_errors;
+mod gone;
 pub(crate) mod graphics;
+mod hold;
+#[cfg(test)]
+#[path = "hold_tests.rs"]
+mod hold_tests;
+mod icons;
 mod input;
 mod job;
 mod jobstatus;
 mod keycaps;
 mod keymap;
+mod launch;
+mod layout;
+#[cfg(test)]
+mod live_language_tests;
+mod look;
 mod media;
 #[cfg(test)]
 mod media_key_tests;
 mod model;
-mod footer_errors;
-mod office;
 mod model3d;
-mod mpv;
 mod mounts;
+mod mpv;
+mod office;
+mod pane;
+mod pane_state;
+mod parity;
+mod parity17;
 mod pdf;
+mod picture;
 mod preview;
 mod preview_keys;
+mod print;
+#[cfg(test)]
+mod print_fix_tests;
+#[cfg(test)]
+mod print_guard_tests;
+#[cfg(test)]
+mod print_process_tests;
+#[cfg(test)]
+mod print_tests;
+#[cfg(test)]
+mod print_ui_tests;
+mod prompts;
 mod render;
+mod sort_actions;
+mod stage;
+mod still;
+mod syntax;
 mod taildrop;
 mod terminal;
-mod launch;
+mod tmux;
+mod trashview;
 mod wait;
 mod words;
-#[cfg(test)]
-mod live_language_tests;
-mod hold;
-#[cfg(test)]
-#[path = "hold_tests.rs"]
-mod hold_tests;
 // src/gui.rs reads the background hex from here, so the OEM key precedence has one parser.
-pub(crate) mod theme;
-mod warm;
-mod wire;
 #[cfg(test)]
 #[path = "run_tests.rs"]
 mod run_tests;
+pub(crate) mod theme;
+mod warm;
+mod wire;
 
 use std::io;
 use std::path::PathBuf;
@@ -119,8 +119,14 @@ extern "C" {
 
 // The frame's picture bytes, and whether the held thumbnail transmission goes out with this frame.
 // Sample state: a page whose bytes are still empty keeps the thumbnail bytes and its transmission.
-pub(crate) fn frame_image<'a>(pdf: Option<&'a pdf::Pdf>, thumb: &'a [u8], writing: bool) -> (&'a [u8], bool) {
-    let page = pdf.map(|p| p.bytes.as_slice()).filter(|bytes| !bytes.is_empty());
+pub(crate) fn frame_image<'a>(
+    pdf: Option<&'a pdf::Pdf>,
+    thumb: &'a [u8],
+    writing: bool,
+) -> (&'a [u8], bool) {
+    let page = pdf
+        .map(|p| p.bytes.as_slice())
+        .filter(|bytes| !bytes.is_empty());
     (page.unwrap_or(thumb), writing && page.is_none())
 }
 
@@ -152,7 +158,9 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
         // The keyboard group readback runs beside the listing and terminal setup.
         let mut keycaps = keycaps::Keycaps::start();
         let mut model = model::Model::new(path.clone(), &settings);
-        if let Some(preset) = &options.keymap { model.preset = preset.clone(); }
+        if let Some(preset) = &options.keymap {
+            model.preset = preset.clone();
+        }
         model.choosing = options.chooser_file.is_some();
         model.store = Some(store);
         if let Some(notice) = launch_notice(settled, unreadable, held) {
@@ -203,7 +211,9 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
                 match external_editor::run(&mut terminal, &path) {
                     Ok(()) => {}
                     Err(error) => {
-                        if !terminal.ready() { return Err(error); }
+                        if !terminal.ready() {
+                            return Err(error);
+                        }
                         model.fail_io(&error);
                     }
                 }
@@ -224,10 +234,19 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
                         model.next_rename(&mut wire)?;
                     }
                     Err(error) => {
-                        if !terminal.ready() { if terminal.stopped() { break; } return Err(error); }
+                        if !terminal.ready() {
+                            if terminal.stopped() {
+                                break;
+                            }
+                            return Err(error);
+                        }
                         model.fail_io(&error);
                         model.menu_action.clear();
-                        wire.send(vec![("c", wire::word("menuaction")), ("op", wire::word("close")), ("id", wire::number(model.action_id))])?;
+                        wire.send(vec![
+                            ("c", wire::word("menuaction")),
+                            ("op", wire::word("close")),
+                            ("id", wire::number(model.action_id)),
+                        ])?;
                     }
                 }
                 frame.clear();
@@ -237,7 +256,12 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
             }
             if model.menu_action == "openWaiting" && model.pending.is_none() {
                 model.menu_action = "open".into();
-                wire.send(vec![("c", wire::word("menuaction")), ("op", wire::word("validate")), ("id", wire::number(model.action_id)), ("action", wire::word("open"))])?;
+                wire.send(vec![
+                    ("c", wire::word("menuaction")),
+                    ("op", wire::word("validate")),
+                    ("id", wire::number(model.action_id)),
+                    ("action", wire::word("open")),
+                ])?;
             }
             model.resize_body(render::body_height(size.1));
             style.prepare(&mut model, &mut wire)?;
@@ -255,15 +279,47 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
             }
             completion::land(&mut model);
             model.expire_message(std::time::Instant::now());
-            let overlay = model.menu || model.sheet || model.editor.is_some() || model.deletion.is_some() || model.prompts.question.is_some() || (model.printing.card.is_some() || model.converting.card.is_some() || model.combining.card.is_some());
-            if (model.menu || model.deletion.is_some() || (model.printing.card.is_some() || model.converting.card.is_some() || model.combining.card.is_some())) != menu_tracking {
-                menu_tracking = model.menu || model.deletion.is_some() || (model.printing.card.is_some() || model.converting.card.is_some() || model.combining.card.is_some());
-                print!("{}", if menu_tracking { "\x1b[?1003h" } else { "\x1b[?1003l\x1b[?1002h" });
+            let overlay = model.menu
+                || model.sheet
+                || model.editor.is_some()
+                || model.deletion.is_some()
+                || model.prompts.question.is_some()
+                || (model.printing.card.is_some()
+                    || model.converting.card.is_some()
+                    || model.combining.card.is_some());
+            if (model.menu
+                || model.deletion.is_some()
+                || (model.printing.card.is_some()
+                    || model.converting.card.is_some()
+                    || model.combining.card.is_some()))
+                != menu_tracking
+            {
+                menu_tracking = model.menu
+                    || model.deletion.is_some()
+                    || (model.printing.card.is_some()
+                        || model.converting.card.is_some()
+                        || model.combining.card.is_some());
+                print!(
+                    "{}",
+                    if menu_tracking {
+                        "\x1b[?1003h"
+                    } else {
+                        "\x1b[?1003l\x1b[?1002h"
+                    }
+                );
                 std::io::Write::flush(&mut std::io::stdout())?;
             }
             let cell_pixels = terminal::cell_pixels();
             model.preview_state.cell = cell_pixels;
-            let place = stage::step(&mut model, &mut graphics, &mut shown, &mut wire, size, overlay, &mut frame)?;
+            let place = stage::step(
+                &mut model,
+                &mut graphics,
+                &mut shown,
+                &mut wire,
+                size,
+                overlay,
+                &mut frame,
+            )?;
             // Keep the previous frame until rows, peek and the first screen's preview body land, at most the slow-source cap.
             let now = std::time::Instant::now();
             let held = hold.hold(&model, now, started);
@@ -273,16 +329,26 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
                     &model,
                     &style.theme,
                     &map,
-                    render::TerminalSize { columns: size.0, lines: size.1 },
+                    render::TerminalSize {
+                        columns: size.0,
+                        lines: size.1,
+                    },
                     started.elapsed(),
                     &mut frame,
                 )?;
                 let writing = changed && (!overlay || model.combining.card.is_some());
                 let (image, take) = frame_image(model.pdf.as_ref(), &graphics.bytes, writing);
-                let transmit = if take { std::mem::take(&mut graphics.transmit) } else { Vec::new() };
+                let transmit = if take {
+                    std::mem::take(&mut graphics.transmit)
+                } else {
+                    Vec::new()
+                };
                 // Lowercase d=i drops the placements and keeps kitty's stored copy, so a redraw never re-sends the picture.
                 if changed && graphics.protocol == graphics::Protocol::Kitty {
-                    tmux::write_graphics(&mut std::io::stdout().lock(), b"\x1b_Ga=d,d=i,i=42,q=2\x1b\\")?;
+                    tmux::write_graphics(
+                        &mut std::io::stdout().lock(),
+                        b"\x1b_Ga=d,d=i,i=42,q=2\x1b\\",
+                    )?;
                     std::io::Write::flush(&mut std::io::stdout())?;
                 }
                 if writing && !image.is_empty() {
@@ -297,12 +363,21 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
                 hold.mark_painted();
             }
             // A held frame's deadline may cut the input wait short, never lengthen it.
-            let input_wait = wait::poll_wait_ms(terminal.decoder.waiting(), last_input.elapsed(), timeout);
-            let input_wait = terminal.decoder.negotiation.wait_ms(std::time::Instant::now(), input_wait);
+            let input_wait =
+                wait::poll_wait_ms(terminal.decoder.waiting(), last_input.elapsed(), timeout);
+            let input_wait = terminal
+                .decoder
+                .negotiation
+                .wait_ms(std::time::Instant::now(), input_wait);
             let now = std::time::Instant::now();
             let input_wait = hold.wait_ms(&model, now, started, input_wait);
-            if std::mem::take(&mut model.parity17.suspend) { terminal.request_suspend(); }
-            let bytes = terminal.read(wire.wake_fd(), wait::next_wait_ms(&model, size, now, input_wait))?;
+            if std::mem::take(&mut model.parity17.suspend) {
+                terminal.request_suspend();
+            }
+            let bytes = terminal.read(
+                wire.wake_fd(),
+                wait::next_wait_ms(&model, size, now, input_wait),
+            )?;
             if terminal.take_resumed() {
                 frame.clear();
                 keycaps.resume();
@@ -311,8 +386,15 @@ pub fn run(path: Option<&str>, select: Option<&str>, options: &cwd::Options) -> 
             if !bytes.is_empty() {
                 last_input = std::time::Instant::now();
             }
-            for key in terminal.decode(&bytes, wait::escape_due(bytes.is_empty(), last_input.elapsed(), timeout))? {
-                let key = if model.editor.is_some() { std::borrow::Cow::Borrowed(&key) } else { key.for_action() };
+            for key in terminal.decode(
+                &bytes,
+                wait::escape_due(bytes.is_empty(), last_input.elapsed(), timeout),
+            )? {
+                let key = if model.editor.is_some() {
+                    std::borrow::Cow::Borrowed(&key)
+                } else {
+                    key.for_action()
+                };
                 if let Err(e) = actions::key(&mut model, &key, &map, &mut wire) {
                     model.fail_io(&e);
                 }
@@ -367,9 +449,9 @@ fn launch_notice(settled: Result<(), String>, unreadable: bool, held: bool) -> O
 mod launch_notice_tests;
 
 #[cfg(test)]
-mod parity17_tests;
-#[cfg(test)]
 mod gone_tests;
+#[cfg(test)]
+mod parity17_tests;
 
 #[cfg(test)]
 mod cells_hig_tests;

@@ -1,7 +1,7 @@
 // The clipboard owner: a source offering every type and holding the selection until cancelled or lost.
 use super::control::{self, next_event, ROUNDTRIP_MS};
-use super::protocol::*;
 use super::format;
+use super::protocol::*;
 use super::wire::{self, Conn};
 use std::collections::HashMap;
 use std::os::fd::AsRawFd;
@@ -107,7 +107,11 @@ pub fn serve_owner(owner: &mut Owner) -> Result<(), String> {
                     }
                 }
                 DEVICE_SELECTION | DEVICE_PRIMARY_SELECTION => {
-                    super::watch::retire_offers(&mut owner.conn, &mut offers, super::watch::selected_id(&event.body));
+                    super::watch::retire_offers(
+                        &mut owner.conn,
+                        &mut offers,
+                        super::watch::selected_id(&event.body),
+                    );
                 }
                 _ => {}
             }
@@ -150,7 +154,11 @@ fn write_deadline(fd: std::os::fd::OwnedFd, bytes: &[u8], timeout_ms: u32) {
         if left.is_zero() {
             return;
         }
-        let mut p = PollFd { fd: file.as_raw_fd(), events: POLLOUT, revents: 0 };
+        let mut p = PollFd {
+            fd: file.as_raw_fd(),
+            events: POLLOUT,
+            revents: 0,
+        };
         if unsafe { poll(&mut p, 1, left.as_millis().min(u32::MAX as u128) as c_int) } <= 0 {
             return;
         }

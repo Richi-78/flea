@@ -66,7 +66,7 @@ fn u01_fix2_same_content_save_during_probe_publishes_stable_snapshot() {
         let updates = service.subscribe();
         assert_eq!(updates.recv_blocking().unwrap().fonts.base, 12);
         fixture.write(
-            &root.join(".config/omarchy/shell.toml"),
+            &root.join(".local/state/flea/theme/shell.toml"),
             "[font]\nbase-size=16\n",
         );
         let font = root.join(".config/fontconfig/fonts.conf");
@@ -113,7 +113,7 @@ fn u01_fix2_same_content_save_during_probe_publishes_stable_snapshot() {
     let fixture = Fixture::new("same-save");
     let root = fixture.path();
     fixture.write(
-        &root.join(".config/omarchy/shell.toml"),
+        &root.join(".local/state/flea/theme/shell.toml"),
         "[font]\nbase-size=12\n",
     );
     fixture.write(&root.join(".config/fontconfig/fonts.conf"), "font-a");

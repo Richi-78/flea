@@ -16,23 +16,46 @@ fn every_mirrored_sentence_is_the_catalog_text_or_its_omarchy_word() {
         ("omarchy:shell.dock.open", "Open"),
     ];
     for (key, english) in ENGLISH {
-        let value = doc.get(key).and_then(Json::as_str).unwrap_or_else(|| panic!("{key} missing from the catalog"));
-        let resolved = words.iter().find(|(r, _)| *r == value).map_or(value, |(_, w)| *w);
+        let value = doc
+            .get(key)
+            .and_then(Json::as_str)
+            .unwrap_or_else(|| panic!("{key} missing from the catalog"));
+        let resolved = words
+            .iter()
+            .find(|(r, _)| *r == value)
+            .map_or(value, |(_, w)| *w);
         assert_eq!(resolved, *english, "{key}");
     }
     for (key, one, other) in ENGLISH_PLURAL {
-        let value = doc.get(key).unwrap_or_else(|| panic!("{key} missing from the catalog"));
-        assert_eq!(value.get("one").and_then(Json::as_str), Some(*one), "{key} one");
-        assert_eq!(value.get("other").and_then(Json::as_str), Some(*other), "{key} other");
+        let value = doc
+            .get(key)
+            .unwrap_or_else(|| panic!("{key} missing from the catalog"));
+        assert_eq!(
+            value.get("one").and_then(Json::as_str),
+            Some(*one),
+            "{key} one"
+        );
+        assert_eq!(
+            value.get("other").and_then(Json::as_str),
+            Some(*other),
+            "{key} other"
+        );
     }
 }
 
 #[test]
 fn every_catalog_key_under_the_device_prefix_is_mirrored() {
     let doc = catalog();
-    let keys: Vec<&str> = doc.as_object().unwrap().iter().map(|(k, _)| k.as_str()).filter(|k| k.starts_with("device.")).collect();
+    let keys: Vec<&str> = doc
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(k, _)| k.as_str())
+        .filter(|k| k.starts_with("device."))
+        .collect();
     for key in &keys {
-        let mirrored = ENGLISH.iter().any(|(k, _)| k == key) || ENGLISH_PLURAL.iter().any(|(k, _, _)| k == key);
+        let mirrored = ENGLISH.iter().any(|(k, _)| k == key)
+            || ENGLISH_PLURAL.iter().any(|(k, _, _)| k == key);
         assert!(mirrored, "{key} has no mirror");
     }
     assert_eq!(keys.len(), ENGLISH.len() + ENGLISH_PLURAL.len());

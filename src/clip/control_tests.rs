@@ -71,7 +71,15 @@ fn the_ext_manager_owns_and_serves_every_type_until_cancelled() {
     }
     assert_eq!(selected, Some(6));
     // Written out by hand, so a wrong row in format::payloads cannot agree with itself.
-    let want = [format::FLEA, format::GNOME, format::URILIST, format::PLAIN_UTF8, format::PLAIN, format::UTF8_STRING, format::KDE_CUT];
+    let want = [
+        format::FLEA,
+        format::GNOME,
+        format::URILIST,
+        format::PLAIN_UTF8,
+        format::PLAIN,
+        format::UTF8_STRING,
+        format::KDE_CUT,
+    ];
     assert_eq!(offers, want, "every type is offered, the cut one included");
     conn.send(8, 0, &[], &[]).unwrap();
     // Every type is then asked for and its bytes checked.
@@ -216,13 +224,31 @@ fn get_reads_the_token_then_the_files() {
     fake_hello(&mut conn, &[(wire::EXT_MANAGER, 1)]);
     let _ = expect(&mut conn, 2, REGISTRY_BIND);
     let _ = expect(&mut conn, 2, REGISTRY_BIND);
-    fake_selection(&mut conn, 6, &[format::FLEA, format::GNOME, format::URILIST, format::KDE_CUT]);
+    fake_selection(
+        &mut conn,
+        6,
+        &[
+            format::FLEA,
+            format::GNOME,
+            format::URILIST,
+            format::KDE_CUT,
+        ],
+    );
     let mut answers = HashMap::new();
     answers.insert(format::FLEA.to_string(), format::build_flea("copy", &token));
-    answers.insert(format::GNOME.to_string(), format::build_gnome("copy", &["/tmp/a.txt".to_string()]));
-    answers.insert(format::URILIST.to_string(), format::build_urilist(&["/tmp/a.txt".to_string()]));
+    answers.insert(
+        format::GNOME.to_string(),
+        format::build_gnome("copy", &["/tmp/a.txt".to_string()]),
+    );
+    answers.insert(
+        format::URILIST.to_string(),
+        format::build_urilist(&["/tmp/a.txt".to_string()]),
+    );
     let asked = serve_receives(&mut conn, &answers);
-    assert_eq!(asked, vec![format::FLEA.to_string(), format::GNOME.to_string()]);
+    assert_eq!(
+        asked,
+        vec![format::FLEA.to_string(), format::GNOME.to_string()]
+    );
     worker.join().unwrap();
 }
 
@@ -271,11 +297,17 @@ fn clear_with_a_stale_token_leaves_the_selection() {
     let _ = expect(&mut conn, 2, REGISTRY_BIND);
     fake_selection(&mut conn, 6, &[format::FLEA]);
     let mut answers = HashMap::new();
-    answers.insert(format::FLEA.to_string(), format::build_flea("copy", "ab12cd34ab12cd34ab12cd34ab12cd34"));
+    answers.insert(
+        format::FLEA.to_string(),
+        format::build_flea("copy", "ab12cd34ab12cd34ab12cd34ab12cd34"),
+    );
     let asked = serve_receives(&mut conn, &answers);
     assert_eq!(asked, vec![format::FLEA.to_string()]);
     // No set_selection with a null source follows: the client drops the connection instead.
-    assert!(conn.next_raw(TEST_READ_MS).unwrap().is_none(), "a stale token must clear nothing");
+    assert!(
+        conn.next_raw(TEST_READ_MS).unwrap().is_none(),
+        "a stale token must clear nothing"
+    );
     worker.join().unwrap();
 }
 
@@ -325,12 +357,24 @@ fn a_source_past_the_read_cap_is_named_in_plain_words() {
         let mut conn = Conn::connect_to(&path).unwrap();
         let mut failed = None;
         let got = get_files_with(&mut conn, |conn, offer, mime| {
-            let result = crate::clip::receive::receive_type_capped(conn, offer, mime, TEST_READ_MS, SMALL_CAP);
-            if let Err(error) = &result { failed = Some(error.clone()); }
+            let result = crate::clip::receive::receive_type_capped(
+                conn,
+                offer,
+                mime,
+                TEST_READ_MS,
+                SMALL_CAP,
+            );
+            if let Err(error) = &result {
+                failed = Some(error.clone());
+            }
             result
-        }).unwrap();
+        })
+        .unwrap();
         assert_eq!(got.op, "none", "an unreadable selection is none");
-        assert_eq!(failed.as_deref(), Some("the clipboard holds more than 1 MiB, so it was not read"));
+        assert_eq!(
+            failed.as_deref(),
+            Some("the clipboard holds more than 1 MiB, so it was not read")
+        );
     });
     let stream = crate::clip::testutil::accept(&listener, watchdog()).unwrap();
     let mut conn = over(stream);
@@ -357,8 +401,14 @@ fn a_source_that_never_closes_hits_the_timeout() {
     let (_dir, listener, path) = serve("clip-hung");
     let worker = std::thread::spawn(move || {
         let mut conn = Conn::connect_to(&path).unwrap();
-        let got = get_files_with(&mut conn, |conn, offer, mime| receive_type_with(conn, offer, mime, HUNG_READ_MS)).unwrap();
-        assert_eq!(got.op, "none", "an unreadable selection is none, not a hang");
+        let got = get_files_with(&mut conn, |conn, offer, mime| {
+            receive_type_with(conn, offer, mime, HUNG_READ_MS)
+        })
+        .unwrap();
+        assert_eq!(
+            got.op, "none",
+            "an unreadable selection is none, not a hang"
+        );
     });
     let stream = crate::clip::testutil::accept(&listener, watchdog()).unwrap();
     let mut conn = over(stream);

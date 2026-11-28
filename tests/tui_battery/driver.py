@@ -78,7 +78,7 @@ def palette(boards):
 
 
 def private_theme(fx, colors):
-    path = fx / "home/.local/state/omarchy/current/theme/colors.toml"
+    path = fx / "state/flea/theme/colors.toml"
     path.parent.mkdir(parents=True)
     values = dict(colors, background=colors["bg"], foreground=colors["fg"], urgent=colors["error"])
     path.write_text("\n".join(f'{key} = "{value}"' for key, value in values.items()) + "\n")

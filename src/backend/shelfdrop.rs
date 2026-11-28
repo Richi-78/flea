@@ -2,7 +2,9 @@
 // the transfer engine the rest of the app uses runs it; rule 3: the pile changes only on completion.
 use crate::backend::collide::{Ask, Policy};
 use crate::backend::opsdispatch::Ops;
-use crate::backend::opsreq::{op_err, run_transfer_checked, transferstarted_line, usable_dest, OpMsg};
+use crate::backend::opsreq::{
+    op_err, run_transfer_checked, transferstarted_line, usable_dest, OpMsg,
+};
 use crate::backend::proto::error_line;
 use crate::backend::undo::Entry;
 use crate::shelf::{now_ms, Shelf};
@@ -52,7 +54,12 @@ fn start_from(
     let policy = collide.policy(ops.question.take(), &landing);
     let dest = landing;
     let (id, cancel) = ops.claim_transfer();
-    writeln!(out, "{}", transferstarted_line(id, redeemed.paths.len(), redeemed.moving)).ok();
+    writeln!(
+        out,
+        "{}",
+        transferstarted_line(id, redeemed.paths.len(), redeemed.moving)
+    )
+    .ok();
     // The client sent only the token, so the shelf's own entries are named for its eject check.
     let mut roots = redeemed.paths.clone();
     roots.push(dest.to_string_lossy().into_owned());
@@ -110,8 +117,27 @@ fn run_and_settle(
         }
     });
     // The guard owns the join, because a JoinHandle dropped any other way only detaches its thread.
-    let _terminal = Terminal { tx: done_tx, held: Arc::clone(&held), forward: Some(forward), id, total, moving };
-    run_transfer_checked(id, moving, paths, dest, cancel, mine, crate::backend::opsreq::TransferChecks { selection: None, destination: None, collision: policy });
+    let _terminal = Terminal {
+        tx: done_tx,
+        held: Arc::clone(&held),
+        forward: Some(forward),
+        id,
+        total,
+        moving,
+    };
+    run_transfer_checked(
+        id,
+        moving,
+        paths,
+        dest,
+        cancel,
+        mine,
+        crate::backend::opsreq::TransferChecks {
+            selection: None,
+            destination: None,
+            collision: policy,
+        },
+    );
 }
 
 // A guard, because the engine runs on this thread and a panic there unwinds past any send after it.
@@ -144,7 +170,11 @@ impl Drop for Terminal {
             skipped: 0,
             cancelled: false,
             entry: Entry {
-                op: if self.moving { "move".to_string() } else { "copy".to_string() },
+                op: if self.moving {
+                    "move".to_string()
+                } else {
+                    "copy".to_string()
+                },
                 steps: Vec::new(),
             },
             retry: Vec::new(),
@@ -188,9 +218,19 @@ mod tests {
         let mut ops = Ops::new(tx);
         let _claim = ops.claim_transfer();
         let mut out = Vec::new();
-        start(&mut out, &mut ops, "token", "/d", Ask::parse(r#"{"c":"transfer"}"#));
+        start(
+            &mut out,
+            &mut ops,
+            "token",
+            "/d",
+            Ask::parse(r#"{"c":"transfer"}"#),
+        );
         let line = String::from_utf8(out).unwrap();
-        assert!(line.contains(r#""msg":"an operation is already running""#), "{}", line);
+        assert!(
+            line.contains(r#""msg":"an operation is already running""#),
+            "{}",
+            line
+        );
     }
 
     #[test]
@@ -243,15 +283,28 @@ mod tests {
 
     #[test]
     fn only_what_the_engine_moved_leaves_the_pile() {
-        let paths = vec!["/p/one".to_string(), "/p/two".to_string(), "/p/three".to_string()];
+        let paths = vec![
+            "/p/one".to_string(),
+            "/p/two".to_string(),
+            "/p/three".to_string(),
+        ];
         let reported = vec![(0, true), (1, false), (2, true)];
-        assert_eq!(moved_paths(&reported, &paths, true), vec!["/p/one", "/p/three"],
-                   "the one that failed stays on the shelf");
-        assert!(moved_paths(&reported, &paths, false).is_empty(),
-                "a copy leaves every reference where it was");
-        assert!(moved_paths(&[], &paths, true).is_empty(),
-                "an engine that reported nothing settles nothing");
-        assert!(moved_paths(&[(9, true)], &paths, true).is_empty(),
-                "and an index past the end names no entry");
+        assert_eq!(
+            moved_paths(&reported, &paths, true),
+            vec!["/p/one", "/p/three"],
+            "the one that failed stays on the shelf"
+        );
+        assert!(
+            moved_paths(&reported, &paths, false).is_empty(),
+            "a copy leaves every reference where it was"
+        );
+        assert!(
+            moved_paths(&[], &paths, true).is_empty(),
+            "an engine that reported nothing settles nothing"
+        );
+        assert!(
+            moved_paths(&[(9, true)], &paths, true).is_empty(),
+            "and an index past the end names no entry"
+        );
     }
 }

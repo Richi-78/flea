@@ -25,7 +25,9 @@ const MIX_SHIFT_C: u32 = 32;
 
 // One round of the specification's mixing step.
 fn round(acc: u64, lane: u64) -> u64 {
-    acc.wrapping_add(lane.wrapping_mul(P2)).rotate_left(ROUND_ROTATE).wrapping_mul(P1)
+    acc.wrapping_add(lane.wrapping_mul(P2))
+        .rotate_left(ROUND_ROTATE)
+        .wrapping_mul(P1)
 }
 
 // The merge round that folds one lane back into the accumulator.
@@ -51,7 +53,11 @@ pub fn hash(bytes: &[u8]) -> u64 {
             at += STRIPE;
         }
         let [r1, r2, r3, r4] = CONVERGE_ROTATES;
-        acc = v1.rotate_left(r1).wrapping_add(v2.rotate_left(r2)).wrapping_add(v3.rotate_left(r3)).wrapping_add(v4.rotate_left(r4));
+        acc = v1
+            .rotate_left(r1)
+            .wrapping_add(v2.rotate_left(r2))
+            .wrapping_add(v3.rotate_left(r3))
+            .wrapping_add(v4.rotate_left(r4));
         acc = merge(merge(merge(merge(acc, v1), v2), v3), v4);
     } else {
         acc = P5;
@@ -59,13 +65,23 @@ pub fn hash(bytes: &[u8]) -> u64 {
     acc = acc.wrapping_add(bytes.len() as u64);
     while at + LANE <= bytes.len() {
         acc ^= round(0, lane_at(bytes, at));
-        acc = acc.rotate_left(LANE_ROTATE).wrapping_mul(P1).wrapping_add(P4);
+        acc = acc
+            .rotate_left(LANE_ROTATE)
+            .wrapping_mul(P1)
+            .wrapping_add(P4);
         at += LANE;
     }
     if at + HALF_LANE <= bytes.len() {
-        let word = u32::from_le_bytes(bytes[at..at + HALF_LANE].try_into().unwrap_or([0; HALF_LANE]));
+        let word = u32::from_le_bytes(
+            bytes[at..at + HALF_LANE]
+                .try_into()
+                .unwrap_or([0; HALF_LANE]),
+        );
         acc ^= u64::from(word).wrapping_mul(P1);
-        acc = acc.rotate_left(HALF_LANE_ROTATE).wrapping_mul(P2).wrapping_add(P3);
+        acc = acc
+            .rotate_left(HALF_LANE_ROTATE)
+            .wrapping_mul(P2)
+            .wrapping_add(P3);
         at += HALF_LANE;
     }
     while at < bytes.len() {

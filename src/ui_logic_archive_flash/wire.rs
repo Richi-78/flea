@@ -4,7 +4,11 @@ use crate::jsondoc::Json;
 
 // Sample input: two paths to 7z with the menu id riding along.
 pub fn compress_request(paths: &[&str], dest: &str, format: &str, menu_id: u64) -> String {
-    let paths = paths.iter().map(|path| format!("\"{}\"", escape(path))).collect::<Vec<_>>().join(",");
+    let paths = paths
+        .iter()
+        .map(|path| format!("\"{}\"", escape(path)))
+        .collect::<Vec<_>>()
+        .join(",");
     format!(
         "{{\"c\":\"archive\",\"op\":\"compress\",\"paths\":[{paths}],\"dest\":\"{}\",\"format\":\"{format}\",\"menuId\":{menu_id}}}",
         escape(dest)
@@ -20,7 +24,11 @@ pub fn compress_password_request(
     encrypt_names: bool,
     menu_id: u64,
 ) -> String {
-    let paths = paths.iter().map(|path| format!("\"{}\"", escape(path))).collect::<Vec<_>>().join(",");
+    let paths = paths
+        .iter()
+        .map(|path| format!("\"{}\"", escape(path)))
+        .collect::<Vec<_>>()
+        .join(",");
     let encrypt = if encrypt_names { "true" } else { "false" };
     format!(
         "{{\"c\":\"archive\",\"op\":\"compress\",\"paths\":[{paths}],\"dest\":\"{}\",\"format\":\"{format}\",\"password\":\"{}\",\"encryptNames\":{encrypt},\"menuId\":{menu_id}}}",
@@ -59,7 +67,14 @@ pub fn flash_targets_request(image: &str) -> String {
 }
 
 // Sample input: the identity fields ride the flash request so the backend re-checks the drive it showed.
-pub fn flash_request(id: u64, image: &str, dev: &str, seq: u64, serial: &str, bytes: u64) -> String {
+pub fn flash_request(
+    id: u64,
+    image: &str,
+    dev: &str,
+    seq: u64,
+    serial: &str,
+    bytes: u64,
+) -> String {
     format!(
         "{{\"c\":\"flash\",\"id\":{id},\"image\":\"{}\",\"dev\":\"{}\",\"seq\":{seq},\"serial\":\"{}\",\"bytes\":{bytes}}}",
         escape(image),
@@ -75,15 +90,26 @@ pub fn flash_cancel_request(id: u64) -> String {
 
 // Sample input: ejecting names the drive and its sequence.
 pub fn flash_eject_request(dev: &str, seq: u64) -> String {
-    format!("{{\"c\":\"flasheject\",\"dev\":\"{}\",\"seq\":{seq}}}", escape(dev))
+    format!(
+        "{{\"c\":\"flasheject\",\"dev\":\"{}\",\"seq\":{seq}}}",
+        escape(dev)
+    )
 }
 
 fn text(reply: &Json, key: &str) -> String {
-    reply.get(key).and_then(Json::as_str).unwrap_or("").to_string()
+    reply
+        .get(key)
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .to_string()
 }
 
 fn number(reply: &Json, key: &str) -> u64 {
-    reply.get(key).and_then(Json::as_f64).map(|n| n as u64).unwrap_or(0)
+    reply
+        .get(key)
+        .and_then(Json::as_f64)
+        .map(|n| n as u64)
+        .unwrap_or(0)
 }
 
 fn flag(reply: &Json, key: &str) -> bool {
@@ -178,7 +204,11 @@ pub struct FlashStarted {
 
 // Sample input: {"t":"flashstarted","id":31,"total":124623257600,"known":true}.
 pub fn parse_flashstarted(reply: &Json) -> FlashStarted {
-    FlashStarted { id: number(reply, "id"), total: number(reply, "total"), known: flag(reply, "known") }
+    FlashStarted {
+        id: number(reply, "id"),
+        total: number(reply, "total"),
+        known: flag(reply, "known"),
+    }
 }
 
 /// One progress sample: the phase, the bytes the drive took and the permille share.
@@ -273,5 +303,8 @@ pub struct FlashEject {
 
 // Sample input: {"t":"flasheject","ok":true,"err":""}.
 pub fn parse_flasheject(reply: &Json) -> FlashEject {
-    FlashEject { ok: flag(reply, "ok"), err: text(reply, "err") }
+    FlashEject {
+        ok: flag(reply, "ok"),
+        err: text(reply, "err"),
+    }
 }

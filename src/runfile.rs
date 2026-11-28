@@ -157,7 +157,9 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     }
     if args.get(1).map(String::as_str) == Some("--run") {
         if args.len() == 8 {
-            if let Some(id) = crate::runid::FileId::parse(&args[3], &args[4], &args[5], &args[6], &args[7]) {
+            if let Some(id) =
+                crate::runid::FileId::parse(&args[3], &args[4], &args[5], &args[6], &args[7])
+            {
                 return Some(run(&args[2], &id));
             }
         }
@@ -165,7 +167,9 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     }
     if args.get(1).map(String::as_str) == Some("--run-terminal") {
         if args.len() == 8 {
-            if let Some(id) = crate::runid::FileId::parse(&args[3], &args[4], &args[5], &args[6], &args[7]) {
+            if let Some(id) =
+                crate::runid::FileId::parse(&args[3], &args[4], &args[5], &args[6], &args[7])
+            {
                 return Some(run_in_terminal(&args[2], &id));
             }
         }
@@ -179,7 +183,9 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     }
     if args.get(1).map(String::as_str) == Some("--open-handler") {
         if args.len() == 9 {
-            if let Some(id) = crate::runid::FileId::parse(&args[4], &args[5], &args[6], &args[7], &args[8]) {
+            if let Some(id) =
+                crate::runid::FileId::parse(&args[4], &args[5], &args[6], &args[7], &args[8])
+            {
                 return Some(open_handler(&args[2], &args[3], &id));
             }
         }
@@ -189,7 +195,10 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
 }
 
 fn parent_of(target: &Path) -> PathBuf {
-    target.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("/"))
+    target
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("/"))
 }
 
 // Some(exit) when the target must not start at all, None when the card may ask for it.
@@ -282,8 +291,15 @@ pub fn run_in_terminal(path: &str, expect: &crate::runid::FileId) -> i32 {
 }
 
 // The ask line flea --open prints on its run answer: the kind, the desktop handler's id and own Name (empty for none), the R3 identity and the resolved target.
-pub fn ask_line(kind: Kind, handler: Option<&(String, String)>, id: &crate::runid::FileId, target: &Path) -> String {
-    let (handler_id, handler_name) = handler.map(|(i, n)| (i.as_str(), n.as_str())).unwrap_or_default();
+pub fn ask_line(
+    kind: Kind,
+    handler: Option<&(String, String)>,
+    id: &crate::runid::FileId,
+    target: &Path,
+) -> String {
+    let (handler_id, handler_name) = handler
+        .map(|(i, n)| (i.as_str(), n.as_str()))
+        .unwrap_or_default();
     format!(
         r#"{{"ask":"run","kind":"{}","size":{},"handlerId":"{}","handlerName":"{}","dev":"{}","ino":"{}","mtimeS":{},"mtimeNs":{},"target":"{}"}}"#,
         kind_name(kind),

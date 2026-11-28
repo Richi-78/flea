@@ -267,14 +267,25 @@ fn tui_office_r3_handoff_keeps_the_page_image() {
         let output = std::process::Command::new("/usr/bin/setsid")
             .arg("-w")
             .arg(std::env::current_exe().unwrap())
-            .args(["--exact", "tui::office::page_tests::tui_office_r3_handoff_keeps_the_page_image", "--nocapture"])
+            .args([
+                "--exact",
+                "tui::office::page_tests::tui_office_r3_handoff_keeps_the_page_image",
+                "--nocapture",
+            ])
             .env(CHILD, "1")
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success(), "{stdout}{}", String::from_utf8_lossy(&output.stderr));
-        assert!(stdout.contains("OFFICE_HANDOFF_ASSERTIONS_PASSED"), "the isolated assertion path did not run: {stdout}");
+        assert!(
+            output.status.success(),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            stdout.contains("OFFICE_HANDOFF_ASSERTIONS_PASSED"),
+            "the isolated assertion path did not run: {stdout}"
+        );
         return;
     }
     let root = Fixture::new();

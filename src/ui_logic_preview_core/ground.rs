@@ -56,14 +56,23 @@ impl Ground {
             };
         }
         match event {
-            Pointer::Press { button: Button::Left, clicks } => {
+            Pointer::Press {
+                button: Button::Left,
+                clicks,
+            } => {
                 self.close_armed = !inside && clicks == 1;
                 Effect::Swallow
             }
             Pointer::Press { .. } => Effect::Swallow,
-            Pointer::Release { button: Button::Left } => {
+            Pointer::Release {
+                button: Button::Left,
+            } => {
                 let close = std::mem::take(&mut self.close_armed) && !inside;
-                if close { Effect::Close } else { Effect::Swallow }
+                if close {
+                    Effect::Close
+                } else {
+                    Effect::Swallow
+                }
             }
             Pointer::Release { .. } | Pointer::Wheel | Pointer::Pinch => Effect::Swallow,
             Pointer::Move => Effect::RevealStrip,
@@ -71,5 +80,7 @@ impl Ground {
     }
 
     // A closed overlay keeps no shield: the first click after it reaches the listing again.
-    pub fn reset(&mut self) { *self = Self::default(); }
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
 }

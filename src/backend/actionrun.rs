@@ -1,7 +1,7 @@
 // An action has one process group per invocation and a bounded merged stdout and stderr tail.
-use flea::bytename::ExactText as _;
 use super::actions::Action;
 use super::opsreq::{OpMsg, PROGRESS_EVERY};
+use flea::bytename::ExactText as _;
 use std::io::Read;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;

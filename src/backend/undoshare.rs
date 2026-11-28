@@ -69,33 +69,63 @@ impl Shared {
 // Created owner-only and re-read rather than trusted, so a planted symlink loses like manifestdir.
 fn validate_dir(dir: &Path) -> Result<(), String> {
     if dir.as_os_str().is_empty() {
-        return Err("the shared undo directory is empty, so undo stays in this process".to_string());
+        return Err(
+            "the shared undo directory is empty, so undo stays in this process".to_string(),
+        );
     }
     match dir.symlink_metadata() {
         Ok(_) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::DirBuilder::new().recursive(true).mode(DIR_MODE).create(dir).map_err(|e| {
-                format!("{} could not be created, so undo stays in this process ({:?})", dir.display(), e.kind())
-            })?;
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(DIR_MODE)
+                .create(dir)
+                .map_err(|e| {
+                    format!(
+                        "{} could not be created, so undo stays in this process ({:?})",
+                        dir.display(),
+                        e.kind()
+                    )
+                })?;
         }
         Err(e) => {
-            return Err(format!("{} could not be read, so undo stays in this process ({:?})", dir.display(), e.kind()))
+            return Err(format!(
+                "{} could not be read, so undo stays in this process ({:?})",
+                dir.display(),
+                e.kind()
+            ))
         }
     }
     let meta = dir.symlink_metadata().map_err(|e| {
-        format!("{} could not be re-read, so undo stays in this process ({:?})", dir.display(), e.kind())
+        format!(
+            "{} could not be re-read, so undo stays in this process ({:?})",
+            dir.display(),
+            e.kind()
+        )
     })?;
     if meta.file_type().is_symlink() {
-        return Err(format!("{} is a symbolic link, so undo stays in this process", dir.display()));
+        return Err(format!(
+            "{} is a symbolic link, so undo stays in this process",
+            dir.display()
+        ));
     }
     if !meta.is_dir() {
-        return Err(format!("{} is not a directory, so undo stays in this process", dir.display()));
+        return Err(format!(
+            "{} is not a directory, so undo stays in this process",
+            dir.display()
+        ));
     }
     if meta.uid() != current_uid() {
-        return Err(format!("{} is not owned by this user, so undo stays in this process", dir.display()));
+        return Err(format!(
+            "{} is not owned by this user, so undo stays in this process",
+            dir.display()
+        ));
     }
     if meta.permissions().mode() & 0o077 != 0 {
-        return Err(format!("{} is accessible to group or others, so undo stays in this process", dir.display()));
+        return Err(format!(
+            "{} is accessible to group or others, so undo stays in this process",
+            dir.display()
+        ));
     }
     Ok(())
 }
@@ -119,7 +149,10 @@ pub(crate) struct Doc {
     pub job_gen: u64,
 }
 
-pub(crate) enum PushResult { Stored, TooBig }
+pub(crate) enum PushResult {
+    Stored,
+    TooBig,
+}
 
 fn empty_doc() -> Doc {
     Doc {
@@ -142,37 +175,57 @@ fn load(shared: &Shared) -> Result<Doc, ()> {
         Ok(meta) => meta,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(empty_doc()),
         Err(e) => {
-            diagnostic(format_args!("the shared undo journal could not be read ({:?}), so it was ignored", e.kind()));
+            diagnostic(format_args!(
+                "the shared undo journal could not be read ({:?}), so it was ignored",
+                e.kind()
+            ));
             return ignored(shared);
         }
     };
     if meta.file_type().is_symlink() {
-        diagnostic(format_args!("the shared undo journal is a symbolic link, so it was ignored"));
+        diagnostic(format_args!(
+            "the shared undo journal is a symbolic link, so it was ignored"
+        ));
         return ignored(shared);
     }
     if !meta.is_file() {
-        diagnostic(format_args!("the shared undo journal is not a regular file, so it was ignored"));
+        diagnostic(format_args!(
+            "the shared undo journal is not a regular file, so it was ignored"
+        ));
         return ignored(shared);
     }
     if meta.uid() != current_uid() {
-        diagnostic(format_args!("the shared undo journal is not owned by this user, so it was ignored"));
+        diagnostic(format_args!(
+            "the shared undo journal is not owned by this user, so it was ignored"
+        ));
         return ignored(shared);
     }
     let file = match std::fs::File::open(&path) {
         Ok(file) => file,
         Err(e) => {
-            diagnostic(format_args!("the shared undo journal could not be read ({:?}), so it was ignored", e.kind()));
+            diagnostic(format_args!(
+                "the shared undo journal could not be read ({:?}), so it was ignored",
+                e.kind()
+            ));
             return ignored(shared);
         }
     };
     let mut bytes = Vec::new();
     use std::io::Read as _;
-    if file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes).is_err() {
-        diagnostic(format_args!("the shared undo journal could not be read, so it was ignored"));
+    if file
+        .take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .is_err()
+    {
+        diagnostic(format_args!(
+            "the shared undo journal could not be read, so it was ignored"
+        ));
         return ignored(shared);
     }
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        diagnostic(format_args!("the shared undo journal is oversized, so it was ignored"));
+        diagnostic(format_args!(
+            "the shared undo journal is oversized, so it was ignored"
+        ));
         return ignored(shared);
     }
     #[cfg(test)]
@@ -180,7 +233,9 @@ fn load(shared: &Shared) -> Result<Doc, ()> {
     let text = match String::from_utf8(bytes) {
         Ok(text) => text,
         Err(_) => {
-            diagnostic(format_args!("the shared undo journal is not valid UTF-8, so it was ignored"));
+            diagnostic(format_args!(
+                "the shared undo journal is not valid UTF-8, so it was ignored"
+            ));
             return ignored(shared);
         }
     };
@@ -188,7 +243,9 @@ fn load(shared: &Shared) -> Result<Doc, ()> {
         Read::Doc(doc) => Ok(doc),
         Read::Newer => Err(()),
         Read::Malformed => {
-            diagnostic(format_args!("the shared undo journal is malformed, so it was ignored"));
+            diagnostic(format_args!(
+                "the shared undo journal is malformed, so it was ignored"
+            ));
             Err(())
         }
     }
@@ -197,7 +254,9 @@ fn load(shared: &Shared) -> Result<Doc, ()> {
 // Exclusive temp plus rename last, so a reader sees a complete file or none at all.
 fn store(shared: &Shared, text: &str) -> Result<(), String> {
     let dest = shared.journal_path();
-    let tmp = shared.dir.join(format!("{}.{}.tmp", JOURNAL_FILE, std::process::id()));
+    let tmp = shared
+        .dir
+        .join(format!("{}.{}.tmp", JOURNAL_FILE, std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -205,7 +264,12 @@ fn store(shared: &Shared, text: &str) -> Result<(), String> {
         .mode(0o600)
         .custom_flags(crate::oflags::O_NOFOLLOW)
         .open(&tmp)
-        .map_err(|e| format!("the shared undo journal could not be written ({:?})", e.kind()))?;
+        .map_err(|e| {
+            format!(
+                "the shared undo journal could not be written ({:?})",
+                e.kind()
+            )
+        })?;
     use std::io::Write;
     #[cfg(test)]
     super::undoprobe::wrote(text.len());
@@ -214,12 +278,19 @@ fn store(shared: &Shared, text: &str) -> Result<(), String> {
         return Err("the undo history could not be saved".to_string());
     }
     drop(file);
-    std::fs::rename(&tmp, &dest)
-        .map_err(|e| format!("the shared undo journal could not be published ({:?})", e.kind()))
+    std::fs::rename(&tmp, &dest).map_err(|e| {
+        format!(
+            "the shared undo journal could not be published ({:?})",
+            e.kind()
+        )
+    })
 }
 
 // One walk of the document for the whole batch of moves, however many there are.
-fn rebase_doc<'a>(doc: &mut Doc, pairs: impl IntoIterator<Item = (&'a ItemIdentity, &'a ItemIdentity)>) {
+fn rebase_doc<'a>(
+    doc: &mut Doc,
+    pairs: impl IntoIterator<Item = (&'a ItemIdentity, &'a ItemIdentity)>,
+) {
     let map = RebaseMap::new(pairs);
     if map.is_empty() {
         return;
@@ -229,7 +300,9 @@ fn rebase_doc<'a>(doc: &mut Doc, pairs: impl IntoIterator<Item = (&'a ItemIdenti
     }
     for stored in &mut doc.redo {
         if let StoredRedo::Ok(replay) = stored {
-            replay.rebase_with(&mut |identity| map.moved(identity), &mut |identity| map.item(identity));
+            replay.rebase_with(&mut |identity| map.moved(identity), &mut |identity| {
+                map.item(identity)
+            });
         }
     }
 }
@@ -255,10 +328,13 @@ pub(crate) fn push_entry_generation(
     let _guard = lock(shared).map_err(|msg| diagnostic(format_args!("{}", msg)))?;
     // A newer file is unavailable, never rewritten: the caller falls back to memory.
     let mut doc = load(shared)?;
-    rebase_doc(&mut doc, entry.steps.iter().filter_map(|step| match step {
-        Step::Moved { before, after, .. } => Some((before, after)),
-        _ => None,
-    }));
+    rebase_doc(
+        &mut doc,
+        entry.steps.iter().filter_map(|step| match step {
+            Step::Moved { before, after, .. } => Some((before, after)),
+            _ => None,
+        }),
+    );
     doc.undo.push(entry.clone());
     while doc.undo.len() > DEPTH {
         doc.undo.remove(0);
@@ -275,12 +351,18 @@ pub(crate) fn push_entry_generation(
 
 // Every nonce the doc still names, so a journal drops handles for entries it no longer holds.
 pub(crate) fn live_nonces(shared: &Shared) -> Option<std::collections::HashSet<u64>> {
-    let _guard = lock(shared).map_err(|msg| diagnostic(format_args!("{}", msg))).ok()?;
+    let _guard = lock(shared)
+        .map_err(|msg| diagnostic(format_args!("{}", msg)))
+        .ok()?;
     let doc = load(shared).ok()?;
     let mut live = std::collections::HashSet::new();
     for entry in &doc.undo {
         for step in &entry.steps {
-            if let Step::Copied { manifest_nonce: Some(nonce), .. } = step {
+            if let Step::Copied {
+                manifest_nonce: Some(nonce),
+                ..
+            } = step
+            {
                 live.insert(*nonce);
             }
         }
@@ -288,7 +370,11 @@ pub(crate) fn live_nonces(shared: &Shared) -> Option<std::collections::HashSet<u
     for stored in &doc.redo {
         if let StoredRedo::Ok(replay) = stored {
             for (step, _, _) in replay.steps_data().1 {
-                if let Step::Copied { manifest_nonce: Some(nonce), .. } = &step {
+                if let Step::Copied {
+                    manifest_nonce: Some(nonce),
+                    ..
+                } = &step
+                {
                     live.insert(*nonce);
                 }
             }
@@ -317,13 +403,19 @@ pub(crate) fn claim_undo_matching(
     let claimed = doc.undo.pop();
     if claimed.is_some() {
         doc.job_gen = doc.job_gen.wrapping_add(1);
-        store(shared, &Staged::new(&doc).text()).map_err(|msg| diagnostic(format_args!("{}", msg)))?;
+        store(shared, &Staged::new(&doc).text())
+            .map_err(|msg| diagnostic(format_args!("{}", msg)))?;
     }
     Ok(claimed.map(|entry| (entry, doc.push_gen)))
 }
 
 // The entry is spent whether the reversal worked or not; a replay lands only with no push since claim.
-pub(crate) fn finish_undone(shared: &Shared, entry: Option<Entry>, changes: &[(ItemIdentity, ItemIdentity)], claimed_gen: u64) -> Result<(), ()> {
+pub(crate) fn finish_undone(
+    shared: &Shared,
+    entry: Option<Entry>,
+    changes: &[(ItemIdentity, ItemIdentity)],
+    claimed_gen: u64,
+) -> Result<(), ()> {
     let _guard = lock(shared).map_err(|msg| diagnostic(format_args!("{}", msg)))?;
     let mut doc = load(shared)?;
     rebase_doc(&mut doc, changes.iter().map(|(old, new)| (old, new)));
@@ -353,7 +445,11 @@ pub(crate) fn finish_undone(shared: &Shared, entry: Option<Entry>, changes: &[(I
 
 // One constructor for every redo refusal, so the two sentences stay byte-identical.
 fn redo_error(msg: &str) -> FleaError {
-    FleaError { where_: "redo".into(), path: String::new(), msg: msg.into() }
+    FleaError {
+        where_: "redo".into(),
+        path: String::new(),
+        msg: msg.into(),
+    }
 }
 
 pub(crate) fn redo_info(shared: &Shared) -> Result<(String, usize), FleaError> {
@@ -364,9 +460,11 @@ pub(crate) fn redo_info(shared: &Shared) -> Result<(String, usize), FleaError> {
     let doc = load(shared).map_err(|()| redo_error("the undo history could not be read"))?;
     match doc.redo.last() {
         Some(StoredRedo::Ok(replay)) => Ok((replay.op().to_string(), replay.len())),
-        Some(StoredRedo::Err(error)) => {
-            Err(FleaError { where_: "redo".into(), path: error.path.clone(), msg: error.msg.clone() })
-        }
+        Some(StoredRedo::Err(error)) => Err(FleaError {
+            where_: "redo".into(),
+            path: error.path.clone(),
+            msg: error.msg.clone(),
+        }),
         None => Err(redo_error("there is nothing to redo")),
     }
 }
@@ -377,13 +475,19 @@ pub(crate) fn claim_redo(shared: &Shared) -> Result<Option<StoredRedo>, ()> {
     let claimed = doc.redo.pop();
     if claimed.is_some() {
         doc.job_gen = doc.job_gen.wrapping_add(1);
-        store(shared, &Staged::new(&doc).text()).map_err(|msg| diagnostic(format_args!("{}", msg)))?;
+        store(shared, &Staged::new(&doc).text())
+            .map_err(|msg| diagnostic(format_args!("{}", msg)))?;
     }
     Ok(claimed)
 }
 
 // Mirrors Journal::redo's tail: the redone entry rejoins the undo stack, and a failed redo clears it.
-pub(crate) fn finish_redone(shared: &Shared, entry: Entry, changes: &[(ItemIdentity, ItemIdentity)], failed: bool) -> Result<(), ()> {
+pub(crate) fn finish_redone(
+    shared: &Shared,
+    entry: Entry,
+    changes: &[(ItemIdentity, ItemIdentity)],
+    failed: bool,
+) -> Result<(), ()> {
     let _guard = lock(shared).map_err(|msg| diagnostic(format_args!("{}", msg)))?;
     let mut doc = load(shared)?;
     rebase_doc(&mut doc, changes.iter().map(|(old, new)| (old, new)));
@@ -397,15 +501,24 @@ pub(crate) fn finish_redone(shared: &Shared, entry: Entry, changes: &[(ItemIdent
     if failed {
         doc.redo.clear();
     }
-    let Some(staged) = staged_to_fit(&doc) else { return Ok(()) };
+    let Some(staged) = staged_to_fit(&doc) else {
+        return Ok(());
+    };
     store(shared, &staged.text()).map_err(|msg| diagnostic(format_args!("{}", msg)))?;
     Ok(())
 }
 
-pub(crate) fn redo_newest(slot: &mut Option<Shared>, id: usize, cancel: &std::sync::atomic::AtomicBool,
-    tx: &std::sync::mpsc::Sender<super::opsreq::OpMsg>) -> (Result<String, FleaError>, super::undo::Reached) {
+pub(crate) fn redo_newest(
+    slot: &mut Option<Shared>,
+    id: usize,
+    cancel: &std::sync::atomic::AtomicBool,
+    tx: &std::sync::mpsc::Sender<super::opsreq::OpMsg>,
+) -> (Result<String, FleaError>, super::undo::Reached) {
     let Some(shared) = slot.clone() else {
-        return (Err(redo_error("there is nothing to redo")), Default::default());
+        return (
+            Err(redo_error("there is nothing to redo")),
+            Default::default(),
+        );
     };
     let claimed = match claim_redo(&shared) {
         Ok(claimed) => claimed,
@@ -417,13 +530,21 @@ pub(crate) fn redo_newest(slot: &mut Option<Shared>, id: usize, cancel: &std::sy
         }
         Err(()) => {
             *slot = None;
-            return (Err(redo_error("the undo history could not be read")), Default::default());
+            return (
+                Err(redo_error("the undo history could not be read")),
+                Default::default(),
+            );
         }
     };
     let replay = match claimed {
         Some(StoredRedo::Ok(replay)) => replay,
         Some(StoredRedo::Err(error)) => return (Err(error), Default::default()),
-        None => return (Err(redo_error("there is nothing to redo")), Default::default()),
+        None => {
+            return (
+                Err(redo_error("there is nothing to redo")),
+                Default::default(),
+            )
+        }
     };
     let (entry, changes, result) = replay.run(id, cancel, tx);
     let failed = result.is_err();

@@ -26,7 +26,10 @@ pub fn picker_column_order(current: &PickerOrder, key: &str) -> Option<PickerOrd
 
 // The `s` step: name, size, modified, then name; never kind.
 pub fn picker_next_order(current: &PickerOrder) -> PickerOrder {
-    let at = PICKER_ORDERS.iter().position(|order| *order == current.key).unwrap_or(PICKER_ORDERS.len() - 1);
+    let at = PICKER_ORDERS
+        .iter()
+        .position(|order| *order == current.key)
+        .unwrap_or(PICKER_ORDERS.len() - 1);
     let key = PICKER_ORDERS[(at + 1) % PICKER_ORDERS.len()];
     PickerOrder {
         key: key.to_owned(),
@@ -54,7 +57,14 @@ pub struct SortEffect {
 }
 
 // A user sort; None asks nothing (unsortable or unchanged).
-pub fn request_sort(current: (&str, bool), sortable: bool, recent: bool, path: &str, remember_sort: bool, order: (&str, bool)) -> Option<SortEffect> {
+pub fn request_sort(
+    current: (&str, bool),
+    sortable: bool,
+    recent: bool,
+    path: &str,
+    remember_sort: bool,
+    order: (&str, bool),
+) -> Option<SortEffect> {
     if !sortable || current == order {
         return None;
     }
@@ -68,7 +78,11 @@ pub fn request_sort(current: (&str, bool), sortable: bool, recent: bool, path: &
         sort_by: key.to_owned(),
         sort_desc: desc,
         remember,
-        leaf_key: if key == "mtime" { "date".to_owned() } else { key.to_owned() },
+        leaf_key: if key == "mtime" {
+            "date".to_owned()
+        } else {
+            key.to_owned()
+        },
         leaf_reverse: desc,
     })
 }

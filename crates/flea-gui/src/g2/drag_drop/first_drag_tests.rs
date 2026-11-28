@@ -86,7 +86,10 @@ impl PrivateCopy {
         std::fs::write(root.join(".flea-test-root"), b"").unwrap();
         let copy = Self(root);
         // cp holds the write descriptor, so no child a sibling test forks inherits it and the exec cannot meet ETXTBSY.
+        // --reflink=never keeps the copy's extents private: btrfs reflinks by default, and pages shared
+        // with the mapped test binary cannot be dropped from the page cache, which fakes a warm drag.
         let copied = std::process::Command::new("cp")
+            .arg("--reflink=never")
             .arg(&own)
             .arg(copy.binary())
             .status()

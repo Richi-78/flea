@@ -6,7 +6,10 @@ extern "C" {
 }
 
 fn refuse(pid: i32) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, format!("refusing to signal pid {}", pid))
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        format!("refusing to signal pid {}", pid),
+    )
 }
 
 fn send(target: i32, sig: i32) -> io::Result<()> {
@@ -62,13 +65,21 @@ mod tests {
         DRY.with(|d| d.set(true));
         REACHED.with(|c| c.set(0));
         for pid in [0, 1, -1, i32::MIN] {
-            for result in [signal_group(pid, 9), signal_process(pid, 9), signal_process(pid, 0)] {
+            for result in [
+                signal_group(pid, 9),
+                signal_process(pid, 9),
+                signal_process(pid, 0),
+            ] {
                 let error = result.unwrap_err();
                 assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "pid {}", pid);
                 assert!(error.to_string().contains(&pid.to_string()), "{}", error);
             }
         }
-        assert_eq!(REACHED.with(|c| c.get()), 0, "a refused pid must never reach the syscall");
+        assert_eq!(
+            REACHED.with(|c| c.get()),
+            0,
+            "a refused pid must never reach the syscall"
+        );
         // The counter moves for a pid that passes, so a zero above is not a dead counter.
         signal_group(2, 9).unwrap();
         signal_process(2, 9).unwrap();

@@ -8,7 +8,14 @@ mod status;
 pub const MAX_ROWS: usize = 256;
 const MAX_LINE: usize = 8192;
 const AVAHI_FIELDS: usize = 10;
-pub const SERVICES: [&str; 6] = ["_smb._tcp", "_sftp-ssh._tcp", "_webdav._tcp", "_webdavs._tcp", "_nfs._tcp", "_nfs._udp"];
+pub const SERVICES: [&str; 6] = [
+    "_smb._tcp",
+    "_sftp-ssh._tcp",
+    "_webdav._tcp",
+    "_webdavs._tcp",
+    "_nfs._tcp",
+    "_nfs._udp",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -19,7 +26,12 @@ pub struct Row {
 
 impl Row {
     pub fn json(&self) -> String {
-        format!(r#"{{"name":"{}","source":"{}",{}}}"#, escape(&self.name), self.source, networkaddress::fields(&self.address))
+        format!(
+            r#"{{"name":"{}","source":"{}",{}}}"#,
+            escape(&self.name),
+            self.source,
+            networkaddress::fields(&self.address)
+        )
     }
 }
 
@@ -41,11 +53,17 @@ fn unescape(input: &str) -> Option<String> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
-        if bytes[at] != b'\\' { out.push(bytes[at]); at += 1; continue; }
+        if bytes[at] != b'\\' {
+            out.push(bytes[at]);
+            at += 1;
+            continue;
+        }
         at += 1;
         if bytes.get(at).is_some_and(u8::is_ascii_digit) {
             let digits = bytes.get(at..at + 3)?;
-            if !digits.iter().all(u8::is_ascii_digit) { return None; }
+            if !digits.iter().all(u8::is_ascii_digit) {
+                return None;
+            }
             let value = digits.iter().fold(0u16, |n, b| n * 10 + (b - b'0') as u16);
             out.push(u8::try_from(value).ok()?);
             at += 3;
@@ -64,13 +82,23 @@ fn txt_path(input: &str) -> Option<String> {
     while let Some(quoted) = rest.strip_prefix('"') {
         let mut escaped = false;
         let end = quoted.bytes().position(|b| {
-            if escaped { escaped = false; false }
-            else if b == b'\\' { escaped = true; false }
-            else { b == b'"' }
+            if escaped {
+                escaped = false;
+                false
+            } else if b == b'\\' {
+                escaped = true;
+                false
+            } else {
+                b == b'"'
+            }
         })?;
         if let Some(raw_path) = quoted[..end].strip_prefix("path=") {
             let path = unescape(raw_path)?;
-            return Some(if path.starts_with('/') { path } else { format!("/{path}") });
+            return Some(if path.starts_with('/') {
+                path
+            } else {
+                format!("/{path}")
+            });
         }
         rest = quoted[end + 1..].trim_start();
     }
@@ -85,20 +113,43 @@ fn valid_discovery_host(host: &str) -> bool {
 
 // Sample input: =;eth0;IPv4;NAS;_smb._tcp;local;nas.local;192.0.2.1;445;"path=/docs"
 pub fn avahi(text: &str, service: &str) -> Vec<Row> {
-    let Some(scheme) = service_scheme(service) else { return Vec::new(); };
+    let Some(scheme) = service_scheme(service) else {
+        return Vec::new();
+    };
     let mut rows = Vec::new();
     for line in text.lines().filter(|line| line.len() <= MAX_LINE) {
         let fields: Vec<&str> = line.splitn(AVAHI_FIELDS, ';').collect();
-        if fields.len() != AVAHI_FIELDS || fields[0] != "=" || fields[4] != service { continue; }
+        if fields.len() != AVAHI_FIELDS || fields[0] != "=" || fields[4] != service {
+            continue;
+        }
         let host = fields[6].strip_suffix('.').unwrap_or(fields[6]);
-        if !valid_discovery_host(host) { continue; }
-        let Some(port) = networkaddress::decimal_port(fields[8]) else { continue; };
-        let Some(name) = unescape(fields[3]).filter(|name| !name.is_empty()) else { continue; };
-        let Some(path) = txt_path(fields[9]) else { continue; };
-        let uri = format!("{scheme}://{host}:{port}{}", networkaddress::encode(&path, true));
-        let Ok(address) = networkaddress::parse(&uri) else { continue; };
-        rows.push(Row { name, source: "mdns", address });
-        if rows.len() == MAX_ROWS { break; }
+        if !valid_discovery_host(host) {
+            continue;
+        }
+        let Some(port) = networkaddress::decimal_port(fields[8]) else {
+            continue;
+        };
+        let Some(name) = unescape(fields[3]).filter(|name| !name.is_empty()) else {
+            continue;
+        };
+        let Some(path) = txt_path(fields[9]) else {
+            continue;
+        };
+        let uri = format!(
+            "{scheme}://{host}:{port}{}",
+            networkaddress::encode(&path, true)
+        );
+        let Ok(address) = networkaddress::parse(&uri) else {
+            continue;
+        };
+        rows.push(Row {
+            name,
+            source: "mdns",
+            address,
+        });
+        if rows.len() == MAX_ROWS {
+            break;
+        }
     }
     rows
 }
@@ -110,7 +161,10 @@ pub fn tailscale(input: &str) -> Result<Vec<Row>, &'static str> {
 }
 
 // Sample input: {"BackendState":"Running","Peer":{}}
-pub fn tailscale_checked(input: &str, keep_going: &mut dyn FnMut() -> bool) -> Result<Vec<Row>, &'static str> {
+pub fn tailscale_checked(
+    input: &str,
+    keep_going: &mut dyn FnMut() -> bool,
+) -> Result<Vec<Row>, &'static str> {
     status::decode(input, keep_going)
 }
 
@@ -120,13 +174,23 @@ pub fn deduplicate(rows: Vec<Row>) -> Vec<Row> {
     for row in rows {
         let key = row.address.uri.clone();
         if found.contains_key(&key) || found.len() < MAX_ROWS {
-            found.entry(key).and_modify(|old: &mut Row| {
-                if (row.source, &row.name) < (old.source, &old.name) { *old = row.clone(); }
-            }).or_insert(row);
+            found
+                .entry(key)
+                .and_modify(|old: &mut Row| {
+                    if (row.source, &row.name) < (old.source, &old.name) {
+                        *old = row.clone();
+                    }
+                })
+                .or_insert(row);
         }
     }
     let mut rows: Vec<Row> = found.into_values().collect();
-    rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.address.uri.cmp(&b.address.uri)));
+    rows.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.address.uri.cmp(&b.address.uri))
+    });
     rows
 }
 

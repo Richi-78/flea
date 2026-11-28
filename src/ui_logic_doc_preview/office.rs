@@ -377,11 +377,11 @@ mod container;
 #[cfg(test)]
 #[path = "office_cut_tests.rs"]
 mod cut_tests;
+#[cfg(test)]
+#[path = "office_exact_tests.rs"]
+mod exact_tests;
 #[path = "office_sheets.rs"]
 mod sheets;
 #[cfg(test)]
 #[path = "office_tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "office_exact_tests.rs"]
-mod exact_tests;

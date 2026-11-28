@@ -107,16 +107,18 @@ fn gh368_phone_sizes_and_cancellation_keep_their_guards() {
 fn gh368_a_pane_reached_through_a_symlink_still_refuses_its_remote_row() {
     let d = TestDir::new("gh368-link");
     let remote = d.dir("mnt/onedrive");
-    d.file("mnt/onedrive/remote-file", "remote contents must never be counted");
+    d.file(
+        "mnt/onedrive/remote-file",
+        "remote contents must never be counted",
+    );
     let pane = d.join("cloud");
     std::os::unix::fs::symlink(d.path().join("mnt"), &pane).unwrap();
     let row = pane.join("onedrive");
     let own = remote.symlink_metadata().unwrap().size();
     let device = crate::backend::mountinfo::dev_majmin(remote.symlink_metadata().unwrap().dev());
     let root = "1 0 0:0 / / rw - ext4 /dev/root rw\n".to_string();
-    let rclone = format!(
-        "{root}2 1 {device} / /gh368-mounted-elsewhere rw - fuse.rclone remote: rw\n"
-    );
+    let rclone =
+        format!("{root}2 1 {device} / /gh368-mounted-elsewhere rw - fuse.rclone remote: rw\n");
     assert_eq!(
         crate::backend::mountinfo::mount_type_in(&row, &rclone).as_deref(),
         Some("ext4"),
@@ -132,7 +134,10 @@ fn gh368_a_pane_reached_through_a_symlink_still_refuses_its_remote_row() {
     }
     let _mounts = iomount::test_hold_body(rclone);
     let size = walk_until(&row, deadline());
-    assert!(size.partial, "a remote row reached through a symlinked pane is still remote");
+    assert!(
+        size.partial,
+        "a remote row reached through a symlinked pane is still remote"
+    );
     assert_eq!(size.bytes, own);
     let mut listing = Listing::new();
     listing.push("onedrive", true);

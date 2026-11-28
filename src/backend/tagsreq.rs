@@ -1,9 +1,12 @@
 // The wire side of file tags: one write and one read, each naming rows of the listing in force.
-use crate::backend::iomount::{internal_failure, is_remote, mount_body, slow_sentence, slow_write_with, CALL_DEADLINE, SlowWrite, SLOW_TAGS};
+use crate::backend::iomount::{
+    internal_failure, is_remote, mount_body, slow_sentence, slow_write_with, SlowWrite,
+    CALL_DEADLINE, SLOW_TAGS,
+};
 use crate::backend::opsdispatch::{pending_busy_for, resolve_rows, Ops, SlowClaim};
 use crate::backend::opsreq::OpMsg;
-use crate::backend::rowguard::stamped;
 use crate::backend::proto::{error_line, slow_line, Request};
+use crate::backend::rowguard::stamped;
 use crate::backend::state::State;
 use crate::backend::undo::{Entry, Step};
 use crate::error::FleaError;
@@ -27,7 +30,12 @@ fn settagged_skipped(ok: usize, op: &str, skipped: &[String]) -> String {
     if skipped.is_empty() {
         return settagged_line(ok, op);
     }
-    format!(r#"{{"t":"settagged","ok":{},"op":"{}","skipped":{}}}"#, ok, op, crate::json::string_array(skipped))
+    format!(
+        r#"{{"t":"settagged","ok":{},"op":"{}","skipped":{}}}"#,
+        ok,
+        op,
+        crate::json::string_array(skipped)
+    )
 }
 
 // The listing's own name for a skipped row: its path under the base, as a search or listpaths row shows it, else the whole path.
@@ -51,7 +59,10 @@ pub fn handle(out: &mut impl Write, ops: &mut Ops, st: &State, request: Request)
 // Sample input: {"c":"menuaction","op":"settags","id":7,"change":"add","tag":"Red"}
 pub(super) fn menu(out: &mut impl Write, ops: &mut Ops, st: &State, line: &str) -> Vec<PathBuf> {
     let id = crate::json::field_usize(line, "id").unwrap_or(0);
-    let selected = ops.menuactions.as_ref().ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
+    let selected = ops
+        .menuactions
+        .as_ref()
+        .ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
         .and_then(|menus| menus.selection(id));
     let selected = match selected {
         Ok(paths) => paths,
@@ -61,7 +72,14 @@ pub(super) fn menu(out: &mut impl Write, ops: &mut Ops, st: &State, line: &str) 
                 out.flush().ok();
                 return Vec::new();
             }
-            refuse(out, &FleaError { where_: "settags".into(), path: String::new(), msg });
+            refuse(
+                out,
+                &FleaError {
+                    where_: "settags".into(),
+                    path: String::new(),
+                    msg,
+                },
+            );
             return Vec::new();
         }
     };
@@ -72,7 +90,14 @@ pub(super) fn menu(out: &mut impl Write, ops: &mut Ops, st: &State, line: &str) 
     let op = crate::json::field_str(line, "change").unwrap_or_default();
     let tag = crate::json::field_str(line, "tag").unwrap_or_default();
     if ops.live.running().is_some() {
-        refuse(out, &FleaError { where_: "settags".into(), path: String::new(), msg: "an operation is already running".into() });
+        refuse(
+            out,
+            &FleaError {
+                where_: "settags".into(),
+                path: String::new(),
+                msg: "an operation is already running".into(),
+            },
+        );
         return Vec::new();
     }
     if let Err(error) = super::tags::apply(&[], &op, &tag) {
@@ -87,7 +112,9 @@ pub(super) fn menu(out: &mut impl Write, ops: &mut Ops, st: &State, line: &str) 
 }
 
 fn carries(names: &[String], tag: &str) -> bool {
-    names.iter().any(|name| name.eq_ignore_ascii_case(tag.trim()))
+    names
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case(tag.trim()))
 }
 
 // A toggle over a set is one decision for all of them: remove where every target carries the tag, otherwise add.
@@ -117,26 +144,36 @@ fn ask_paths(paths: Vec<PathBuf>, generation: u64, id: usize, tx: Sender<OpMsg>)
     if let Some(first) = paths.first() {
         let stuck = matches!(crate::backend::iomount::call(first, &body, "tagstates", || ()), Err(refused) if refused.msg.ends_with("is not responding."));
         if stuck {
-            let _ = tx.send(OpMsg::Meta { line: stamped(states_line(id, &[]), generation) });
+            let _ = tx.send(OpMsg::Meta {
+                line: stamped(states_line(id, &[]), generation),
+            });
             return;
         }
     }
     std::thread::spawn(move || {
-        let carried: Vec<Vec<String>> = paths.iter().map(|path| read_bounded(path, &body)).collect();
-        let _ = tx.send(OpMsg::Meta { line: stamped(states_line_for(id, &carried), generation) });
+        let carried: Vec<Vec<String>> =
+            paths.iter().map(|path| read_bounded(path, &body)).collect();
+        let _ = tx.send(OpMsg::Meta {
+            line: stamped(states_line_for(id, &carried), generation),
+        });
     });
 }
 
 // One tag read under the mount bound, so a timeout marks its mount and the thread still answers.
 fn read_bounded(path: &Path, body: &str) -> Vec<String> {
     let owned = path.to_path_buf();
-    super::iomount::call(path, body, "tagstates", move || super::tags::read(&owned).unwrap_or_default())
-        .unwrap_or_default()
+    super::iomount::call(path, body, "tagstates", move || {
+        super::tags::read(&owned).unwrap_or_default()
+    })
+    .unwrap_or_default()
 }
 
 // Sample output: {"t":"tagstates","id":3,"applied":["Red"],"mixed":["Blue"]}; a file that cannot be read counts as untagged.
 pub fn states_line(id: usize, paths: &[PathBuf]) -> String {
-    let carried: Vec<Vec<String>> = paths.iter().map(|path| super::tags::read(path).unwrap_or_default()).collect();
+    let carried: Vec<Vec<String>> = paths
+        .iter()
+        .map(|path| super::tags::read(path).unwrap_or_default())
+        .collect();
     states_line_for(id, &carried)
 }
 
@@ -149,7 +186,12 @@ pub(super) fn states_line_for(id: usize, carried: &[Vec<String>]) -> String {
             _ => mixed.push(format!("\"{}\"", name)),
         }
     }
-    format!(r#"{{"t":"tagstates","id":{},"applied":[{}],"mixed":[{}]}}"#, id, applied.join(","), mixed.join(","))
+    format!(
+        r#"{{"t":"tagstates","id":{},"applied":[{}],"mixed":[{}]}}"#,
+        id,
+        applied.join(","),
+        mixed.join(",")
+    )
 }
 
 fn refuse(out: &mut impl Write, e: &FleaError) {
@@ -158,9 +200,23 @@ fn refuse(out: &mut impl Write, e: &FleaError) {
 }
 
 // Refused while the transfer slot runs, unlike a local rename; the write itself runs where rename's would.
-pub fn apply_tags(out: &mut impl Write, ops: &mut Ops, st: &State, rows: Vec<usize>, op: &str, tag: &str) -> Vec<PathBuf> {
+pub fn apply_tags(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    st: &State,
+    rows: Vec<usize>,
+    op: &str,
+    tag: &str,
+) -> Vec<PathBuf> {
     if ops.live.running().is_some() {
-        refuse(out, &FleaError { where_: "settags".into(), path: String::new(), msg: "an operation is already running".into() });
+        refuse(
+            out,
+            &FleaError {
+                where_: "settags".into(),
+                path: String::new(),
+                msg: "an operation is already running".into(),
+            },
+        );
         return Vec::new();
     }
     // Validated before the filesystem is touched, so a bad op refuses with nothing read.
@@ -172,23 +228,46 @@ pub fn apply_tags(out: &mut impl Write, ops: &mut Ops, st: &State, rows: Vec<usi
     apply_targets(out, ops, &st.base, targets, op, tag, None)
 }
 
-fn apply_targets(out: &mut impl Write, ops: &mut Ops, base: &Path, targets: Vec<String>, op: &str, tag: &str, selected: Option<Vec<super::menu_actions::Selected>>) -> Vec<PathBuf> {
+fn apply_targets(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    base: &Path,
+    targets: Vec<String>,
+    op: &str,
+    tag: &str,
+    selected: Option<Vec<super::menu_actions::Selected>>,
+) -> Vec<PathBuf> {
     if targets.is_empty() {
         writeln!(out, "{}", settagged_line(0, resolved(op, tag, &[]))).ok();
         out.flush().ok();
         return Vec::new();
     }
     let paths: Vec<PathBuf> = targets.iter().map(flea::bytename::exact).collect();
-    let (base, work_paths, op, tag) = (base.to_path_buf(), paths.clone(), op.to_string(), tag.to_string());
+    let (base, work_paths, op, tag) = (
+        base.to_path_buf(),
+        paths.clone(),
+        op.to_string(),
+        tag.to_string(),
+    );
     apply_tags_with(out, ops, paths, CALL_DEADLINE, move || {
         let targets = targets::capture(work_paths, selected)?;
-        menu_swap_hook(targets.first().map_or(Path::new("/"), |target| target.path.as_path()));
+        menu_swap_hook(
+            targets
+                .first()
+                .map_or(Path::new("/"), |target| target.path.as_path()),
+        );
         targets::write(&base, targets, &op, &tag)
     })
 }
 
 // A local change answers inline; a remote one past the deadline answers slow and journals when its worker lands.
-pub(crate) fn apply_tags_with<F>(out: &mut impl Write, ops: &mut Ops, paths: Vec<PathBuf>, deadline: Duration, work: F) -> Vec<PathBuf>
+pub(crate) fn apply_tags_with<F>(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    paths: Vec<PathBuf>,
+    deadline: Duration,
+    work: F,
+) -> Vec<PathBuf>
 where
     F: FnOnce() -> Written + Send + 'static,
 {
@@ -198,7 +277,10 @@ where
     }
     let body = mount_body();
     // The first target on a remote mount decides, so a search row on a share never runs inline beside local ones.
-    let first = paths.iter().find(|path| is_remote(path, &body)).unwrap_or(&paths[0]);
+    let first = paths
+        .iter()
+        .find(|path| is_remote(path, &body))
+        .unwrap_or(&paths[0]);
     // The row's own mount decides: a row that is itself a remote mount root is remote even where its parent is local.
     match slow_write_with(first, &body, "settags", deadline, work) {
         SlowWrite::Ready(result) => return land(out, ops, result),
@@ -236,7 +318,10 @@ pub(crate) fn land(out: &mut impl Write, ops: &mut Ops, result: Written) -> Vec<
     match result {
         Ok((written, steps, op, skipped)) => {
             changed = super::undo::Reached::of(&steps).tags;
-            ops.journal.push(Entry { op: "settags".into(), steps });
+            ops.journal.push(Entry {
+                op: "settags".into(),
+                steps,
+            });
             writeln!(out, "{}", settagged_skipped(written, op, &skipped)).ok();
         }
         Err(e) => {
@@ -270,7 +355,9 @@ thread_local! {
 
 fn menu_swap_hook(_path: &Path) {
     #[cfg(test)]
-    if let Some(hook) = MENU_SWAP_HOOK.with(|slot| slot.get()) { hook(_path); }
+    if let Some(hook) = MENU_SWAP_HOOK.with(|slot| slot.get()) {
+        hook(_path);
+    }
 }
 
 #[cfg(test)]

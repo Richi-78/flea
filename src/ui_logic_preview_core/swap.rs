@@ -13,7 +13,9 @@ pub const DOCUMENT_SETTLE_MS: i64 = 120;
 pub const CAPTURE_MS: i64 = 100;
 
 // How long the new preview may build under the held picture; a PDF's document settle runs under it.
-pub fn cap_ms(_is_pdf: bool) -> i64 { CAP_MS }
+pub fn cap_ms(_is_pdf: bool) -> i64 {
+    CAP_MS
+}
 
 // How much longer a loading state drawn at since stands before it may go; 0 when none is drawn.
 pub fn show_left(since: i64, now: i64) -> i64 {
@@ -43,7 +45,11 @@ pub struct FallBack {
 pub fn fall_back(held: bool, shown_at: i64, now: i64) -> FallBack {
     let at = if shown_at > 0 { shown_at } else { now };
     let left = show_left(at, now);
-    FallBack { shown_at: at, left, keeps: held && left > 0 }
+    FallBack {
+        shown_at: at,
+        left,
+        keeps: held && left > 0,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,8 +124,14 @@ pub struct ColumnProbe {
 impl ColumnProbe {
     pub fn new(state: State) -> Self {
         Self {
-            state, thumb: false, frame: ImageStatus::Null, no_thumb_coming: false, pdf_drawn: false, pdf_failed: false,
-            lines_loading: false, meta: false,
+            state,
+            thumb: false,
+            frame: ImageStatus::Null,
+            no_thumb_coming: false,
+            pdf_drawn: false,
+            pdf_failed: false,
+            lines_loading: false,
+            meta: false,
         }
     }
 }
@@ -130,7 +142,13 @@ pub fn column_ready(p: &ColumnProbe) -> bool {
     match p.state {
         State::Loading => false,
         State::Image => (p.thumb || p.no_thumb_coming) && drawn,
-        State::Video => if p.thumb { drawn } else { p.no_thumb_coming },
+        State::Video => {
+            if p.thumb {
+                drawn
+            } else {
+                p.no_thumb_coming
+            }
+        }
         State::Pdf => p.pdf_drawn || p.pdf_failed,
         State::Text | State::Code => !p.lines_loading,
         State::Archive => p.meta,
@@ -139,7 +157,14 @@ pub fn column_ready(p: &ColumnProbe) -> bool {
 }
 
 // Quick Look is ready when nothing loads, a PDF shows a page or is refused, or an interim or Markdown head shows.
-pub fn look_ready(loading: bool, is_pdf: bool, pdf_shown: bool, pdf_failed: bool, interim_shown: bool, head_shown: bool) -> bool {
+pub fn look_ready(
+    loading: bool,
+    is_pdf: bool,
+    pdf_shown: bool,
+    pdf_failed: bool,
+    interim_shown: bool,
+    head_shown: bool,
+) -> bool {
     if interim_shown || head_shown {
         return true;
     }
@@ -158,15 +183,32 @@ pub struct Rect {
 }
 
 // JavaScript's Math.round: halves round toward positive infinity.
-pub fn js_round(value: f64) -> f64 { (value + 0.5).floor() }
+pub fn js_round(value: f64) -> f64 {
+    (value + 0.5).floor()
+}
 
 // interim_rect(754, 471, 6000, 4000, 1) is 706.5x471 at 24,0: upright aspect-fit, never enlarged.
-pub fn interim_rect(surface_w: f64, surface_h: f64, image_w: f64, image_h: f64, orient: u32) -> Option<Rect> {
+pub fn interim_rect(
+    surface_w: f64,
+    surface_h: f64,
+    image_w: f64,
+    image_h: f64,
+    orient: u32,
+) -> Option<Rect> {
     if image_w.is_nan() || image_h.is_nan() || image_w <= 0.0 || image_h <= 0.0 {
         return None;
     }
-    let (ow, oh) = if orient >= 5 { (image_h, image_w) } else { (image_w, image_h) };
+    let (ow, oh) = if orient >= 5 {
+        (image_h, image_w)
+    } else {
+        (image_w, image_h)
+    };
     let s = 1f64.min(surface_w / ow).min(surface_h / oh);
     let (w, h) = (ow * s, oh * s);
-    Some(Rect { x: js_round((surface_w - w) / 2.0), y: js_round((surface_h - h) / 2.0), w, h })
+    Some(Rect {
+        x: js_round((surface_w - w) / 2.0),
+        y: js_round((surface_h - h) / 2.0),
+        w,
+        h,
+    })
 }

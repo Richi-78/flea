@@ -15,10 +15,24 @@ fn an_apply_without_its_reviewed_item_says_to_reopen_permissions() {
     assert_eq!(p.apply(1, "600").unwrap_err(), STALE);
     p.inspect(2, &path).unwrap();
     assert_eq!(p.apply(3, "600").unwrap_err(), STALE);
-    assert_eq!(path.metadata().unwrap().mode() & 0o777, 0o644, "a refused apply changes nothing");
+    assert_eq!(
+        path.metadata().unwrap().mode() & 0o777,
+        0o644,
+        "a refused apply changes nothing"
+    );
     // The held descriptor cannot differ from the identity recorded from it, so that refusal is pinned by its source.
-    let live = include_str!("permissions.rs").split("\n#[cfg(test)]\nmod tests").next().unwrap();
-    for retired in ["Permissions selection expired", "Held item identity changed"] {
-        assert!(!live.contains(retired), "retired wording came back: {}", retired);
+    let live = include_str!("permissions.rs")
+        .split("\n#[cfg(test)]\nmod tests")
+        .next()
+        .unwrap();
+    for retired in [
+        "Permissions selection expired",
+        "Held item identity changed",
+    ] {
+        assert!(
+            !live.contains(retired),
+            "retired wording came back: {}",
+            retired
+        );
     }
 }

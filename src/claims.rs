@@ -11,7 +11,9 @@ pub(super) fn claim_both() -> i32 {
     let status = if chooser::backend_installed() {
         chooser::claim("flea --default")
     } else {
-        eprintln!("flea: no file chooser service is installed, so Flea could not become the file chooser");
+        eprintln!(
+            "flea: no file chooser service is installed, so Flea could not become the file chooser"
+        );
         0
     };
     // The one undo line this invocation ends on: --default off releases both halves it just claimed.

@@ -22,7 +22,10 @@ extern "C" {
 fn current() -> Result<Limit, String> {
     let mut limit = Limit { soft: 0, hard: 0 };
     if unsafe { getrlimit(RLIMIT_NOFILE, &mut limit) } != 0 {
-        return Err(format!("Cannot select items. The file chooser could not read how many it can take: {}.", io_message(&std::io::Error::last_os_error())));
+        return Err(format!(
+            "Cannot select items. The file chooser could not read how many it can take: {}.",
+            io_message(&std::io::Error::last_os_error())
+        ));
     }
     Ok(limit)
 }
@@ -35,9 +38,19 @@ pub(crate) fn run_in_child(test: &str, env: &str) -> bool {
     if std::env::var_os(env).is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", test, "--nocapture"])
-            .env(env, "1").output().unwrap();
-        let report = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-        assert!(output.status.success() && report.contains("1 passed"), "{}", report);
+            .env(env, "1")
+            .output()
+            .unwrap();
+        let report = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            output.status.success() && report.contains("1 passed"),
+            "{}",
+            report
+        );
         return true;
     }
     false
@@ -45,14 +58,25 @@ pub(crate) fn run_in_child(test: &str, env: &str) -> bool {
 pub(super) fn raise_soft_to_hard() {
     RAISED.call_once(|| {
         let result = current().and_then(|limit| {
-            if limit.soft == limit.hard { return Ok(()); }
-            let raised = Limit { soft: limit.hard, hard: limit.hard };
+            if limit.soft == limit.hard {
+                return Ok(());
+            }
+            let raised = Limit {
+                soft: limit.hard,
+                hard: limit.hard,
+            };
             if unsafe { setrlimit(RLIMIT_NOFILE, &raised) } != 0 {
-                return Err(format!("Could not raise the file chooser's limit to {}: {}.", limit.hard, io_message(&std::io::Error::last_os_error())));
+                return Err(format!(
+                    "Could not raise the file chooser's limit to {}: {}.",
+                    limit.hard,
+                    io_message(&std::io::Error::last_os_error())
+                ));
             }
             Ok(())
         });
-        if let Err(error) = result { eprintln!("flea: {}", error); }
+        if let Err(error) = result {
+            eprintln!("flea: {}", error);
+        }
     });
 }
 
@@ -65,7 +89,11 @@ mod tests {
     const INITIAL_SOFT: c_ulong = 80;
     const HARD_LIMIT: c_ulong = 96;
 
-    fn read_listing_reply(output: &mut impl BufRead, report: &mut String, directory: &str) -> std::io::Result<bool> {
+    fn read_listing_reply(
+        output: &mut impl BufRead,
+        report: &mut String,
+        directory: &str,
+    ) -> std::io::Result<bool> {
         loop {
             let mut line = String::new();
             if output.read_line(&mut line)? == 0 {
@@ -99,16 +127,27 @@ mod tests {
             let mut report = String::new();
             let listed = read_listing_reply(&mut output, &mut report, DIRECTORY).unwrap();
             assert_eq!(listed, expected_listed, "{}", report);
-            assert_eq!(report.as_bytes(), expected_report, "listing reader must stop at its terminal reply: {}", report);
+            assert_eq!(
+                report.as_bytes(),
+                expected_report,
+                "listing reader must stop at its terminal reply: {}",
+                report
+            );
         }
     }
 
     #[test]
     fn picker_raises_soft_limit_to_hard_only_once_in_a_child() {
-        if super::run_in_child("backend::picker::limits::tests::picker_raises_soft_limit_to_hard_only_once_in_a_child", CHILD_ENV) {
+        if super::run_in_child(
+            "backend::picker::limits::tests::picker_raises_soft_limit_to_hard_only_once_in_a_child",
+            CHILD_ENV,
+        ) {
             return;
         }
-        let limit = Limit { soft: INITIAL_SOFT, hard: HARD_LIMIT };
+        let limit = Limit {
+            soft: INITIAL_SOFT,
+            hard: HARD_LIMIT,
+        };
         assert_eq!(unsafe { setrlimit(RLIMIT_NOFILE, &limit) }, 0);
         raise_soft_to_hard();
         let raised = current().unwrap();
@@ -116,17 +155,28 @@ mod tests {
         assert_eq!(raised.hard, HARD_LIMIT);
         assert_eq!(unsafe { setrlimit(RLIMIT_NOFILE, &limit) }, 0);
         raise_soft_to_hard();
-        assert_eq!(current().unwrap().soft, INITIAL_SOFT, "startup raise runs only once");
+        assert_eq!(
+            current().unwrap().soft,
+            INITIAL_SOFT,
+            "startup raise runs only once"
+        );
     }
 
     #[test]
     fn non_picker_backend_keeps_soft_limit_after_a_listing_in_a_child() {
         const LIST_CHILD_ENV: &str = "FLEA_NON_PICKER_LIMIT_CHILD";
         if std::env::var_os(LIST_CHILD_ENV).is_some() {
-            let limit = Limit { soft: INITIAL_SOFT, hard: HARD_LIMIT };
+            let limit = Limit {
+                soft: INITIAL_SOFT,
+                hard: HARD_LIMIT,
+            };
             assert_eq!(unsafe { setrlimit(RLIMIT_NOFILE, &limit) }, 0);
             assert_eq!(crate::backend::run::run(), 0);
-            assert_eq!(current().unwrap().soft, INITIAL_SOFT, "non-picker backend must keep its soft limit after listing");
+            assert_eq!(
+                current().unwrap().soft,
+                INITIAL_SOFT,
+                "non-picker backend must keep its soft limit after listing"
+            );
             return;
         }
         let directory = std::env::current_dir().unwrap().join("src/backend");
@@ -140,7 +190,12 @@ mod tests {
             .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
             .spawn().unwrap();
         let mut input = child.stdin.take().unwrap();
-        writeln!(input, r#"{{"c":"list","path":"{}"}}"#, crate::json::escape(&directory.to_string_lossy())).unwrap();
+        writeln!(
+            input,
+            r#"{{"c":"list","path":"{}"}}"#,
+            crate::json::escape(&directory.to_string_lossy())
+        )
+        .unwrap();
         let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
         let mut report = String::new();
         let listed = read_listing_reply(&mut output, &mut report, &directory.to_string_lossy());
@@ -153,28 +208,60 @@ mod tests {
         let drained = output.read_to_string(&mut report);
         let result = child.wait_with_output().unwrap();
         report.push_str(&String::from_utf8_lossy(&result.stderr));
-        assert!(matches!(listed, Ok(true)) && quit.is_ok() && drained.is_ok() && result.status.success() && report.contains("1 passed"),
-            "listing read: {:?}, quit: {:?}, drain: {:?}\n{}", listed, quit, drained, report);
+        assert!(
+            matches!(listed, Ok(true))
+                && quit.is_ok()
+                && drained.is_ok()
+                && result.status.success()
+                && report.contains("1 passed"),
+            "listing read: {:?}, quit: {:?}, drain: {:?}\n{}",
+            listed,
+            quit,
+            drained,
+            report
+        );
     }
 
     #[test]
     fn picker_budget_uses_the_hard_limit_in_a_child() {
         const BUDGET_CHILD_ENV: &str = "FLEA_PICKER_HARD_BUDGET_CHILD";
-        if super::run_in_child("backend::picker::limits::tests::picker_budget_uses_the_hard_limit_in_a_child", BUDGET_CHILD_ENV) {
+        if super::run_in_child(
+            "backend::picker::limits::tests::picker_budget_uses_the_hard_limit_in_a_child",
+            BUDGET_CHILD_ENV,
+        ) {
             return;
         }
-        let limit = Limit { soft: INITIAL_SOFT, hard: HARD_LIMIT };
+        let limit = Limit {
+            soft: INITIAL_SOFT,
+            hard: HARD_LIMIT,
+        };
         assert_eq!(unsafe { setrlimit(RLIMIT_NOFILE, &limit) }, 0);
         let budget = HARD_LIMIT as usize - DESCRIPTOR_RESERVE;
-        let paths: Vec<_> = std::fs::read_dir(std::env::current_dir().unwrap().join("src/backend")).unwrap()
-            .map(|entry| entry.unwrap().path()).filter(|path| path.is_file()).take(budget + 1).collect();
-        assert_eq!(paths.len(), budget + 1, "read-only source files supply both sides of the budget boundary");
+        let paths: Vec<_> = std::fs::read_dir(std::env::current_dir().unwrap().join("src/backend"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file())
+            .take(budget + 1)
+            .collect();
+        assert_eq!(
+            paths.len(),
+            budget + 1,
+            "read-only source files supply both sides of the budget boundary"
+        );
         let state = super::super::State::default();
         let soft_budget = INITIAL_SOFT as usize - DESCRIPTOR_RESERVE;
         let within_hard = state.check_budget(&paths[..soft_budget + 1], false);
-        assert!(within_hard.is_ok(), "picker budget must use the hard limit: {:?}", within_hard);
+        assert!(
+            within_hard.is_ok(),
+            "picker budget must use the hard limit: {:?}",
+            within_hard
+        );
         assert_eq!(current().unwrap().soft, HARD_LIMIT);
         let error = state.check_budget(&paths, false).unwrap_err();
-        assert!(error.ends_with(&format!("The file chooser takes at most {}.", budget)), "{}", error);
+        assert!(
+            error.ends_with(&format!("The file chooser takes at most {}.", budget)),
+            "{}",
+            error
+        );
     }
 }

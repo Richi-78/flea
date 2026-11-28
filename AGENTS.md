@@ -54,6 +54,12 @@ including one formerly described as above or below, resolves through this index.
 Source paths in the preserved reference text are relative to the repository root.
 Markdown navigation links are relative to the document containing them.
 
+## Active GUI frontend (important)
+
+The runnable window UI in this checkout is **GPUI**, implemented in `crates/flea-gui/` and launched by `src/gui/launch.rs` as the sibling `flea-gui` binary. `FLEA_FRONTEND=qml` is explicitly rejected. The old `ui/*.qml` frontend and its Quickshell (`qs`) launch/test scripts are not the running application; they may remain as historical/parity fixtures, but changing them does not change the UI users see. For GUI behavior, inspect and modify the owning Rust code under `crates/flea-gui/` and verify with its Rust tests or the GPUI smoke suite. Do not use a missing `qs` executable as a reason to skip verification of a GPUI change, and do not add new `qs`-dependent tests for runtime features.
+
+The package has no Quickshell runtime dependency. Some upstream QML acceptance tests and local-only planning prose still mention Quickshell; they are legacy material, not evidence of the active frontend. Keep this distinction explicit when updating docs or test instructions.
+
 ## The seven load-bearing rules
 
 1. **Every per-file operation stays scoped to the viewport.** Icons, MIME sniffing and

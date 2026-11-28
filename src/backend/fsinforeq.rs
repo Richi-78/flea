@@ -1,11 +1,13 @@
 // A slow mount's statfs is a network round trip (about 800 ms on the NAS), so it runs on a worker, never the loop.
 use super::events::Event;
-use super::extclass::{classify_entry_with_magic, fstype_is_network, gvfs_class, gvfs_root, resolved_in};
+use super::extclass::{
+    classify_entry_with_magic, fstype_is_network, gvfs_class, gvfs_root, resolved_in,
+};
 use super::fsinfo::Info;
 use super::mountinfo::{mount_entry_in, on_system_volume};
+use crate::backend::events::Sender;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use crate::backend::events::Sender;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -49,11 +51,24 @@ pub struct FsInfo {
 
 impl FsInfo {
     pub fn new(events: Sender<Event>) -> Self {
-        Self::with_reader(events, Arc::new(|path: PathBuf| super::fsinfo::read_with_magic(&path)))
+        Self::with_reader(
+            events,
+            Arc::new(|path: PathBuf| super::fsinfo::read_with_magic(&path)),
+        )
     }
 
     pub fn with_reader(events: Sender<Event>, reader: Reader) -> Self {
-        FsInfo { events, reader, known: HashMap::new(), inflight: HashMap::new(), waiting: HashSet::new(), seq: 0, asked: false, probe: None, tagged: None }
+        FsInfo {
+            events,
+            reader,
+            known: HashMap::new(),
+            inflight: HashMap::new(),
+            waiting: HashSet::new(),
+            seq: 0,
+            asked: false,
+            probe: None,
+            tagged: None,
+        }
     }
 
     // After a share's rows are out, so the statfs never competes with its gio listing; a kernel mount waits for fsinfo.
@@ -69,7 +84,11 @@ impl FsInfo {
 
     // Never blocked on a slow mount: class, last known figures and, for a local dir, the system flag now; fresh figures later.
     pub fn answer(&mut self, path: &Path) -> (Option<Info>, &'static str, bool) {
-        let body = if gvfs_root(path).is_some() { String::new() } else { std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default() };
+        let body = if gvfs_root(path).is_some() {
+            String::new()
+        } else {
+            std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default()
+        };
         self.answer_in(path, &body)
     }
 
@@ -88,35 +107,68 @@ impl FsInfo {
             return self.slow_answer(root, path, slow_class(&owned));
         }
         match mount_entry_in(&owned, body) {
-            Some(entry) if fstype_is_network(&entry.fstype) => self.slow_answer(entry.mount, path, "network"),
+            Some(entry) if fstype_is_network(&entry.fstype) => {
+                self.slow_answer(entry.mount, path, "network")
+            }
             entry => {
                 let (info, magic) = (self.reader)(path.to_path_buf());
                 // By the owning mount's number in the mount table, so a symlink, a bind mount or a btrfs subvolume names its real volume.
-                (info, classify_entry_with_magic(&owned, entry.as_ref(), magic), entry.as_ref().is_some_and(|e| on_system_volume(e, body)))
+                (
+                    info,
+                    classify_entry_with_magic(&owned, entry.as_ref(), magic),
+                    entry.as_ref().is_some_and(|e| on_system_volume(e, body)),
+                )
             }
         }
     }
 
-    fn slow_answer(&mut self, root: PathBuf, path: &Path, class: &'static str) -> (Option<Info>, &'static str, bool) {
+    fn slow_answer(
+        &mut self,
+        root: PathBuf,
+        path: &Path,
+        class: &'static str,
+    ) -> (Option<Info>, &'static str, bool) {
         let figures = self.known.get(path).cloned().flatten();
         self.refresh(root, path.to_path_buf());
         (figures, class, false)
     }
 
     fn refresh(&mut self, root: PathBuf, dir: PathBuf) {
-        if self.inflight.get(&root).is_some_and(|(started, _)| started.elapsed() < FSINFO_DEADLINE) {
+        if self
+            .inflight
+            .get(&root)
+            .is_some_and(|(started, _)| started.elapsed() < FSINFO_DEADLINE)
+        {
             self.waiting.insert(root);
             return;
         }
         self.seq += 1;
-        let (events, reader, key, seq) = (self.events.clone(), Arc::clone(&self.reader), root.clone(), self.seq);
+        let (events, reader, key, seq) = (
+            self.events.clone(),
+            Arc::clone(&self.reader),
+            root.clone(),
+            self.seq,
+        );
         // Only a share's own file stands in for its folder; a file gone since the listing falls back to the folder.
-        let probe = self.probe.clone().filter(|file| gvfs_root(&dir).is_some() && file.parent() == Some(dir.as_path()));
-        let worker = std::thread::Builder::new().name("flea-fsinfo".into()).spawn(move || {
-            let info = probe.and_then(|file| reader(file).0).or_else(|| reader(dir.clone()).0);
-            let tagable = super::tags::dir_supports(&dir);
-            let _ = events.send(Event::FsInfo(Done { root: key, dir, seq, info, tagable }));
-        });
+        let probe = self
+            .probe
+            .clone()
+            .filter(|file| gvfs_root(&dir).is_some() && file.parent() == Some(dir.as_path()));
+        let worker = std::thread::Builder::new()
+            .name("flea-fsinfo".into())
+            .spawn(move || {
+                let info = probe
+                    .and_then(|file| reader(file).0)
+                    .or_else(|| reader(dir.clone()).0);
+                let tagable = super::tags::dir_supports(&dir);
+                let _ = events.send(Event::FsInfo(Done {
+                    root: key,
+                    dir,
+                    seq,
+                    info,
+                    tagable,
+                }));
+            });
         // corner: a spawn that fails records nothing, so the next ask tries again and answers unknown meanwhile.
         if worker.is_ok() {
             self.inflight.insert(root, (Instant::now(), seq));
@@ -126,14 +178,19 @@ impl FsInfo {
     // The figures to print, only for the folder on screen and only when they moved since its last answer.
     pub fn finish(&mut self, done: Done, base: &Path) -> Option<Option<Info>> {
         // A hung statfs landing late never clears the newer one that replaced it.
-        if self.inflight.get(&done.root).is_some_and(|(_, seq)| *seq == done.seq) {
+        if self
+            .inflight
+            .get(&done.root)
+            .is_some_and(|(_, seq)| *seq == done.seq)
+        {
             self.inflight.remove(&done.root);
         }
         if self.waiting.remove(&done.root) && base != done.dir && base.starts_with(&done.root) {
             self.refresh(done.root.clone(), base.to_path_buf());
         }
         // A share's tag answer that differs from the one shown is news too, so the line goes out again.
-        let moved = self.known.get(&done.dir) != Some(&done.info) || (done.dir == base && done.tagable != self.tagable_shown(base));
+        let moved = self.known.get(&done.dir) != Some(&done.info)
+            || (done.dir == base && done.tagable != self.tagable_shown(base));
         if done.dir == base {
             self.tagged = Some((done.dir.clone(), done.tagable));
         }
@@ -151,7 +208,9 @@ impl FsInfo {
 impl FsInfo {
     // Once per folder: a local one is probed here, a share answers its worker's probe or true until it lands.
     pub fn tagable(&mut self, base: &Path, class: &str) -> bool {
-        if self.tagged.as_ref().is_some_and(|(dir, _)| dir == base) || matches!(class, "network" | "phone") {
+        if self.tagged.as_ref().is_some_and(|(dir, _)| dir == base)
+            || matches!(class, "network" | "phone")
+        {
             return self.tagable_shown(base);
         }
         let supported = super::tags::dir_supports(base);
@@ -161,7 +220,10 @@ impl FsInfo {
 
     // The answer last shown for this folder, true when none is known, as a transient probe error answers.
     pub fn tagable_shown(&self, base: &Path) -> bool {
-        !self.tagged.as_ref().is_some_and(|(dir, supported)| dir == base && !supported)
+        !self
+            .tagged
+            .as_ref()
+            .is_some_and(|(dir, supported)| dir == base && !supported)
     }
 }
 

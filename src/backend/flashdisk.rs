@@ -10,12 +10,18 @@ const DEV_PREFIX: &str = "/dev/";
 // The disks under a mount: its source through /dev first, the maj:min link when the source names no device.
 pub(crate) fn disks_under_mount(entry: &MountEntry, sys: &Path, dev: &Path) -> Vec<String> {
     let named = disks_of_source(&entry.source, sys, dev);
-    if named.is_empty() { disks_of_majmin(&entry.majmin, sys) } else { named }
+    if named.is_empty() {
+        disks_of_majmin(&entry.majmin, sys)
+    } else {
+        named
+    }
 }
 
 // Sample source: "/dev/mapper/root" links to ../dm-0, "/dev/nvme0n1p2" is the node itself; both answer a kernel name.
 pub(crate) fn disks_of_source(source: &str, sys: &Path, dev: &Path) -> Vec<String> {
-    let Some(rel) = source.strip_prefix(DEV_PREFIX) else { return Vec::new() };
+    let Some(rel) = source.strip_prefix(DEV_PREFIX) else {
+        return Vec::new();
+    };
     let node = dev.join(rel);
     let target = std::fs::read_link(&node).unwrap_or(node);
     match target.file_name().and_then(|n| n.to_str()) {
@@ -26,7 +32,9 @@ pub(crate) fn disks_of_source(source: &str, sys: &Path, dev: &Path) -> Vec<Strin
 
 // Sample link: sys/dev/block/8:1 answers ../../block/sda/sda1, whose last component is the kernel name.
 fn disks_of_majmin(majmin: &str, sys: &Path) -> Vec<String> {
-    let Ok(target) = std::fs::read_link(sys.join("dev/block").join(majmin)) else { return Vec::new() };
+    let Ok(target) = std::fs::read_link(sys.join("dev/block").join(majmin)) else {
+        return Vec::new();
+    };
     match target.file_name().and_then(|n| n.to_str()) {
         Some(name) => disks_of_name(name, sys),
         None => Vec::new(),
@@ -64,7 +72,14 @@ fn disk_owning_partition(sys: &Path, name: &str) -> Option<String> {
     let entries = std::fs::read_dir(sys.join("block")).ok()?;
     for entry in entries.flatten() {
         let disk = entry.file_name().to_string_lossy().to_string();
-        if disk != name && sys.join("block").join(&disk).join(name).join("partition").is_file() {
+        if disk != name
+            && sys
+                .join("block")
+                .join(&disk)
+                .join(name)
+                .join("partition")
+                .is_file()
+        {
             return Some(disk);
         }
     }
@@ -73,6 +88,11 @@ fn disk_owning_partition(sys: &Path, name: &str) -> Option<String> {
 
 // The slaves a device-mapper or md device is built on; holders point the other way, at what uses the disk.
 fn slaves(base: &Path) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(base.join("slaves")) else { return Vec::new() };
-    entries.flatten().filter_map(|entry| entry.file_name().to_str().map(str::to_string)).collect()
+    let Ok(entries) = std::fs::read_dir(base.join("slaves")) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .collect()
 }

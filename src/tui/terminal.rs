@@ -21,8 +21,10 @@ const INPUT_READ_BYTES: usize = 4096;
 // The shown faults of the stty calls: raw mode at the start and the terminal handed back at the end, then the same two around the editor.
 const PREPARE_FAILED: &str = "tui.terminal.the_terminal_could_not_be_prepared";
 const RESTORE_FAILED: &str = "tui.terminal.the_terminal_could_not_be_restored";
-const PREPARE_FOR_EDITOR_FAILED: &str = "tui.terminal.the_terminal_could_not_be_prepared_for_the_editor";
-const RESTORE_AFTER_EDITOR_FAILED: &str = "tui.terminal.the_terminal_could_not_be_restored_after_the_editor";
+const PREPARE_FOR_EDITOR_FAILED: &str =
+    "tui.terminal.the_terminal_could_not_be_prepared_for_the_editor";
+const RESTORE_AFTER_EDITOR_FAILED: &str =
+    "tui.terminal.the_terminal_could_not_be_restored_after_the_editor";
 // Any editor handoff ends with this when a stop lands inside the editor or while either stty around it runs.
 const EDITOR_INTERRUPTED: &str = "tui.terminal.editor_interrupted";
 #[repr(C)]
@@ -34,7 +36,14 @@ struct WindowSize {
 }
 // The editor's exit as the bulk rename sees it: a nonzero status ends the rename with the status shown.
 fn editor_result(status: std::process::ExitStatus) -> io::Result<()> {
-    if status.success() { Ok(()) } else { Err(io::Error::other(super::words::args("tui.terminal.editor_status", vec![status.to_string().into()]))) }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(io::Error::other(super::words::args(
+            "tui.terminal.editor_status",
+            vec![status.to_string().into()],
+        )))
+    }
 }
 pub use super::launch::terminal as launch;
 extern "C" {
@@ -110,7 +119,9 @@ impl Terminal {
                 SIGTSTP | SIGCONT => job_control as *const () as usize,
                 _ => stop as *const () as usize,
             };
-            terminal.handlers.push((sig, unsafe { signal(sig, handler) }));
+            terminal
+                .handlers
+                .push((sig, unsafe { signal(sig, handler) }));
             installed(sig);
         }
         terminal.start_screen()?;
@@ -119,7 +130,9 @@ impl Terminal {
     pub fn run_editor(&mut self, editor: &str, path: &Path) -> io::Result<()> {
         // The bulk editor is shell syntax; keep filename bytes in $1, outside the shell program.
         let mut command = Command::new("/bin/sh");
-        command.args(["-c", &format!("exec {} \"$1\"", editor), "flea-bulk-rename"]).arg(path);
+        command
+            .args(["-c", &format!("exec {} \"$1\"", editor), "flea-bulk-rename"])
+            .arg(path);
         // A program sh could not find is named, as E names it.
         self.run(command, |status| {
             super::external_editor::missing(editor, status)
@@ -136,26 +149,37 @@ impl Terminal {
     ) -> io::Result<()> {
         // A stop that lands while either stty runs ends the edit as interrupted, and Drop restores the terminal.
         if let Err(error) = self.restore(PREPARE_FOR_EDITOR_FAILED) {
-            return Err(if self.stopped() { super::words::error(EDITOR_INTERRUPTED) } else { error });
+            return Err(if self.stopped() {
+                super::words::error(EDITOR_INTERRUPTED)
+            } else {
+                error
+            });
         }
         let result = match EditorJob::start(command) {
             Ok(mut editor) => {
-            let result = loop {
-                if self.stopped() { break Err(super::words::error(EDITOR_INTERRUPTED)); }
-                match editor.status() {
-                    Ok(Some(status)) => break finished(status),
-                    Err(error) => break Err(error),
-                    Ok(None) => {}
-                }
-                const INTERRUPT_POLL: std::time::Duration = std::time::Duration::from_millis(50);
-                std::thread::sleep(INTERRUPT_POLL);
-            };
-            result.and(editor.close())
+                let result = loop {
+                    if self.stopped() {
+                        break Err(super::words::error(EDITOR_INTERRUPTED));
+                    }
+                    match editor.status() {
+                        Ok(Some(status)) => break finished(status),
+                        Err(error) => break Err(error),
+                        Ok(None) => {}
+                    }
+                    const INTERRUPT_POLL: std::time::Duration =
+                        std::time::Duration::from_millis(50);
+                    std::thread::sleep(INTERRUPT_POLL);
+                };
+                result.and(editor.close())
             }
             Err(error) => Err(error),
         };
         if let Err(error) = raw(RESTORE_AFTER_EDITOR_FAILED) {
-            return Err(if self.stopped() { super::words::error(EDITOR_INTERRUPTED) } else { error });
+            return Err(if self.stopped() {
+                super::words::error(EDITOR_INTERRUPTED)
+            } else {
+                error
+            });
         }
         self.start_screen()?;
         result
@@ -164,8 +188,15 @@ impl Terminal {
         let ids = query_ids();
         let shared = if self.transport == super::tmux::Transport::Direct {
             shm_query(&self.shm_directory, &shm_name(), ids.1).unwrap_or_default()
-        } else { String::new() };
-        let negotiation = super::capabilities::Negotiation::begin(self.transport, ids, !shared.is_empty(), std::time::Instant::now());
+        } else {
+            String::new()
+        };
+        let negotiation = super::capabilities::Negotiation::begin(
+            self.transport,
+            ids,
+            !shared.is_empty(),
+            std::time::Instant::now(),
+        );
         let bytes = opening(&shared, &negotiation);
         self.decoder = super::input::Decoder::new(negotiation);
         self.transport.publish();
@@ -177,7 +208,13 @@ impl Terminal {
         Ok(())
     }
     fn trace_capabilities(&self) {
-        if self.trace { let _ = writeln!(io::stderr().lock(), "flea: terminal capabilities {:?}", self.decoder.negotiation.detected); }
+        if self.trace {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "flea: terminal capabilities {:?}",
+                self.decoder.negotiation.detected
+            );
+        }
     }
     pub fn decode(&mut self, bytes: &[u8], idle: bool) -> io::Result<Vec<super::input::Key>> {
         let previous = self.decoder.negotiation.detected;
@@ -188,13 +225,21 @@ impl Terminal {
             stdout.write_all(super::capabilities::KEYBOARD_ENABLE)?;
             stdout.flush()?;
         }
-        if previous != self.decoder.negotiation.detected { self.trace_capabilities(); }
+        if previous != self.decoder.negotiation.detected {
+            self.trace_capabilities();
+        }
         Ok(keys)
     }
-    pub fn request_suspend(&mut self) { JOB_CONTROL.store(1, Ordering::Relaxed); }
-    pub fn take_resumed(&mut self) -> bool { std::mem::take(&mut self.resumed) }
+    pub fn request_suspend(&mut self) {
+        JOB_CONTROL.store(1, Ordering::Relaxed);
+    }
+    pub fn take_resumed(&mut self) -> bool {
+        std::mem::take(&mut self.resumed)
+    }
     fn service_job_control(&mut self) -> io::Result<bool> {
-        if JOB_CONTROL.swap(0, Ordering::Relaxed) != 1 || self.stopped() { return Ok(false); }
+        if JOB_CONTROL.swap(0, Ordering::Relaxed) != 1 || self.stopped() {
+            return Ok(false);
+        }
         // Keep asynchronous graphics writers off the shell's screen until the alternate screen returns.
         let _output = io::stdout().lock();
         // A stop that lands while stty runs ends the transition without a fault, and Drop restores the terminal.
@@ -204,7 +249,9 @@ impl Terminal {
         if JOB_CONTROL.swap(0, Ordering::Relaxed) != 2 && !self.stopped() {
             crate::procsignal::signal_process(std::process::id() as i32, SIGSTOP)?;
         }
-        JOB_CONTROL.compare_exchange(2, 0, Ordering::Relaxed, Ordering::Relaxed).ok();
+        JOB_CONTROL
+            .compare_exchange(2, 0, Ordering::Relaxed, Ordering::Relaxed)
+            .ok();
         if !self.stopped() {
             if let Err(error) = raw(PREPARE_FAILED) {
                 return if self.stopped() { Ok(true) } else { Err(error) };
@@ -214,12 +261,17 @@ impl Terminal {
         }
         Ok(true)
     }
-    pub fn ready(&self) -> bool { self.active }
+    pub fn ready(&self) -> bool {
+        self.active
+    }
     fn restore(&mut self, fault: &'static str) -> io::Result<()> {
         self.active = false;
         let screen = leave_screen(self.keyboard_pushed);
         self.keyboard_pushed = false;
-        let mode = Command::new("stty").arg(&self.saved).status().and_then(|status| stty_result(status, fault));
+        let mode = Command::new("stty")
+            .arg(&self.saved)
+            .status()
+            .and_then(|status| stty_result(status, fault));
         mode.and(screen)
     }
     pub fn stopped(&self) -> bool {
@@ -227,7 +279,9 @@ impl Terminal {
     }
     // Waits up to timeout_ms for a key or a ring on wake; raw mode is min 0 time 0, so the read itself never blocks.
     pub fn read(&mut self, wake: i32, timeout_ms: i32) -> io::Result<Vec<u8>> {
-        if self.service_job_control()? { return Ok(Vec::new()); }
+        if self.service_job_control()? {
+            return Ok(Vec::new());
+        }
         let ready = wait_input(0, wake, timeout_ms)?;
         if self.service_job_control()? || !ready {
             return Ok(Vec::new());
@@ -248,10 +302,23 @@ impl Terminal {
 mod adv_tests;
 // The read's poll on its own, so the hold and wire tests can time it on a socket pair; true once stdin has anything to report.
 pub(super) fn wait_input(stdin: i32, wake: i32, timeout_ms: i32) -> io::Result<bool> {
-    let mut fds = [PollFd { fd: stdin, events: POLLIN, revents: 0 }, PollFd { fd: wake, events: POLLIN, revents: 0 }];
+    let mut fds = [
+        PollFd {
+            fd: stdin,
+            events: POLLIN,
+            revents: 0,
+        },
+        PollFd {
+            fd: wake,
+            events: POLLIN,
+            revents: 0,
+        },
+    ];
     if unsafe { poll(fds.as_mut_ptr(), 2, timeout_ms) } < 0 {
         let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted { return Err(error); }
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
     Ok(fds[0].revents != 0)
 }
@@ -261,8 +328,12 @@ use editor_job::EditorJob;
 impl Drop for Terminal {
     fn drop(&mut self) {
         // A second stop signal can kill this stty too, and nothing restores the terminal after Drop, so it gets one retry.
-        let restored = self.restore(RESTORE_FAILED).or_else(|_| self.restore(RESTORE_FAILED));
-        if let Err(error) = restored { eprintln!("flea: {}", error); }
+        let restored = self
+            .restore(RESTORE_FAILED)
+            .or_else(|_| self.restore(RESTORE_FAILED));
+        if let Err(error) = restored {
+            eprintln!("flea: {}", error);
+        }
         // kitty unlinks the object once it reads it; a terminal that could not read it leaves it here.
         let _ = std::fs::remove_file(self.shm_directory.join(shm_name()));
         for &(sig, handler) in &self.handlers {
@@ -280,25 +351,48 @@ fn shm_name() -> String {
 fn shm_query(dir: &Path, name: &str, id: u32) -> Option<String> {
     let path = dir.join(name);
     let _ = std::fs::remove_file(&path);
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).ok()?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .ok()?;
     file.write_all(&[0, 0, 0]).ok()?;
     let encoded = super::graphics::base64(format!("/{}", name).as_bytes());
-    Some(format!("\x1b_Gi={id},s=1,v=1,a=q,t=s,f=24;{}\x1b\\", encoded))
+    Some(format!(
+        "\x1b_Gi={id},s=1,v=1,a=q,t=s,f=24;{}\x1b\\",
+        encoded
+    ))
 }
 // A stty call's exit as a shown fault: a nonzero status says what the call was for.
 fn stty_result(status: std::process::ExitStatus, fault: &'static str) -> io::Result<()> {
     // A stop signal sent to the job kills its stty too, so that death marks the stop before any thread's handler runs.
-    if matches!(status.signal(), Some(SIGINT | SIGTERM | SIGHUP)) { STOP.store(true, Ordering::Relaxed); }
-    if status.success() { Ok(()) } else { Err(super::words::error(fault)) }
+    if matches!(status.signal(), Some(SIGINT | SIGTERM | SIGHUP)) {
+        STOP.store(true, Ordering::Relaxed);
+    }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(super::words::error(fault))
+    }
 }
 fn raw(fault: &'static str) -> io::Result<()> {
-    stty_result(Command::new("stty").args(["raw", "-echo", "min", "0", "time", "0"]).status()?, fault)
+    stty_result(
+        Command::new("stty")
+            .args(["raw", "-echo", "min", "0", "time", "0"])
+            .status()?,
+        fault,
+    )
 }
 const ENTER: &[u8] = b"\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?2004h";
-const LEAVE: &[u8] = b"\x1b[?1003l\x1b[?1002l\x1b[?1006l\x1b[?2004l\x1b[0m\x1b[0 q\x1b[?25h\x1b[?1049l";
+const LEAVE: &[u8] =
+    b"\x1b[?1003l\x1b[?1002l\x1b[?1006l\x1b[?2004l\x1b[0m\x1b[0 q\x1b[?25h\x1b[?1049l";
 fn query_ids() -> (u32, u32) {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let id = std::process::id().wrapping_mul(1024).wrapping_add(NEXT.fetch_add(2, Ordering::Relaxed)).max(100);
+    let id = std::process::id()
+        .wrapping_mul(1024)
+        .wrapping_add(NEXT.fetch_add(2, Ordering::Relaxed))
+        .max(100);
     (id, id + 1)
 }
 fn opening(query: &str, negotiation: &super::capabilities::Negotiation) -> Vec<u8> {
@@ -308,7 +402,9 @@ fn opening(query: &str, negotiation: &super::capabilities::Negotiation) -> Vec<u
 }
 fn closing(keyboard_pushed: bool) -> Vec<u8> {
     let mut bytes = Vec::new();
-    if keyboard_pushed { bytes.extend_from_slice(super::capabilities::KEYBOARD_DISABLE); }
+    if keyboard_pushed {
+        bytes.extend_from_slice(super::capabilities::KEYBOARD_DISABLE);
+    }
     bytes.extend_from_slice(LEAVE);
     bytes
 }
@@ -351,7 +447,9 @@ pub fn cell_pixels() -> Option<(usize, usize)> {
 #[cfg(test)]
 fn pty_test_command() -> Command {
     let mut command = Command::new("env");
-    command.arg("--default-signal=TSTP,TTIN,TTOU").arg(std::env::current_exe().unwrap());
+    command
+        .arg("--default-signal=TSTP,TTIN,TTOU")
+        .arg(std::env::current_exe().unwrap());
     command
 }
 #[cfg(test)]

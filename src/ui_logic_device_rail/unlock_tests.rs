@@ -1,8 +1,9 @@
 //! Unlock card sentences, udisksctl output parsing, and the locked rows lsblk yields for a LUKS container.
 use super::devices::parse_devices;
 use super::unlock::{
-    crypto_name, locked_row, mount_note, lock_note, naming_row, parse_dbus_error, parse_mounted, parse_unlocked, refusal_note,
-    subtitle, title, unlock_argv, unlock_failed_note, unlocked_note, unlocking_note, wrong_note,
+    crypto_name, lock_note, locked_row, mount_note, naming_row, parse_dbus_error, parse_mounted,
+    parse_unlocked, refusal_note, subtitle, title, unlock_argv, unlock_failed_note, unlocked_note,
+    unlocking_note, wrong_note,
 };
 use super::RailEntry;
 

@@ -15,10 +15,12 @@ pub fn runs_of(positions: &[usize]) -> Vec<Run> {
 
 /// ui/js/Fuzzy.js run(): the longest stretch of consecutive positions, the first on a tie.
 pub fn longest_run(positions: &[usize]) -> Option<Run> {
-    runs_of(positions).into_iter().fold(None, |best: Option<Run>, run| match best {
-        Some(kept) if kept.len >= run.len => Some(kept),
-        _ => Some(run),
-    })
+    runs_of(positions)
+        .into_iter()
+        .fold(None, |best: Option<Run>, run| match best {
+            Some(kept) if kept.len >= run.len => Some(kept),
+            _ => Some(run),
+        })
 }
 
 /// The rows a query leaves standing: exact matches in listing order, or when there are none the close ones ranked.
@@ -34,7 +36,8 @@ where
     I: IntoIterator<Item = (usize, &'a str)>,
 {
     let mut matcher = Matcher::new(query)?;
-    let (mut exact, mut fitting): (Vec<usize>, Vec<(usize, &'a str, Fit)>) = (Vec::new(), Vec::new());
+    let (mut exact, mut fitting): (Vec<usize>, Vec<(usize, &'a str, Fit)>) =
+        (Vec::new(), Vec::new());
     for (row, name) in rows {
         if !exact.is_empty() {
             if matcher.holds(name) {
@@ -51,12 +54,24 @@ where
         }
     }
     if !exact.is_empty() {
-        return Some(Narrowed { exact, close: Vec::new() });
+        return Some(Narrowed {
+            exact,
+            close: Vec::new(),
+        });
     }
-    let mut ranked: Vec<(u8, i32, usize)> =
-        fitting.into_iter().filter_map(|(row, name, fit)| matcher.rank_fitting(name, fit).map(|(edits, score)| (edits, score, row))).collect();
+    let mut ranked: Vec<(u8, i32, usize)> = fitting
+        .into_iter()
+        .filter_map(|(row, name, fit)| {
+            matcher
+                .rank_fitting(name, fit)
+                .map(|(edits, score)| (edits, score, row))
+        })
+        .collect();
     ranked.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
-    Some(Narrowed { exact, close: ranked.into_iter().map(|(_, _, row)| row).collect() })
+    Some(Narrowed {
+        exact,
+        close: ranked.into_iter().map(|(_, _, row)| row).collect(),
+    })
 }
 
 /// The fuzzy score alone, for the parity table the backend scorer is held to.

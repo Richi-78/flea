@@ -23,16 +23,29 @@ pub enum Anchor {
 /// What the view tells its host, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
-    Status { text: String, error: bool },
+    Status {
+        text: String,
+        error: bool,
+    },
     Arm(String),
-    Result { headline: String, detail: String, error: bool },
+    Result {
+        headline: String,
+        detail: String,
+        error: bool,
+    },
     Count(usize),
     Back,
     FocusRail,
     Action(String),
-    Context { at: Anchor, selection: bool },
+    Context {
+        at: Anchor,
+        selection: bool,
+    },
     /// Time a thumbnail settle: call settled(generation) after delay_ms.
-    Settle { generation: u64, delay_ms: u64 },
+    Settle {
+        generation: u64,
+        delay_ms: u64,
+    },
 }
 
 /// A key the view reads: an action from the generated table, or the two raw keys the oracle reads itself.
@@ -102,7 +115,11 @@ pub(super) struct Review {
 
 impl View {
     pub fn new(row_height: f32) -> Self {
-        Self { shown: true, row_height, ..Self::default() }
+        Self {
+            shown: true,
+            row_height,
+            ..Self::default()
+        }
     }
 
     /// Request lines in send order, thumbnail lines included.
@@ -132,7 +149,11 @@ impl View {
     // The first row the viewport shows and the row after its last.
     fn visible(&self) -> (usize, usize) {
         let top = (self.scroll_y / self.row_height).floor() as usize;
-        (top, self.total.min(((self.scroll_y + self.height) / self.row_height).ceil() as usize))
+        (
+            top,
+            self.total
+                .min(((self.scroll_y + self.height) / self.row_height).ceil() as usize),
+        )
     }
     /// Every row the viewport shows is held, so it draws whole while a window reads.
     pub fn covers_viewport(&self) -> bool {
@@ -140,7 +161,9 @@ impl View {
         top >= self.first && end <= self.first + self.rows.len()
     }
     pub fn row_at(&self, index: usize) -> Option<&TrashRow> {
-        index.checked_sub(self.first).and_then(|at| self.rows.get(at))
+        index
+            .checked_sub(self.first)
+            .and_then(|at| self.rows.get(at))
     }
     pub fn is_selected(&self, uri: &str) -> bool {
         self.selection.is_selected(uri, &self.rows)
@@ -149,7 +172,11 @@ impl View {
         self.selection.len()
     }
     pub fn held(&self) -> Held<'_> {
-        Held { first: self.first, rows: &self.rows, total: self.total }
+        Held {
+            first: self.first,
+            rows: &self.rows,
+            total: self.total,
+        }
     }
     pub fn span(&self) -> Option<(usize, usize)> {
         thumbs::viewport(self.scroll_y, self.row_height, self.height, self.total)
@@ -158,7 +185,10 @@ impl View {
     pub(super) fn flush(&mut self, settle: Option<(u64, u64)>) {
         self.out.extend(self.thumbs.drain());
         if let Some((generation, delay_ms)) = settle {
-            self.signals.push(Signal::Settle { generation, delay_ms });
+            self.signals.push(Signal::Settle {
+                generation,
+                delay_ms,
+            });
         }
     }
 
@@ -167,7 +197,12 @@ impl View {
         let ready = self.ready();
         if ready != self.was_ready {
             self.was_ready = ready;
-            let settle = if ready { self.thumbs.restart(true) } else { self.thumbs.reset(); None };
+            let settle = if ready {
+                self.thumbs.restart(true)
+            } else {
+                self.thumbs.reset();
+                None
+            };
             self.flush(settle);
         }
     }
@@ -176,7 +211,14 @@ impl View {
         self.first = first;
         self.rows = rows;
         let ready = self.ready();
-        let settle = self.thumbs.sync(Held { first: self.first, rows: &self.rows, total: self.total }, ready);
+        let settle = self.thumbs.sync(
+            Held {
+                first: self.first,
+                rows: &self.rows,
+                total: self.total,
+            },
+            ready,
+        );
         self.flush(settle);
     }
 
@@ -193,7 +235,8 @@ impl View {
             self.thumbs.reset();
             self.flush(None);
         }
-        self.out.push(line.text("op", op).number("id", self.request_id).finish());
+        self.out
+            .push(line.text("op", op).number("id", self.request_id).finish());
         self.settle_ready();
     }
     pub(super) fn browse() -> Line {
@@ -203,7 +246,11 @@ impl View {
     /// The settle timer fired for this generation.
     pub fn settled(&mut self, generation: u64) {
         let (span, ready, policy) = (self.span(), self.ready(), self.policy);
-        let held = Held { first: self.first, rows: &self.rows, total: self.total };
+        let held = Held {
+            first: self.first,
+            rows: &self.rows,
+            total: self.total,
+        };
         self.thumbs.request(generation, held, span, policy, ready);
         self.flush(None);
     }
@@ -211,7 +258,11 @@ impl View {
     /// A trashthumbed reply.
     pub fn thumbnailed(&mut self, id: u64, file: &str) -> bool {
         let ready = self.ready();
-        let held = Held { first: self.first, rows: &self.rows, total: self.total };
+        let held = Held {
+            first: self.first,
+            rows: &self.rows,
+            total: self.total,
+        };
         let taken = self.thumbs.receive(id, file, held, ready);
         self.flush(None);
         taken
@@ -277,7 +328,13 @@ impl View {
         self.refresh_pending = false;
         self.initial_action = action.into();
         let count = self.window_rows();
-        self.send("list", Self::browse().number("start", 0).number("count", count).flag("recover", true));
+        self.send(
+            "list",
+            Self::browse()
+                .number("start", 0)
+                .number("count", count)
+                .flag("recover", true),
+        );
     }
 
     pub fn close(&mut self) {
@@ -307,7 +364,13 @@ impl View {
         self.refresh_pending = false;
         self.bytes = None;
         let (first, count, keys) = (self.first, self.window_rows(), self.selection.keys());
-        self.send("list", Self::browse().number("start", first).number("count", count).texts("uris", &keys));
+        self.send(
+            "list",
+            Self::browse()
+                .number("start", first)
+                .number("count", count)
+                .texts("uris", &keys),
+        );
     }
 
     /// The Trash changed under the view: re-review an open card, or re-read the listing.
@@ -326,9 +389,14 @@ impl View {
             return self.refresh();
         }
         let r = &self.review;
-        let line = Self::browse().flag("all", r.selection_all).flag("emptyTrash", r.all).texts("uris", &r.uris)
-            .texts("exclude", &r.excluded).texts("identities", &r.identities)
-            .number("selectionToken", r.selection_token).number("refreshToken", r.token);
+        let line = Self::browse()
+            .flag("all", r.selection_all)
+            .flag("emptyTrash", r.all)
+            .texts("uris", &r.uris)
+            .texts("exclude", &r.excluded)
+            .texts("identities", &r.identities)
+            .number("selectionToken", r.selection_token)
+            .number("refreshToken", r.token);
         self.send("prepare", line);
     }
 
@@ -343,7 +411,10 @@ impl View {
         let near_end = held_end < self.total && end + margin / 2 > held_end;
         if top < self.first || end > held_end || near_top || near_end {
             let (start, count) = (top.saturating_sub(margin), self.window_rows());
-            self.send("window", Self::browse().number("start", start).number("count", count));
+            self.send(
+                "window",
+                Self::browse().number("start", start).number("count", count),
+            );
         }
     }
 }

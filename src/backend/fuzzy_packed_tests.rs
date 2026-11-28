@@ -12,7 +12,10 @@ fn classic_score(candidate: &str, query: &str) -> Option<i32> {
         return Some(0);
     }
     let hay: Vec<Folded> = candidate.chars().map(fold).collect();
-    let base = hay.iter().rposition(|c| c.lower == '/').map_or(0, |slash| slash + 1);
+    let base = hay
+        .iter()
+        .rposition(|c| c.lower == '/')
+        .map_or(0, |slash| slash + 1);
     let (mut best, mut starts) = (None::<i32>, 0);
     for start in (0..hay.len()).filter(|&i| hay[i].lower == needle[0]) {
         let (mut total, mut at, mut previous) = (0, start, None::<usize>);
@@ -61,7 +64,19 @@ fn packed_forms_score_identically_to_the_classic_scorer() {
         "MiXeD/CaSe_PaTh-01.TXT",
         "café/MyFileName.txt",
     ];
-    let queries = ["bench", "notes", "shot2x", "café", "strip", "stnbul", "nihon", "mixedcase", "mfn", "zzz", ""];
+    let queries = [
+        "bench",
+        "notes",
+        "shot2x",
+        "café",
+        "strip",
+        "stnbul",
+        "nihon",
+        "mixedcase",
+        "mfn",
+        "zzz",
+        "",
+    ];
     for candidate in candidates {
         let packed = fold_packed(candidate);
         let hay = match &packed {
@@ -69,14 +84,28 @@ fn packed_forms_score_identically_to_the_classic_scorer() {
             Packed::Wide(words) => Hay::Wide(words),
         };
         if candidate.is_ascii() {
-            assert!(matches!(packed, Packed::Ascii(_)), "{candidate} packs to bytes");
+            assert!(
+                matches!(packed, Packed::Ascii(_)),
+                "{candidate} packs to bytes"
+            );
         } else {
-            assert!(matches!(packed, Packed::Wide(_)), "{candidate} packs to words");
+            assert!(
+                matches!(packed, Packed::Wide(_)),
+                "{candidate} packs to words"
+            );
         }
         for query in queries {
             let classic = classic_score(candidate, query);
-            assert_eq!(Fuzzy::new(query).score_pre_folded(hay), classic, "{query} against {candidate} pre-folded");
-            assert_eq!(score(candidate, query), classic, "{query} against {candidate} through score");
+            assert_eq!(
+                Fuzzy::new(query).score_pre_folded(hay),
+                classic,
+                "{query} against {candidate} pre-folded"
+            );
+            assert_eq!(
+                score(candidate, query),
+                classic,
+                "{query} against {candidate} through score"
+            );
         }
     }
 }

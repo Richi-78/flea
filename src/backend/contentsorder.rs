@@ -1,5 +1,5 @@
-use flea::bytename::ExactText as _;
 use super::*;
+use flea::bytename::ExactText as _;
 use std::collections::HashMap;
 
 // Span offsets survive ordering, including two distinct names with the same lossy display.

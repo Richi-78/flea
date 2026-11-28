@@ -369,7 +369,10 @@ fn sol_menu_order_every_board_card_draws_the_boards_rows_width_place_and_scroll(
             at = next;
             (y, h) = fit::scroll_for(&leaves, at as usize, y, room);
         }
-        assert_eq!(at, want, "{name}: the flyout cursor names a leaf the keys can reach");
+        assert_eq!(
+            at, want,
+            "{name}: the flyout cursor names a leaf the keys can reach"
+        );
         if let Some(fly_view) = fly.view {
             assert_eq!(
                 (y, h),

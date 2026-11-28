@@ -69,13 +69,14 @@ pub fn static_glyph(name: &str) -> Option<&'static str> {
 }
 
 // The cut paths mn2 hands the join for marks mn1's cut table does not hold: hash as the plugin board draws Verify Checksum (`boards/plugin-menu-rows.html`, lucide's hash); zap and bot live only in that table.
-pub const MARKS: &[(&str, &str)] = &[
-    ("hash", "M4 9h16 M4 15h16 M10 3 8 21 M16 3l-2 18"),
-];
+pub const MARKS: &[(&str, &str)] = &[("hash", "M4 9h16 M4 15h16 M10 3 8 21 M16 3l-2 18")];
 
 // The handed cut path for a mark mn2 owns, if it owns one.
 pub fn mark_path(name: &str) -> Option<&'static str> {
-    MARKS.iter().find(|(id, _)| *id == name).map(|(_, path)| *path)
+    MARKS
+        .iter()
+        .find(|(id, _)| *id == name)
+        .map(|(_, path)| *path)
 }
 
 // Whether a chosen leaf previews rather than runs, read off the listing the menu was built from; None when that listing no longer names the leaf, so the host routes nothing.

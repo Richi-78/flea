@@ -86,7 +86,8 @@ pub struct Facts {
 
 // Sample input: {"taildrop":{"installed":true,"command":"/usr/bin/tailscale","reason":""},"taildropSend":{...},"localsend":{"installed":false,"command":"","reason":"localsend-cli is not installed."},"rclone":{...},"dropbox":{...},"owly":{...},"dropboxInfo":"{...}","dropboxError":""}
 pub fn parse_facts(raw: &str) -> Result<Facts, String> {
-    let data = jsondoc::parse(raw).map_err(|problem| format!("providers facts do not parse: {problem}"))?;
+    let data = jsondoc::parse(raw)
+        .map_err(|problem| format!("providers facts do not parse: {problem}"))?;
     let command = |key: &str| {
         data.get(key)
             .and_then(|facts| facts.get("command"))
@@ -94,11 +95,20 @@ pub fn parse_facts(raw: &str) -> Result<Facts, String> {
             .unwrap_or_default()
             .to_string()
     };
-    let installed = [("taildrop", Role::Tailscale), ("localsend", Role::LocalSend), ("dropbox", Role::Dropbox)]
-        .into_iter()
-        .filter(|(key, _)| data.get(key).and_then(|facts| facts.get("installed")).and_then(Json::as_bool) == Some(true))
-        .map(|(_, role)| role)
-        .collect();
+    let installed = [
+        ("taildrop", Role::Tailscale),
+        ("localsend", Role::LocalSend),
+        ("dropbox", Role::Dropbox),
+    ]
+    .into_iter()
+    .filter(|(key, _)| {
+        data.get(key)
+            .and_then(|facts| facts.get("installed"))
+            .and_then(Json::as_bool)
+            == Some(true)
+    })
+    .map(|(_, role)| role)
+    .collect();
     Ok(Facts {
         installed,
         tailscale_command: command("taildrop"),
@@ -125,7 +135,12 @@ mod tests {
     use super::*;
 
     fn on(plugin: &str) -> Provider {
-        Provider { plugin: plugin.into(), installed: true, enabled: true, failed: false }
+        Provider {
+            plugin: plugin.into(),
+            installed: true,
+            enabled: true,
+            failed: false,
+        }
     }
 
     #[test]
@@ -134,11 +149,20 @@ mod tests {
         let host = provider(&providers, Role::Tailscale).expect("tailscale");
         assert!(host.row_on(&[], Role::Tailscale.menu_id()));
         assert!(!host.row_on(&[MENU_TAILDROP.to_string()], Role::Tailscale.menu_id()));
-        let off = Provider { enabled: false, ..on(PLUGIN_TAILSCALE) };
+        let off = Provider {
+            enabled: false,
+            ..on(PLUGIN_TAILSCALE)
+        };
         assert!(!off.row_on(&[], Role::Tailscale.menu_id()));
-        let failed = Provider { failed: true, ..on(PLUGIN_TAILSCALE) };
+        let failed = Provider {
+            failed: true,
+            ..on(PLUGIN_TAILSCALE)
+        };
         assert!(!failed.row_on(&[], Role::Tailscale.menu_id()));
-        let missing = Provider { installed: false, ..on(PLUGIN_TAILSCALE) };
+        let missing = Provider {
+            installed: false,
+            ..on(PLUGIN_TAILSCALE)
+        };
         assert!(!missing.row_on(&[], Role::Tailscale.menu_id()));
         assert!(provider(&providers, Role::Dropbox).is_none());
     }
@@ -157,18 +181,29 @@ mod tests {
 
     #[test]
     fn menu_ids_match_mn1_inventory_and_plugin_ids_match_st2_builtins() {
-        for (menu, plugin) in [(MENU_TAILDROP, PLUGIN_TAILSCALE), (MENU_LOCALSEND, PLUGIN_LOCALSEND), (MENU_DROPBOX, PLUGIN_DROPBOX), (MENU_AIRDROP, PLUGIN_AIRDROP)] {
+        for (menu, plugin) in [
+            (MENU_TAILDROP, PLUGIN_TAILSCALE),
+            (MENU_LOCALSEND, PLUGIN_LOCALSEND),
+            (MENU_DROPBOX, PLUGIN_DROPBOX),
+            (MENU_AIRDROP, PLUGIN_AIRDROP),
+        ] {
             assert!(
-                crate::ui_logic_context_menus::inventory::INVENTORY.iter().any(|spec| spec.id == menu),
+                crate::ui_logic_context_menus::inventory::INVENTORY
+                    .iter()
+                    .any(|spec| spec.id == menu),
                 "mn1 lost the {menu} row this unit gates"
             );
             assert!(
-                crate::ui_logic_plugin_settings::builtin::manifests().iter().any(|(manifest, _)| manifest.id == plugin),
+                crate::ui_logic_plugin_settings::builtin::manifests()
+                    .iter()
+                    .any(|(manifest, _)| manifest.id == plugin),
                 "st2 has no builtin manifest {plugin}"
             );
         }
         assert!(
-            crate::ui_logic_context_menus::inventory::INVENTORY.iter().any(|spec| spec.id == MENU_SHARELINK),
+            crate::ui_logic_context_menus::inventory::INVENTORY
+                .iter()
+                .any(|spec| spec.id == MENU_SHARELINK),
             "mn1 lost the sharelink row"
         );
     }
@@ -192,6 +227,9 @@ mod tests {
         assert!(facts.dropbox_ready);
         assert_eq!(facts.owly_command, "/usr/bin/owly");
         assert!(parse_facts("not json").is_err());
-        assert!(parse_facts("{}").expect("empty facts").tailscale_command.is_empty());
+        assert!(parse_facts("{}")
+            .expect("empty facts")
+            .tailscale_command
+            .is_empty());
     }
 }

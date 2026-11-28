@@ -24,9 +24,16 @@ fn ascii_caps_at_the_string_cap_on_a_char_boundary() {
 fn ascii_of_reads_no_more_than_the_string_cap() {
     let mut data = vec![0u8; 8];
     data.extend_from_slice(&[b'A'; 200]);
-    let mut src = Log { data: &data, reads: Vec::new() };
+    let mut src = Log {
+        data: &data,
+        reads: Vec::new(),
+    };
     let s = ascii_of(&mut src, 0, true, 2, 200, &8u32.to_le_bytes()).expect("a string reads");
-    assert_eq!(src.reads, vec![(8, MAX_STR)], "only the head of a 200-byte value is read");
+    assert_eq!(
+        src.reads,
+        vec![(8, MAX_STR)],
+        "only the head of a 200-byte value is read"
+    );
     assert_eq!(s.len(), MAX_STR);
 }
 
@@ -42,7 +49,11 @@ fn rational_reads_both_orders() {
     assert_eq!(rational(&le, true), Some((40, 10)));
     let be = [0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x0A];
     assert_eq!(rational(&be, false), Some((40, 10)));
-    assert_eq!(rational(&le[..7], true), None, "a short read is None, not a panic");
+    assert_eq!(
+        rational(&le[..7], true),
+        None,
+        "a short read is None, not a panic"
+    );
 }
 
 #[test]
@@ -51,7 +62,11 @@ fn small_reads_short_and_long_first_values() {
     assert_eq!(small(&[0x00, 0x06, 0x00, 0x00], 3, false), Some(6));
     assert_eq!(small(&[0x64, 0x00, 0x00, 0x00], 4, true), Some(100));
     assert_eq!(small(&[0x01], 3, true), None);
-    assert_eq!(small(&[0x01, 0x00, 0x00, 0x00], 5, true), None, "a rational is not a small");
+    assert_eq!(
+        small(&[0x01, 0x00, 0x00, 0x00], 5, true),
+        None,
+        "a rational is not a small"
+    );
 }
 
 #[test]
@@ -77,16 +92,33 @@ fn type_size_covers_the_tiff_table_and_refuses_the_rest() {
 fn type_13_is_a_four_byte_ifd_offset_read_as_a_long() {
     assert_eq!(small(&[0x64, 0x00, 0x00, 0x00], 13, true), Some(100));
     let mut none = SliceSrc::new(&[]);
-    assert_eq!(one_u32(&mut none, 0, true, 13, 1, &[0x64, 0x00, 0x00, 0x00]), Some(100));
+    assert_eq!(
+        one_u32(&mut none, 0, true, 13, 1, &[0x64, 0x00, 0x00, 0x00]),
+        Some(100)
+    );
     let mut data = vec![0u8; 8];
     data.extend_from_slice(&[16, 0, 0, 0, 32, 0, 0, 0]);
     let mut src = SliceSrc::new(&data);
-    assert_eq!(offsets(&mut src, 0, true, 13, 2, &8u32.to_le_bytes()), Some(vec![16, 32]));
+    assert_eq!(
+        offsets(&mut src, 0, true, 13, 2, &8u32.to_le_bytes()),
+        Some(vec![16, 32])
+    );
 }
 
 #[test]
 fn a_byte_blob_past_the_value_cap_keeps_its_span() {
-    assert_eq!(blob_at(100, true, 200_000, &8u32.to_le_bytes()), Some((108, 200_000)));
-    assert_eq!(blob_at(100, true, 4, &[0; 4]), None, "an inline value is too short to be a JPEG");
-    assert_eq!(blob_at(u64::MAX, true, 200_000, &8u32.to_le_bytes()), None, "the offset sum overflows");
+    assert_eq!(
+        blob_at(100, true, 200_000, &8u32.to_le_bytes()),
+        Some((108, 200_000))
+    );
+    assert_eq!(
+        blob_at(100, true, 4, &[0; 4]),
+        None,
+        "an inline value is too short to be a JPEG"
+    );
+    assert_eq!(
+        blob_at(u64::MAX, true, 200_000, &8u32.to_le_bytes()),
+        None,
+        "the offset sum overflows"
+    );
 }

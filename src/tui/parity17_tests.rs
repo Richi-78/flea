@@ -186,11 +186,11 @@ pub(super) fn editor_action(keys: &[Key], action: &str) {
     editor_case(&key.name, &key.mods, home, expected);
 }
 
+#[path = "parity17_exact_tests.rs"]
+mod exact;
 #[path = "finder_tests.rs"]
 mod finder;
 #[path = "parity17_flow_tests.rs"]
 mod flows;
-#[path = "parity17_exact_tests.rs"]
-mod exact;
 #[path = "parity17_follow_tests.rs"]
 mod follow;

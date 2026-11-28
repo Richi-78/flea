@@ -48,7 +48,9 @@ pub fn parse_request(text: &str) -> Request {
         current_index: -1,
         ..Request::default()
     };
-    let Ok(doc) = jsondoc::parse(text.trim()) else { return open };
+    let Ok(doc) = jsondoc::parse(text.trim()) else {
+        return open;
+    };
     if !matches!(doc, Json::Obj(_)) {
         return open;
     }
@@ -64,7 +66,10 @@ pub fn parse_request(text: &str) -> Request {
         app: text_of("app"),
         accept: text_of("accept"),
         multiple: doc.get("multiple").and_then(Json::as_bool).unwrap_or(false),
-        directory: doc.get("directory").and_then(Json::as_bool).unwrap_or(false),
+        directory: doc
+            .get("directory")
+            .and_then(Json::as_bool)
+            .unwrap_or(false),
         hidden: doc.get("hidden").and_then(Json::as_bool),
         folder: text_of("folder"),
         file: text_of("file"),
@@ -82,16 +87,27 @@ pub fn parse_request(text: &str) -> Request {
 fn strings(value: Option<&Json>) -> Vec<String> {
     value
         .and_then(Json::as_array)
-        .map_or_else(Vec::new, |items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect())
+        .map_or_else(Vec::new, |items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
 }
 
 // Each filter keeps its own fields; malformed entries never shift.
 fn filters(value: Option<&Json>) -> Vec<FilterDef> {
-    let Some(items) = value.and_then(Json::as_array) else { return Vec::new() };
+    let Some(items) = value.and_then(Json::as_array) else {
+        return Vec::new();
+    };
     items
         .iter()
         .map(|item| FilterDef {
-            label: item.get("label").and_then(Json::as_str).unwrap_or("").to_owned(),
+            label: item
+                .get("label")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_owned(),
             globs: strings(item.get("globs")),
             mimes: strings(item.get("mimes")),
         })
@@ -141,7 +157,10 @@ pub fn accept_label(i18n: &I18n, req: &Request, count: usize) -> String {
         req.accept.clone()
     };
     if req.multiple && count > 1 {
-        i18n.tr_args("picker.browser.accept_count", &[&base, &i18n.locale().format_count(count as i64)])
+        i18n.tr_args(
+            "picker.browser.accept_count",
+            &[&base, &i18n.locale().format_count(count as i64)],
+        )
     } else {
         base
     }
@@ -154,7 +173,10 @@ pub fn status_line(i18n: &I18n, count: usize, bytes: u64) -> String {
     } else {
         i18n.tr_args(
             "picker.browser.selected_some",
-            &[&i18n.locale().format_count(count as i64), &i18n.locale().format_size(bytes)],
+            &[
+                &i18n.locale().format_count(count as i64),
+                &i18n.locale().format_size(bytes),
+            ],
         )
     }
 }
@@ -223,7 +245,13 @@ pub fn current_chip(req: &Request) -> i64 {
 }
 
 // Tab ring as PickerWindow.qml:837 passes stops; filter has own shortcut.
-pub fn tab_order(chrome: &[TabStop], rail: &TabStop, view: &TabStop, save: &[TabStop], answers: &[TabStop]) -> Vec<String> {
+pub fn tab_order(
+    chrome: &[TabStop],
+    rail: &TabStop,
+    view: &TabStop,
+    save: &[TabStop],
+    answers: &[TabStop],
+) -> Vec<String> {
     let mut out = Vec::new();
     for stop in chrome
         .iter()

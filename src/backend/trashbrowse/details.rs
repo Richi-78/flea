@@ -91,8 +91,13 @@ fn parse(items: &[Item], text: &str) -> Result<Vec<Detail>, Refusal> {
 
 // The row member naming the regular file a text preview reads, checked against gio's review as the window is listed; a folder, a changed backing or a name JSON cannot carry names nothing.
 pub(super) fn content(item: &Detail) -> String {
-    let path = item.backing.as_ref().filter(|_| !item.directory).and_then(Reviewed::thumbnail)
-        .and_then(|(path, _)| path.to_str().map(str::to_owned)).unwrap_or_default();
+    let path = item
+        .backing
+        .as_ref()
+        .filter(|_| !item.directory)
+        .and_then(Reviewed::thumbnail)
+        .and_then(|(path, _)| path.to_str().map(str::to_owned))
+        .unwrap_or_default();
     format!(r#""content":"{}""#, escape(&path))
 }
 
@@ -121,11 +126,21 @@ mod tests {
         let d = crate::backend::testdir::TestDir::new("trash-gio-headers");
         let a = d.file("a", "a");
         let b = d.dir("b");
-        let items = [a, b].into_iter().map(|path| Item {
-            uri: format!("file://{}", path.display()),
-            original: path.to_str().unwrap().into(),
-        }).collect::<Vec<_>>();
-        let text = gio(&["info", "--nofollow-symlinks", ATTRIBUTES, &items[0].uri, &items[1].uri]).unwrap();
+        let items = [a, b]
+            .into_iter()
+            .map(|path| Item {
+                uri: format!("file://{}", path.display()),
+                original: path.to_str().unwrap().into(),
+            })
+            .collect::<Vec<_>>();
+        let text = gio(&[
+            "info",
+            "--nofollow-symlinks",
+            ATTRIBUTES,
+            &items[0].uri,
+            &items[1].uri,
+        ])
+        .unwrap();
         let rows = parse(&items, &text).unwrap();
         for (item, actual) in items.iter().zip(&rows) {
             let expected = detail(item).unwrap();

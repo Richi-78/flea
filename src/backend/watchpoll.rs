@@ -1,8 +1,11 @@
 use crate::backend::events::Event;
+use crate::backend::events::Sender;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use crate::backend::events::Sender;
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
 use std::time::{Duration, Instant};
 
 // Inotify never delivers a remote change, so the open network folder is re-statted here.
@@ -19,7 +22,9 @@ pub fn polls(class: &str) -> bool {
 
 // Sample input: "/media/nas" answers its symlink mtime, a vanished path answers 0.
 fn stat_mtime(path: &Path) -> i64 {
-    std::fs::symlink_metadata(path).map(|m| std::os::unix::fs::MetadataExt::mtime(&m)).unwrap_or(0)
+    std::fs::symlink_metadata(path)
+        .map(|m| std::os::unix::fs::MetadataExt::mtime(&m))
+        .unwrap_or(0)
 }
 
 // Sample input: state (open, 5) with a stat of open at 6 sends, with a stat of another path drops.
@@ -52,13 +57,17 @@ fn classify_and_stat_under_deadline(
     let back = Arc::clone(&done);
     let (over, rx) = std::sync::mpsc::channel();
     let owned = path.to_path_buf();
-    if std::thread::Builder::new().name("flea-watchpoll-stat".into()).spawn(move || {
-        let class = classify(&owned);
-        // A class no poll wants costs no stat, so a local folder never waits on its own mtime.
-        let mtime = if polls(class) { stat(&owned) } else { 0 };
-        back.store(true, Ordering::Relaxed);
-        let _ = over.send((class, mtime));
-    }).is_err() {
+    if std::thread::Builder::new()
+        .name("flea-watchpoll-stat".into())
+        .spawn(move || {
+            let class = classify(&owned);
+            // A class no poll wants costs no stat, so a local folder never waits on its own mtime.
+            let mtime = if polls(class) { stat(&owned) } else { 0 };
+            back.store(true, Ordering::Relaxed);
+            let _ = over.send((class, mtime));
+        })
+        .is_err()
+    {
         // No helper runs, so the mark this failure may take is already releasable.
         done.store(true, Ordering::Relaxed);
         return (None, done);
@@ -79,16 +88,22 @@ fn poll_once(
     {
         let mut wedged = wedged.lock().unwrap_or_else(|p| p.into_inner());
         // A helper still out keeps its mark past the TTL, so one dead path holds one thread.
-        wedged.retain(|_, (t, done)| t.elapsed() < Duration::from_secs(WEDGED_TTL_SECS) || !done.load(Ordering::Relaxed));
+        wedged.retain(|_, (t, done)| {
+            t.elapsed() < Duration::from_secs(WEDGED_TTL_SECS) || !done.load(Ordering::Relaxed)
+        });
         if wedged.contains_key(open) {
             return;
         }
     }
     // Classify runs beside the stat under the one deadline, so a wedged lookup never parks the thread.
-    let (answered, done) = classify_and_stat_under_deadline(open, Arc::clone(classify), Arc::clone(stat), timeout);
+    let (answered, done) =
+        classify_and_stat_under_deadline(open, Arc::clone(classify), Arc::clone(stat), timeout);
     match answered {
         None => {
-            wedged.lock().unwrap_or_else(|p| p.into_inner()).insert(open.to_path_buf(), (Instant::now(), done));
+            wedged
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(open.to_path_buf(), (Instant::now(), done));
         }
         Some((class, mtime)) => {
             if !polls(class) {
@@ -99,7 +114,10 @@ fn poll_once(
                 apply(&mut held, open, mtime)
             };
             // A live answer clears the mark, so a recovered share resumes without a restart.
-            wedged.lock().unwrap_or_else(|p| p.into_inner()).remove(open);
+            wedged
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .remove(open);
             if send.is_some() {
                 let _ = tx.send(Event::PollChanged(open.to_path_buf()));
             }
@@ -125,7 +143,12 @@ fn poll_round(
         return;
     }
     poll_once(&path, open, wedged, classify, stat, timeout, tx);
-    let children: Vec<OpenFolder> = children.lock().unwrap_or_else(|p| p.into_inner()).values().cloned().collect();
+    let children: Vec<OpenFolder> = children
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .values()
+        .cloned()
+        .collect();
     for state in children {
         let path = state.lock().unwrap_or_else(|p| p.into_inner()).0.clone();
         poll_once(&path, &state, wedged, classify, stat, timeout, tx);
@@ -157,14 +180,27 @@ impl Poller {
         let classify: Arc<dyn Fn(&Path) -> &'static str + Send + Sync> = Arc::new(classify);
         let stat: Arc<dyn Fn(&Path) -> i64 + Send + Sync> = Arc::new(stat);
         let startup = super::lazy::Lazy::new(move || {
-            std::thread::Builder::new().name("flea-watchpoll".into()).spawn(move || {
-                loop {
+            std::thread::Builder::new()
+                .name("flea-watchpoll".into())
+                .spawn(move || loop {
                     std::thread::sleep(Duration::from_secs(POLL_SECS));
-                    poll_round(&at, &extra, &held, &classify, &stat, Duration::from_secs(STAT_TIMEOUT_SECS), &tx);
-                }
-            }).expect("could not start watch poller");
+                    poll_round(
+                        &at,
+                        &extra,
+                        &held,
+                        &classify,
+                        &stat,
+                        Duration::from_secs(STAT_TIMEOUT_SECS),
+                        &tx,
+                    );
+                })
+                .expect("could not start watch poller");
         });
-        Self { children, state, startup }
+        Self {
+            children,
+            state,
+            startup,
+        }
     }
 
     pub fn set(&self, path: PathBuf) {
@@ -177,12 +213,17 @@ impl Poller {
         let mut children = self.children.lock().unwrap_or_else(|p| p.into_inner());
         children.retain(|path, _| wanted.contains(path));
         for path in wanted {
-            children.entry(path.clone()).or_insert_with(|| Arc::new(Mutex::new((path, 0))));
+            children
+                .entry(path.clone())
+                .or_insert_with(|| Arc::new(Mutex::new((path, 0))));
         }
     }
 
     pub fn clear(&self) {
-        self.children.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.children
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clear();
         *self.state.lock().unwrap_or_else(|p| p.into_inner()) = (PathBuf::new(), 0);
     }
 }
@@ -211,20 +252,62 @@ mod tests {
         let class: Arc<dyn Fn(&Path) -> &'static str + Send + Sync> = Arc::new(|_| "network");
         let stat: Arc<dyn Fn(&Path) -> i64 + Send + Sync> = Arc::new({
             let child_mtime = Arc::clone(&child_mtime);
-            move |p| if p == Path::new("/root") { 5 } else { child_mtime.load(Ordering::Relaxed) }
+            move |p| {
+                if p == Path::new("/root") {
+                    5
+                } else {
+                    child_mtime.load(Ordering::Relaxed)
+                }
+            }
         });
         let wedged: Wedged = Arc::default();
-        poll_round(&poller.state, &poller.children, &wedged, &class, &stat, ANSWERS, &tx);
-        assert!(rx.try_recv().is_err(), "the first round baselines the open folder and the child silently");
+        poll_round(
+            &poller.state,
+            &poller.children,
+            &wedged,
+            &class,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "the first round baselines the open folder and the child silently"
+        );
         child_mtime.store(2, Ordering::Relaxed);
-        poll_round(&poller.state, &poller.children, &wedged, &class, &stat, ANSWERS, &tx);
-        assert!(matches!(rx.try_recv(), Ok(Event::PollChanged(found)) if found == path), "the round polls the expanded child");
-        assert!(rx.try_recv().is_err(), "and the open folder, which did not move, says nothing");
+        poll_round(
+            &poller.state,
+            &poller.children,
+            &wedged,
+            &class,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert!(
+            matches!(rx.try_recv(), Ok(Event::PollChanged(found)) if found == path),
+            "the round polls the expanded child"
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "and the open folder, which did not move, says nothing"
+        );
         poller.set_children([]);
         assert!(poller.children.lock().unwrap().is_empty());
         child_mtime.store(3, Ordering::Relaxed);
-        poll_round(&poller.state, &poller.children, &wedged, &class, &stat, ANSWERS, &tx);
-        assert!(rx.try_recv().is_err(), "a collapsed child is never polled again");
+        poll_round(
+            &poller.state,
+            &poller.children,
+            &wedged,
+            &class,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert!(
+            rx.try_recv().is_err(),
+            "a collapsed child is never polled again"
+        );
     }
 
     #[test]
@@ -243,8 +326,15 @@ mod tests {
         let mut state = (PathBuf::from("/new"), 0i64);
         let old_mtime = 6i64;
         let send = apply(&mut state, Path::new("/old"), old_mtime);
-        assert!(send.is_none(), "a stat for the old folder must not emit for the new one");
-        assert_eq!(state, (PathBuf::from("/new"), 0), "and it must not baseline the new folder with the old mtime");
+        assert!(
+            send.is_none(),
+            "a stat for the old folder must not emit for the new one"
+        );
+        assert_eq!(
+            state,
+            (PathBuf::from("/new"), 0),
+            "and it must not baseline the new folder with the old mtime"
+        );
         let first = apply(&mut state, Path::new("/new"), 9);
         assert!(first.is_none(), "the new folder baselines silently");
         assert_eq!(state.1, 9);
@@ -262,13 +352,32 @@ mod tests {
             gate.lock().unwrap_or_else(|p| p.into_inner()).recv().ok();
             0
         });
-        let blocked = classify_and_stat_under_deadline(Path::new("/dead"), Arc::clone(&network), blocked_stub, MISSES);
-        assert!(blocked.0.is_none(), "a dead server must time out rather than wedge polling");
-        assert!(!blocked.1.load(Ordering::Relaxed), "its helper is still out, so the mark must stay");
+        let blocked = classify_and_stat_under_deadline(
+            Path::new("/dead"),
+            Arc::clone(&network),
+            blocked_stub,
+            MISSES,
+        );
+        assert!(
+            blocked.0.is_none(),
+            "a dead server must time out rather than wedge polling"
+        );
+        assert!(
+            !blocked.1.load(Ordering::Relaxed),
+            "its helper is still out, so the mark must stay"
+        );
         let fast_stub: Arc<dyn Fn(&Path) -> i64 + Send + Sync> = Arc::new(|_| 7);
-        let fast = classify_and_stat_under_deadline(Path::new("/live"), network, fast_stub, ANSWERS);
-        assert!(fast.0.is_some_and(|(class, mtime)| class == "network" && mtime == 7), "a live folder still answers under the poller's own deadline");
-        assert!(fast.1.load(Ordering::Relaxed), "a returned helper releases its mark to the TTL");
+        let fast =
+            classify_and_stat_under_deadline(Path::new("/live"), network, fast_stub, ANSWERS);
+        assert!(
+            fast.0
+                .is_some_and(|(class, mtime)| class == "network" && mtime == 7),
+            "a live folder still answers under the poller's own deadline"
+        );
+        assert!(
+            fast.1.load(Ordering::Relaxed),
+            "a returned helper releases its mark to the TTL"
+        );
     }
 
     #[test]
@@ -280,7 +389,10 @@ mod tests {
         let (tx, rx) = crate::backend::events::channel();
         let state = Arc::new(Mutex::new((PathBuf::new(), 0i64)));
         let wedged = Arc::new(Mutex::new(HashMap::new()));
-        wedged.lock().unwrap().insert(PathBuf::from("/dead"), (Instant::now(), Arc::new(AtomicBool::new(false))));
+        wedged.lock().unwrap().insert(
+            PathBuf::from("/dead"),
+            (Instant::now(), Arc::new(AtomicBool::new(false))),
+        );
         *state.lock().unwrap() = (PathBuf::from("/live"), 0);
         let classify: Arc<dyn Fn(&Path) -> &'static str + Send + Sync> = Arc::new({
             let seen = Arc::clone(&classify_calls);
@@ -297,13 +409,41 @@ mod tests {
                 11
             }
         });
-        poll_once(Path::new("/live"), &state, &wedged, &classify, &stat, ANSWERS, &tx);
-        assert_eq!(state.lock().unwrap().1, 11, "the live folder baselines silently");
+        poll_once(
+            Path::new("/live"),
+            &state,
+            &wedged,
+            &classify,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert_eq!(
+            state.lock().unwrap().1,
+            11,
+            "the live folder baselines silently"
+        );
         assert!(rx.try_recv().is_err(), "a baseline sends nothing");
-        assert_eq!(stat_calls.load(Ordering::Relaxed), 1, "the live path stats once");
+        assert_eq!(
+            stat_calls.load(Ordering::Relaxed),
+            1,
+            "the live path stats once"
+        );
         // A helper the wedge failed to stop would answer or panic inside this deadline, so the counts below would see it.
-        poll_once(Path::new("/dead"), &state, &wedged, &classify, &stat, ANSWERS, &tx);
-        assert_eq!(stat_calls.load(Ordering::Relaxed), 1, "the wedged path never reaches stat");
+        poll_once(
+            Path::new("/dead"),
+            &state,
+            &wedged,
+            &classify,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert_eq!(
+            stat_calls.load(Ordering::Relaxed),
+            1,
+            "the wedged path never reaches stat"
+        );
         assert_eq!(classify_calls.load(Ordering::Relaxed), 1, "nor classify");
     }
 
@@ -327,22 +467,62 @@ mod tests {
                 if p == Path::new("/dead") {
                     let _ = entered.send(());
                     // Held until the test ends, bounded so a regression that waits on it fails instead of hanging.
-                    let _ = gate.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(HOLD);
+                    let _ = gate
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner())
+                        .recv_timeout(HOLD);
                     0
                 } else {
                     22
                 }
             }
         });
-        poll_once(Path::new("/dead"), &state, &wedged, &network, &stat, MISSES, &tx);
-        assert!(wedged.lock().unwrap().contains_key(&PathBuf::from("/dead")), "a timed-out path is wedged");
-        inside.recv_timeout(ANSWERS).expect("the timed-out helper reaches its stat");
+        poll_once(
+            Path::new("/dead"),
+            &state,
+            &wedged,
+            &network,
+            &stat,
+            MISSES,
+            &tx,
+        );
+        assert!(
+            wedged.lock().unwrap().contains_key(&PathBuf::from("/dead")),
+            "a timed-out path is wedged"
+        );
+        inside
+            .recv_timeout(ANSWERS)
+            .expect("the timed-out helper reaches its stat");
         // A second helper would reach its held stat inside this deadline, so the count below would see it.
-        poll_once(Path::new("/dead"), &state, &wedged, &network, &stat, ANSWERS, &tx);
-        assert_eq!(stat_calls.load(Ordering::Relaxed), 1, "a wedged path spawns no second helper");
+        poll_once(
+            Path::new("/dead"),
+            &state,
+            &wedged,
+            &network,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert_eq!(
+            stat_calls.load(Ordering::Relaxed),
+            1,
+            "a wedged path spawns no second helper"
+        );
         *state.lock().unwrap() = (PathBuf::from("/live"), 0);
-        poll_once(Path::new("/live"), &state, &wedged, &network, &stat, ANSWERS, &tx);
-        assert_eq!(state.lock().unwrap().1, 22, "a later folder still polls past the wedge");
+        poll_once(
+            Path::new("/live"),
+            &state,
+            &wedged,
+            &network,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert_eq!(
+            state.lock().unwrap().1,
+            22,
+            "a later folder still polls past the wedge"
+        );
         drop(release);
     }
 
@@ -360,7 +540,10 @@ mod tests {
         let classify: Arc<dyn Fn(&Path) -> &'static str + Send + Sync> = Arc::new(move |p| {
             if p == Path::new("/dead") {
                 // Held until the test ends, so its stat cannot run inside the test; bounded so a regression fails instead of hanging.
-                let _ = gate.lock().unwrap_or_else(|p| p.into_inner()).recv_timeout(HOLD);
+                let _ = gate
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .recv_timeout(HOLD);
             }
             "network"
         });
@@ -371,12 +554,35 @@ mod tests {
                 33
             }
         });
-        poll_once(Path::new("/dead"), &state, &wedged, &classify, &stat, MISSES, &tx);
-        assert!(wedged.lock().unwrap().contains_key(&PathBuf::from("/dead")), "a blocked classify wedges its own path");
+        poll_once(
+            Path::new("/dead"),
+            &state,
+            &wedged,
+            &classify,
+            &stat,
+            MISSES,
+            &tx,
+        );
+        assert!(
+            wedged.lock().unwrap().contains_key(&PathBuf::from("/dead")),
+            "a blocked classify wedges its own path"
+        );
         assert_eq!(stat_calls.load(Ordering::Relaxed), 0, "its stat never runs");
         *state.lock().unwrap() = (PathBuf::from("/live"), 0);
-        poll_once(Path::new("/live"), &state, &wedged, &classify, &stat, ANSWERS, &tx);
-        assert_eq!(stat_calls.load(Ordering::Relaxed), 1, "a later folder still stats");
+        poll_once(
+            Path::new("/live"),
+            &state,
+            &wedged,
+            &classify,
+            &stat,
+            ANSWERS,
+            &tx,
+        );
+        assert_eq!(
+            stat_calls.load(Ordering::Relaxed),
+            1,
+            "a later folder still stats"
+        );
         assert_eq!(state.lock().unwrap().1, 33, "and baselines");
         drop(release);
     }

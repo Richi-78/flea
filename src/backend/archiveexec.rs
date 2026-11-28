@@ -1,11 +1,11 @@
 // Archive and conversion workers execute off the backend loop and return existing protocol lines.
-use flea::bytename::ExactText as _;
 use super::{archivedone_line, collision_message, convertdone_line};
 use crate::backend::archive::Formats;
 use crate::backend::archiveops::{self, compress_leaving, convert_leaving, split_paths};
 use crate::backend::archivepass;
 use crate::backend::menu_actions::{validate_sources, Selected};
 use crate::backend::opsreq::{op_err, OpMsg};
+use flea::bytename::ExactText as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
@@ -31,14 +31,7 @@ pub(crate) fn run_archive(
     cancel: Arc<AtomicBool>,
 ) {
     let compressing = request.compressing;
-    let line = archive_line(
-        id,
-        request,
-        formats,
-        selection.as_deref(),
-        cancel,
-        None,
-    );
+    let line = archive_line(id, request, formats, selection.as_deref(), cancel, None);
     // An extract frees the slot its terminal line took; a compress claims none and leaves the quit registry when its line is read.
     let message = if compressing {
         OpMsg::DetachedDone { id, line }
@@ -56,7 +49,15 @@ pub(crate) fn archive_line(
     cancel: Arc<AtomicBool>,
     report: Option<&Sender<OpMsg>>,
 ) -> String {
-    let ArchiveRequest { compressing, paths, format, archive, dest, password, encrypt_names } = request;
+    let ArchiveRequest {
+        compressing,
+        paths,
+        format,
+        archive,
+        dest,
+        password,
+        encrypt_names,
+    } = request;
     let sources: Vec<PathBuf> = if compressing {
         paths.iter().map(flea::bytename::exact).collect()
     } else {
@@ -140,7 +141,12 @@ pub(crate) fn run_convert(
     selection: Option<Vec<Selected>>,
     cancel: Arc<AtomicBool>,
 ) {
-    let super::ConvertRequest { request_id, input, dest, strip } = request;
+    let super::ConvertRequest {
+        request_id,
+        input,
+        dest,
+        strip,
+    } = request;
     let result = validate_sources(selection.as_deref(), std::slice::from_ref(&input))
         .map_err(|error| op_err("convert", &input.to_string_lossy(), &error))
         .and_then(|()| convert_leaving(&input, &dest, strip, &cancel));

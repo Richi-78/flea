@@ -1,5 +1,6 @@
 // Tag terms inside a live search session: the names are read once per row on a worker thread, never on the loop; local rows read direct and remote rows read under the mount bound.
 use crate::backend::events::Event;
+use crate::backend::events::Sender;
 use crate::backend::search::{names_carry, split_query};
 use crate::backend::searchindex::{is_hidden, Index};
 use crate::backend::searchsession::Session;
@@ -8,7 +9,6 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use crate::backend::events::Sender;
 use std::sync::{Arc, Mutex};
 
 // One bounded call reads the tags of this many entries, so a slow share costs its deadline per chunk and never per directory.
@@ -38,46 +38,80 @@ impl Bound {
         let nested: Vec<PathBuf> = if scope_remote {
             Vec::new()
         } else {
-            let below = |mount: &PathBuf| mount.starts_with(scope) && super::iomount::is_remote(mount, body);
-            super::mountinfo::mounts_in(body).into_iter().map(|(mount, _)| mount).filter(below).collect()
+            let below = |mount: &PathBuf| {
+                mount.starts_with(scope) && super::iomount::is_remote(mount, body)
+            };
+            super::mountinfo::mounts_in(body)
+                .into_iter()
+                .map(|(mount, _)| mount)
+                .filter(below)
+                .collect()
         };
-        Bound { scope: scope.to_path_buf(), body: body.to_string(), scope_remote, nested }
+        Bound {
+            scope: scope.to_path_buf(),
+            body: body.to_string(),
+            scope_remote,
+            nested,
+        }
     }
 
     // The tags of each scope-relative row, parallel to `rels`: a local row reads direct, a remote mount's rows read in bounded chunks, and a chunk the mount does not answer ends that mount's reads with its rest left unread (None) for a later retry.
-    pub(crate) fn read(&self, rels: &[Vec<u8>], stop: &Arc<AtomicBool>) -> Vec<Option<Vec<String>>> {
+    pub(crate) fn read(
+        &self,
+        rels: &[Vec<u8>],
+        stop: &Arc<AtomicBool>,
+    ) -> Vec<Option<Vec<String>>> {
         let mut out: Vec<Option<Vec<String>>> = vec![None; rels.len()];
         let mut remote: BTreeMap<&Path, Vec<usize>> = BTreeMap::new();
         for (at, rel) in rels.iter().enumerate() {
-            if stop.load(Ordering::Relaxed) { return out; }
+            if stop.load(Ordering::Relaxed) {
+                return out;
+            }
             let path = self.scope.join(OsStr::from_bytes(rel));
             match self.mount_of(&path) {
                 Some(mount) => remote.entry(mount).or_default().push(at),
                 None => {
                     let have = super::tags::read(&path).unwrap_or_default();
-                    if stop.load(Ordering::Relaxed) { return out; }
+                    if stop.load(Ordering::Relaxed) {
+                        return out;
+                    }
                     out[at] = Some(have);
                 }
             }
         }
         for (mount, rows) in remote {
             for chunk in rows.chunks(TAG_CHUNK) {
-                if stop.load(Ordering::Relaxed) { return out; }
-                let paths: Vec<PathBuf> = chunk.iter().map(|&at| self.scope.join(OsStr::from_bytes(&rels[at]))).collect();
+                if stop.load(Ordering::Relaxed) {
+                    return out;
+                }
+                let paths: Vec<PathBuf> = chunk
+                    .iter()
+                    .map(|&at| self.scope.join(OsStr::from_bytes(&rels[at])))
+                    .collect();
                 let worker_stop = Arc::clone(stop);
                 let read = move || {
                     let mut have = Vec::new();
                     for path in paths {
-                        if worker_stop.load(Ordering::Relaxed) { break; }
+                        if worker_stop.load(Ordering::Relaxed) {
+                            break;
+                        }
                         let tags = super::tags::read(&path).unwrap_or_default();
-                        if worker_stop.load(Ordering::Relaxed) { break; }
+                        if worker_stop.load(Ordering::Relaxed) {
+                            break;
+                        }
                         have.push(tags);
                     }
                     have
                 };
-                if stop.load(Ordering::Relaxed) { return out; }
-                let Ok(have) = super::iomount::call(mount, &self.body, "search", read) else { break };
-                if stop.load(Ordering::Relaxed) { return out; }
+                if stop.load(Ordering::Relaxed) {
+                    return out;
+                }
+                let Ok(have) = super::iomount::call(mount, &self.body, "search", read) else {
+                    break;
+                };
+                if stop.load(Ordering::Relaxed) {
+                    return out;
+                }
                 for (&at, tags) in chunk.iter().zip(have) {
                     out[at] = Some(tags);
                 }
@@ -91,7 +125,10 @@ impl Bound {
         if self.scope_remote {
             return Some(&self.scope);
         }
-        self.nested.iter().find(|mount| path.starts_with(mount)).map(PathBuf::as_path)
+        self.nested
+            .iter()
+            .find(|mount| path.starts_with(mount))
+            .map(PathBuf::as_path)
     }
 }
 
@@ -128,7 +165,10 @@ impl Pass {
         Arc::new(Pass {
             names: Mutex::new(vec![None; len]),
             bound,
-            rewrites: Mutex::new(Rewrites { queue: Vec::new(), busy: true }),
+            rewrites: Mutex::new(Rewrites {
+                queue: Vec::new(),
+                busy: true,
+            }),
             done: AtomicBool::new(false),
             announced: AtomicBool::new(false),
             rewritten: AtomicBool::new(false),
@@ -167,14 +207,24 @@ impl Drop for Tags {
 
 impl Tags {
     pub(crate) fn new(events: Sender<Event>) -> Tags {
-        Tags { pass: None, stopped: false, events, whole: true, armed: true, #[cfg(test)] hold: false }
+        Tags {
+            pass: None,
+            stopped: false,
+            events,
+            whole: true,
+            armed: true,
+            #[cfg(test)]
+            hold: false,
+        }
     }
 
     // Unmount keeps known tags but ends this scope's reads and retries until reopen.
     pub(crate) fn stop(&mut self) {
         self.stopped = true;
         self.whole = false;
-        if let Some(pass) = &self.pass { pass.stop.store(true, Ordering::Relaxed); }
+        if let Some(pass) = &self.pass {
+            pass.stop.store(true, Ordering::Relaxed);
+        }
     }
 
     // A new query lets the unread retry fire once more.
@@ -184,8 +234,12 @@ impl Tags {
 
     // A patch moves row ids: a finished pass follows its rows and answers the added ones to queue; a pass still reading is dropped.
     pub(crate) fn carry(&mut self, index: &Index) -> Vec<Vec<u8>> {
-        if self.stopped { return Vec::new(); }
-        let Some(pass) = &self.pass else { return Vec::new() };
+        if self.stopped {
+            return Vec::new();
+        }
+        let Some(pass) = &self.pass else {
+            return Vec::new();
+        };
         if !pass.done.load(Ordering::Relaxed) {
             *self = Tags::new(self.events.clone());
             return Vec::new();
@@ -195,7 +249,9 @@ impl Tags {
         let mut names = pass.names.lock().unwrap();
         let mut next = std::mem::take(&mut *names);
         for &(at, last) in moves {
-            if last < next.len() { next.swap_remove(at); }
+            if last < next.len() {
+                next.swap_remove(at);
+            }
         }
         next.resize(index.len(), None);
         // A re-read that found its rows under the old ids sees this and finds them again.
@@ -214,13 +270,23 @@ impl Tags {
     // Sample input: "TAG:red holiday" answers tags ["red"], text "holiday"; "bench" answers no tags and text "bench".
     pub(crate) fn terms(query: &str) -> Terms {
         let (tags, text) = split_query(query);
-        let text = if tags.is_empty() { query.to_string() } else { text };
+        let text = if tags.is_empty() {
+            query.to_string()
+        } else {
+            text
+        };
         Terms { tags, text }
     }
 
     // An extension scores only the previous matches: same tags, text grown, the previous answer saw every row, and no landed rewrite is unanswered.
     pub(crate) fn narrows(&self, last: &str, query: &str) -> bool {
-        if last.is_empty() || !self.whole || self.pass.as_ref().is_some_and(|pass| pass.rewritten.load(Ordering::Relaxed)) {
+        if last.is_empty()
+            || !self.whole
+            || self
+                .pass
+                .as_ref()
+                .is_some_and(|pass| pass.rewritten.load(Ordering::Relaxed))
+        {
             return false;
         }
         let (before, now) = (Tags::terms(last), Tags::terms(query));
@@ -228,8 +294,17 @@ impl Tags {
     }
 
     // Starts the worker on the first tagged query once the walk has landed; true while rows are unread, when the answer is partial.
-    pub(crate) fn prepare(&mut self, terms: &Terms, index: &Arc<Mutex<Index>>, scope: &Path, body: &str, walking: bool) -> bool {
-        if self.stopped { return false; }
+    pub(crate) fn prepare(
+        &mut self,
+        terms: &Terms,
+        index: &Arc<Mutex<Index>>,
+        scope: &Path,
+        body: &str,
+        walking: bool,
+    ) -> bool {
+        if self.stopped {
+            return false;
+        }
         if terms.tags.is_empty() {
             self.whole = true;
             return false;
@@ -246,7 +321,8 @@ impl Tags {
                 let pass = Pass::new(len, Bound::new(scope, body));
                 #[cfg(test)]
                 pass.held.store(self.hold, Ordering::Relaxed);
-                let (worker, index, events) = (Arc::clone(&pass), Arc::clone(index), self.events.clone());
+                let (worker, index, events) =
+                    (Arc::clone(&pass), Arc::clone(index), self.events.clone());
                 std::thread::spawn(move || read_all(&worker, &index, len, &events));
                 self.pass = Some(Arc::clone(&pass));
                 pass
@@ -254,10 +330,19 @@ impl Tags {
         };
         // A failed bounded chunk left rows unread: the answer stays partial and the missing rows are queued for one re-read per query. Rows a patch added without any failure keep the old whole answer.
         if pass.done.load(Ordering::Relaxed) && pass.unread_failed.load(Ordering::Relaxed) {
-            let unread: Vec<bool> = pass.names.lock().unwrap().iter().map(Option::is_none).collect();
+            let unread: Vec<bool> = pass
+                .names
+                .lock()
+                .unwrap()
+                .iter()
+                .map(Option::is_none)
+                .collect();
             let missing: Vec<Vec<u8>> = {
                 let index = index.lock().unwrap();
-                (0..index.len()).filter(|&row| unread.get(row).is_some_and(|unread| *unread)).map(|row| index.raw(row)).collect()
+                (0..index.len())
+                    .filter(|&row| unread.get(row).is_some_and(|unread| *unread))
+                    .map(|row| index.raw(row))
+                    .collect()
             };
             if missing.is_empty() {
                 pass.unread_failed.store(false, Ordering::Relaxed);
@@ -290,36 +375,49 @@ impl Tags {
 
     // An own tag write: the named files' rows get their names re-read off the loop and swapped in whole. With no pass open it reads nothing.
     fn refresh(&mut self, rels: Vec<Vec<u8>>, index: &Arc<Mutex<Index>>) {
-        if self.stopped { return; }
+        if self.stopped {
+            return;
+        }
         let Some(pass) = &self.pass else { return };
         let mut rewrites = pass.rewrites.lock().unwrap();
         rewrites.queue.extend(rels);
         // A worker already running drains this too, before it lands, so a write during the first read is never lost.
         if !rewrites.busy {
             rewrites.busy = true;
-            let (worker, index, events) = (Arc::clone(pass), Arc::clone(index), self.events.clone());
+            let (worker, index, events) =
+                (Arc::clone(pass), Arc::clone(index), self.events.clone());
             std::thread::spawn(move || land(&worker, &index, &events, false));
         }
     }
 
     // True once after a re-read landed when the standing query carries a tag term, so it is re-run whatever answered in between.
     pub(crate) fn rewrite_due(&self, standing: &str) -> bool {
-        let landed = self.pass.as_ref().is_some_and(|pass| pass.rewritten.swap(false, Ordering::Relaxed));
+        let landed = self
+            .pass
+            .as_ref()
+            .is_some_and(|pass| pass.rewritten.swap(false, Ordering::Relaxed));
         landed && !Tags::terms(standing).tags.is_empty()
     }
 
     // True once after the worker finished, so the loop re-runs the standing query exactly once.
     pub(crate) fn poll_read(&self) -> bool {
-        if self.stopped { return false; }
-        self.pass.as_ref().is_some_and(|pass| pass.done.load(Ordering::Relaxed) && !pass.announced.swap(true, Ordering::Relaxed))
+        if self.stopped {
+            return false;
+        }
+        self.pass.as_ref().is_some_and(|pass| {
+            pass.done.load(Ordering::Relaxed) && !pass.announced.swap(true, Ordering::Relaxed)
+        })
     }
 }
 
 impl Session {
     // Own tag writes: an open tag pass re-reads exactly these files' names, then the standing tagged query is re-run once; no pass reads nothing.
     pub(crate) fn note_tags_written(&mut self, written: &[PathBuf]) {
-        let rels: Vec<Vec<u8>> =
-            written.iter().filter_map(|path| path.strip_prefix(&self.scope).ok()).map(|rel| rel.as_os_str().as_bytes().to_vec()).collect();
+        let rels: Vec<Vec<u8>> = written
+            .iter()
+            .filter_map(|path| path.strip_prefix(&self.scope).ok())
+            .map(|rel| rel.as_os_str().as_bytes().to_vec())
+            .collect();
         if !rels.is_empty() {
             self.tags.refresh(rels, &self.index);
         }
@@ -341,7 +439,9 @@ fn read_all(pass: &Pass, index: &Mutex<Index>, len: usize, events: &Sender<Event
         let rels: Vec<Vec<u8>> = {
             let index = index.lock().unwrap();
             // A patch may have shortened the index; its reset stops this pass, but the chunk in hand must not read past the end.
-            (row..end.min(index.len())).map(|at| index.raw(at)).collect()
+            (row..end.min(index.len()))
+                .map(|at| index.raw(at))
+                .collect()
         };
         if rels.is_empty() {
             return;
@@ -349,7 +449,9 @@ fn read_all(pass: &Pass, index: &Mutex<Index>, len: usize, events: &Sender<Event
         let read = pass.bound.read(&rels, &pass.stop);
         #[cfg(test)]
         pass.reads.fetch_add(read.len(), Ordering::Relaxed);
-        if pass.stop.load(Ordering::Relaxed) { return; }
+        if pass.stop.load(Ordering::Relaxed) {
+            return;
+        }
         if read.iter().any(Option::is_none) {
             pass.unread_failed.store(true, Ordering::Relaxed);
         }
@@ -399,15 +501,23 @@ fn land(pass: &Pass, index: &Mutex<Index>, events: &Sender<Event>, first: bool) 
 fn reread(pass: &Pass, index: &Mutex<Index>, rels: Vec<Vec<u8>>) {
     let want: HashSet<Vec<u8>> = rels.into_iter().collect();
     loop {
-        if pass.stop.load(Ordering::Relaxed) { return; }
+        if pass.stop.load(Ordering::Relaxed) {
+            return;
+        }
         let epoch = pass.epoch.load(Ordering::Relaxed);
         let mut found: Vec<(usize, Vec<u8>)> = Vec::new();
         let mut row = 0;
         loop {
-            if pass.stop.load(Ordering::Relaxed) { return; }
+            if pass.stop.load(Ordering::Relaxed) {
+                return;
+            }
             let index = index.lock().unwrap();
             let end = (row + CHUNK).min(index.len());
-            found.extend((row..end).filter(|&at| want.contains(&index.raw(at))).map(|at| (at, index.raw(at))));
+            found.extend(
+                (row..end)
+                    .filter(|&at| want.contains(&index.raw(at)))
+                    .map(|at| (at, index.raw(at))),
+            );
             if end >= index.len() || found.len() == want.len() {
                 break;
             }
@@ -417,7 +527,9 @@ fn reread(pass: &Pass, index: &Mutex<Index>, rels: Vec<Vec<u8>>) {
         let have = pass.bound.read(&paths, &pass.stop);
         #[cfg(test)]
         pass.reads.fetch_add(have.len(), Ordering::Relaxed);
-        if pass.stop.load(Ordering::Relaxed) { return; }
+        if pass.stop.load(Ordering::Relaxed) {
+            return;
+        }
         let mut names = pass.names.lock().unwrap();
         // A patch renumbered the rows while they were read, so the ids in hand are stale: locate and read again.
         if pass.epoch.load(Ordering::Relaxed) != epoch {
@@ -443,19 +555,35 @@ fn reread(pass: &Pass, index: &Mutex<Index>, rels: Vec<Vec<u8>>) {
 }
 
 // The tags of one directory's entries, one bounded call per chunk, parallel to `entries`.
-pub(crate) fn read_tags(dir: &Path, body: &str, entries: &[(OsString, bool)], hidden: bool) -> Vec<Vec<String>> {
+pub(crate) fn read_tags(
+    dir: &Path,
+    body: &str,
+    entries: &[(OsString, bool)],
+    hidden: bool,
+) -> Vec<Vec<String>> {
     tags_in_chunks(entries, hidden, |names| {
         let paths: Vec<PathBuf> = names.iter().map(|name| dir.join(name)).collect();
-        let read = move || paths.iter().map(|path| super::tags::read(path).unwrap_or_default()).collect();
+        let read = move || {
+            paths
+                .iter()
+                .map(|path| super::tags::read(path).unwrap_or_default())
+                .collect()
+        };
         super::iomount::call(dir, body, "search", read).ok()
     })
 }
 
 // Chunks the names the walk can match through `read`; a chunk that answers None ends the reads and leaves the rest untagged.
-pub(crate) fn tags_in_chunks(entries: &[(OsString, bool)], hidden: bool, mut read: impl FnMut(&[&OsStr]) -> Option<Vec<Vec<String>>>) -> Vec<Vec<String>> {
+pub(crate) fn tags_in_chunks(
+    entries: &[(OsString, bool)],
+    hidden: bool,
+    mut read: impl FnMut(&[&OsStr]) -> Option<Vec<Vec<String>>>,
+) -> Vec<Vec<String>> {
     let mut out = vec![Vec::new(); entries.len()];
     // A dot name the hidden rule drops is never read, so it costs no call.
-    let wanted: Vec<usize> = (0..entries.len()).filter(|&i| hidden || !is_hidden(&entries[i].0)).collect();
+    let wanted: Vec<usize> = (0..entries.len())
+        .filter(|&i| hidden || !is_hidden(&entries[i].0))
+        .collect();
     for chunk in wanted.chunks(TAG_CHUNK) {
         let names: Vec<&OsStr> = chunk.iter().map(|&i| entries[i].0.as_os_str()).collect();
         let Some(read_tags) = read(&names) else { break };

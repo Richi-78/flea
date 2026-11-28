@@ -26,7 +26,10 @@ impl<'a> Reader<'a> {
         points.sort();
         points.dedup();
         Self {
-            body, mounts, points, remote: Mutex::new(HashSet::new()),
+            body,
+            mounts,
+            points,
+            remote: Mutex::new(HashSet::new()),
             #[cfg(test)]
             classified: Default::default(),
         }
@@ -42,16 +45,25 @@ impl<'a> Reader<'a> {
 
     // Only a mount point can change the deepest enclosing mount of a one-name child, and only a text holding "gvfs" can name a share.
     fn boundary(&self, dir: &Path) -> bool {
-        self.points.binary_search_by(|point| point.as_path().cmp(dir)).is_ok()
-            || dir.as_os_str().as_bytes().windows(4).any(|part| part == b"gvfs")
+        self.points
+            .binary_search_by(|point| point.as_path().cmp(dir))
+            .is_ok()
+            || dir
+                .as_os_str()
+                .as_bytes()
+                .windows(4)
+                .any(|part| part == b"gvfs")
     }
 
     fn remote_mount(&self, dir: &Path) -> Option<PathBuf> {
         #[cfg(test)]
         self.classified.fetch_add(1, Ordering::Relaxed);
-        if super::extclass::gvfs_class(dir).is_some() { return Some(super::iomount::mount_key(dir, self.body)); }
+        if super::extclass::gvfs_class(dir).is_some() {
+            return Some(super::iomount::mount_key(dir, self.body));
+        }
         super::mountinfo::enclosing(dir, &self.mounts)
-            .filter(|(_, kind)| super::netfs::can_wedge(kind)).map(|(mount, _)| mount.clone())
+            .filter(|(_, kind)| super::netfs::can_wedge(kind))
+            .map(|(mount, _)| mount.clone())
     }
 
     #[cfg(test)]
@@ -60,11 +72,24 @@ impl<'a> Reader<'a> {
     }
 
     #[cfg(test)]
-    pub(super) fn read(&self, dir: &Path, follow: bool, force_bound: bool, probes: &WalkProbes) -> std::io::Result<Directory> {
+    pub(super) fn read(
+        &self,
+        dir: &Path,
+        follow: bool,
+        force_bound: bool,
+        probes: &WalkProbes,
+    ) -> std::io::Result<Directory> {
         self.read_classed(dir, self.remote_mount(dir), follow, force_bound, probes)
     }
 
-    pub(super) fn read_classed(&self, dir: &Path, mount: Class, follow: bool, force_bound: bool, probes: &WalkProbes) -> std::io::Result<Directory> {
+    pub(super) fn read_classed(
+        &self,
+        dir: &Path,
+        mount: Class,
+        follow: bool,
+        force_bound: bool,
+        probes: &WalkProbes,
+    ) -> std::io::Result<Directory> {
         let cancel = Arc::clone(&probes.cancel);
         #[cfg(test)]
         let hold = Arc::clone(&probes.read_hold);
@@ -75,7 +100,12 @@ impl<'a> Reader<'a> {
             super::searchwalkhold::hold_read_if_due(&hold, &held_dir, _count);
         };
         if mount.is_none() && !force_bound {
-            return super::searchread::read_interruptible(dir, follow, || cancel.load(Ordering::Relaxed), progress);
+            return super::searchread::read_interruptible(
+                dir,
+                follow,
+                || cancel.load(Ordering::Relaxed),
+                progress,
+            );
         }
         let mut refused = self.remote.lock().unwrap();
         if cancel.load(Ordering::Relaxed) {
@@ -86,11 +116,19 @@ impl<'a> Reader<'a> {
         }
         #[cfg(test)]
         probes.remote_reads.fetch_add(1, Ordering::Relaxed);
-        let result = super::searchread::bounded_observed(dir, self.body, follow, move || cancel.load(Ordering::Relaxed), progress);
+        let result = super::searchread::bounded_observed(
+            dir,
+            self.body,
+            follow,
+            move || cancel.load(Ordering::Relaxed),
+            progress,
+        );
         match result {
             Ok(read) => read,
             Err(error) => {
-                if let Some(mount) = mount { refused.insert(mount); }
+                if let Some(mount) = mount {
+                    refused.insert(mount);
+                }
                 Err(std::io::Error::other(error.msg))
             }
         }

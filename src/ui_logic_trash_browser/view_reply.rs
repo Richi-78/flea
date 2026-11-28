@@ -9,7 +9,9 @@ impl View {
     /// One trashbrowse reply; anything not answering the request in flight is dropped.
     pub fn receive(&mut self, reply: &Reply, i18n: &I18n) {
         if (!self.opened && !self.confirming && !self.operation_active && reply.op != "cancel")
-            || reply.id != self.request_id || reply.op != self.pending_op {
+            || reply.id != self.request_id
+            || reply.op != self.pending_op
+        {
             return;
         }
         self.pending_op.clear();
@@ -24,9 +26,17 @@ impl View {
                 self.selection.count = rows::count(body, "selectionCount").unwrap_or(0) as usize;
                 self.selection.all = self.selection.token > 0;
                 let (first, count) = (self.first, self.window_rows());
-                self.send("window", Self::browse().number("start", first).number("count", count));
+                self.send(
+                    "window",
+                    Self::browse().number("start", first).number("count", count),
+                );
             }
-            "summary" => self.bytes = Some((rows::count(body, "bytes").unwrap_or(0), rows::flag(body, "partial"))),
+            "summary" => {
+                self.bytes = Some((
+                    rows::count(body, "bytes").unwrap_or(0),
+                    rows::flag(body, "partial"),
+                ))
+            }
             "prepare" if self.confirming => {
                 self.review.token = rows::count(body, "token").unwrap_or(0);
                 if !self.refresh_pending {
@@ -58,7 +68,10 @@ impl View {
             self.source_changed();
             return self.settle_ready();
         }
-        let text = reply.error.clone().unwrap_or_else(|| i18n.tr("trash.error.action"));
+        let text = reply
+            .error
+            .clone()
+            .unwrap_or_else(|| i18n.tr("trash.error.action"));
         self.error_text = Some(text.clone());
         self.confirming = false;
         self.confirmation = None;
@@ -70,7 +83,14 @@ impl View {
     fn listed(&mut self, reply: &Reply, i18n: &I18n) {
         let body = &reply.body;
         let Some(rows) = reply.rows() else {
-            return self.refused(&Reply { error: None, stale: false, ..reply.clone() }, i18n);
+            return self.refused(
+                &Reply {
+                    error: None,
+                    stale: false,
+                    ..reply.clone()
+                },
+                i18n,
+            );
         };
         self.total = rows::count(body, "total").unwrap_or(0) as usize;
         // An empty Trash lets Empty Trash…'s focus go, so items that come back later find the keyboard on the list.
@@ -79,9 +99,14 @@ impl View {
         self.set_rows(rows::count(body, "start").unwrap_or(0) as usize, rows);
         if self.selection.all {
             self.selection.count = rows::count(body, "selectionCount").unwrap_or(0) as usize;
-            if rows::flag(body, "selectionStale") || rows::count(body, "selectionToken").unwrap_or(0) != self.selection.token {
+            if rows::flag(body, "selectionStale")
+                || rows::count(body, "selectionToken").unwrap_or(0) != self.selection.token
+            {
                 self.selection.clear();
-                self.signals.push(Signal::Status { text: i18n.tr("trash.error.selection_changed"), error: true });
+                self.signals.push(Signal::Status {
+                    text: i18n.tr("trash.error.selection_changed"),
+                    error: true,
+                });
             }
         }
         self.cursor = self.cursor.min(self.total.saturating_sub(1));
@@ -90,10 +115,18 @@ impl View {
             let recovered = rows::count(body, "recoveredCount").unwrap_or(0);
             if !errors.is_empty() {
                 let headline = i18n.tr("trash.recovery.failed");
-                self.signals.push(Signal::Result { headline, detail: errors.join("\n"), error: true });
+                self.signals.push(Signal::Result {
+                    headline,
+                    detail: errors.join("\n"),
+                    error: true,
+                });
             } else if recovered > 0 {
                 let headline = words::recovered(i18n, recovered as i64);
-                self.signals.push(Signal::Result { headline, detail: String::new(), error: false });
+                self.signals.push(Signal::Result {
+                    headline,
+                    detail: String::new(),
+                    error: false,
+                });
             }
             self.error_text = None;
             self.selection.keep_present(&rows::texts(body, "present"));
@@ -124,19 +157,35 @@ impl View {
         let done = rows::count(body, "done").unwrap_or(0) as usize;
         let failed = rows::count(body, "failed").unwrap_or(0) as usize;
         let leftover = rows::count(body, "leftover").unwrap_or(0) as usize;
-        let failures = body.get("failures").and_then(crate::jsondoc::Json::as_array).unwrap_or(&[]);
-        let marked: Vec<(String, String)> = failures.iter()
-            .filter_map(|f| Some((rows::text(f, "uri")?, rows::text(f, "identity").unwrap_or_default()))).collect();
+        let failures = body
+            .get("failures")
+            .and_then(crate::jsondoc::Json::as_array)
+            .unwrap_or(&[]);
+        let marked: Vec<(String, String)> = failures
+            .iter()
+            .filter_map(|f| {
+                Some((
+                    rows::text(f, "uri")?,
+                    rows::text(f, "identity").unwrap_or_default(),
+                ))
+            })
+            .collect();
         self.selection.failures(&marked);
         let headline = words::leftover_line(
             i18n,
             words::done_line(i18n, reply.op == "restore", done, failed),
             leftover,
         );
-        let detail = failures.iter().map(|f| {
-            let name = rows::text(f, "name").or_else(|| rows::text(f, "uri")).unwrap_or_default();
-            words::failure_line(i18n, &name, &rows::text(f, "error").unwrap_or_default())
-        }).collect::<Vec<_>>().join("\n");
+        let detail = failures
+            .iter()
+            .map(|f| {
+                let name = rows::text(f, "name")
+                    .or_else(|| rows::text(f, "uri"))
+                    .unwrap_or_default();
+                words::failure_line(i18n, &name, &rows::text(f, "error").unwrap_or_default())
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
         self.signals.push(Signal::Result {
             headline,
             detail,

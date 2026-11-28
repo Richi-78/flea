@@ -31,7 +31,13 @@ fn stops_are_the_board_list_across_the_oem_range() {
     assert_eq!(STOPS.to_vec(), vec![9, 10, 11, 12, 14, 16, 20]);
     assert_eq!((STOPS[0], STOPS[STOPS.len() - 1]), (9, 20));
     assert!(!STOPS.contains(&13));
-    assert_eq!([15, 17, 18, 19].iter().filter(|px| STOPS.contains(px)).count(), 0);
+    assert_eq!(
+        [15, 17, 18, 19]
+            .iter()
+            .filter(|px| STOPS.contains(px))
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -89,10 +95,16 @@ fn stored_shapes_parse_to_a_stop_or_follow() {
     assert_eq!(parse(&stored(r#"{"mode":13}"#)), Stored::Stop(12));
     assert_eq!(parse(&stored(r#"{"mode":0}"#)), Stored::Follow);
     assert_eq!(parse(&stored(r#"{"mode":"big"}"#)), Stored::Follow);
-    assert_eq!(parse(&stored(r#"{"mode":"override","px":16}"#)), Stored::Follow);
+    assert_eq!(
+        parse(&stored(r#"{"mode":"override","px":16}"#)),
+        Stored::Follow
+    );
     assert_eq!(parse(&Json::Null), Stored::Follow);
     assert_eq!(to_json(&Stored::Stop(16)), mode(number("16")));
-    assert_eq!(to_json(&parse(&stored(r#"{"mode":"system"}"#))), mode(Json::Str("system".into())));
+    assert_eq!(
+        to_json(&parse(&stored(r#"{"mode":"system"}"#))),
+        mode(Json::Str("system".into()))
+    );
 }
 
 #[test]
@@ -136,7 +148,11 @@ fn board_table_rows_match_the_formulas() {
 fn rescaled_padding_reaches_every_board_row() {
     // Theme.qml rescales Omarchy's controlPaddingY, space(6) = 7 at this box's base of 14.
     for (base, _, _, padding, _, _, _) in BOARD {
-        assert_eq!((f64::from(7 * base) / 14.0).round() as u32, padding, "at {base}");
+        assert_eq!(
+            (f64::from(7 * base) / 14.0).round() as u32,
+            padding,
+            "at {base}"
+        );
     }
 }
 
@@ -144,9 +160,18 @@ fn rescaled_padding_reaches_every_board_row() {
 fn announce_names_the_size_and_the_way_back() {
     let override_text = announce_for(Stored::Stop(16), 14, "default");
     assert_eq!(override_text.key(), Some("settings.textsize.override"));
-    assert_eq!(say(&override_text), "Text size 16px. Ctrl+Shift+0 follows Omarchy again");
-    assert_eq!(say(&announce_for(Stored::Follow, 14, "default")), "Text size follows Omarchy, 14px");
-    assert_eq!(announce_for(Stored::Follow, 14, "default").key(), Some("settings.textsize.follows_omarchy"));
+    assert_eq!(
+        say(&override_text),
+        "Text size 16px. Ctrl+Shift+0 follows Omarchy again"
+    );
+    assert_eq!(
+        say(&announce_for(Stored::Follow, 14, "default")),
+        "Text size follows Omarchy, 14px"
+    );
+    assert_eq!(
+        announce_for(Stored::Follow, 14, "default").key(),
+        Some("settings.textsize.follows_omarchy")
+    );
 }
 
 #[test]

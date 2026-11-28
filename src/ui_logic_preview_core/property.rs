@@ -22,17 +22,39 @@ pub struct Reply {
 }
 
 // The walk's first floor is the folder's own entry.
-pub fn begin(bytes: u64) -> Walk { Walk { bytes, ..Walk::default() } }
+pub fn begin(bytes: u64) -> Walk {
+    Walk {
+        bytes,
+        ..Walk::default()
+    }
+}
 
 // A cancelled or refused walk ends as the floor already counted, so the card never counts forever.
 pub fn next(walk: Walk, reply: &Reply) -> Walk {
     if reply.cancelled {
-        return if walk.done { walk } else { Walk { partial: true, done: true, ..walk } };
+        return if walk.done {
+            walk
+        } else {
+            Walk {
+                partial: true,
+                done: true,
+                ..walk
+            }
+        };
     }
     if !reply.ok {
-        return Walk { partial: true, done: true, ..walk };
+        return Walk {
+            partial: true,
+            done: true,
+            ..walk
+        };
     }
-    Walk { bytes: reply.bytes, items: reply.items, partial: reply.partial, done: reply.done }
+    Walk {
+        bytes: reply.bytes,
+        items: reply.items,
+        partial: reply.partial,
+        done: reply.done,
+    }
 }
 
 // A value and its muted tail, drawn as two runs on one line.
@@ -42,22 +64,44 @@ pub struct Line {
     pub tail: String,
 }
 
-fn tail(walk: &Walk, i18n: &I18n) -> String { if walk.done { String::new() } else { i18n.tr("preview.property.counting") } }
+fn tail(walk: &Walk, i18n: &I18n) -> String {
+    if walk.done {
+        String::new()
+    } else {
+        i18n.tr("preview.property.counting")
+    }
+}
 
 pub fn size(bytes: u64, walk: Option<&Walk>, i18n: &I18n) -> Line {
     let shown = walk.map_or(bytes, |w| w.bytes);
-    let value = i18n.tr_args("preview.property.size", &[&i18n.locale().format_size(shown), &shown.to_string()]);
+    let value = i18n.tr_args(
+        "preview.property.size",
+        &[&i18n.locale().format_size(shown), &shown.to_string()],
+    );
     match walk {
-        Some(w) if !w.done || w.partial => Line { value: i18n.tr_args("preview.floor", &[&value]), tail: tail(w, i18n) },
-        _ => Line { value, tail: String::new() },
+        Some(w) if !w.done || w.partial => Line {
+            value: i18n.tr_args("preview.floor", &[&value]),
+            tail: tail(w, i18n),
+        },
+        _ => Line {
+            value,
+            tail: String::new(),
+        },
     }
 }
 
 pub fn contains(walk: Option<&Walk>, i18n: &I18n) -> Option<Line> {
     let w = walk?;
     let items = i18n.trn("items.count", w.items as i64);
-    let value = if !w.done || w.partial { i18n.tr_args("preview.floor", &[&items]) } else { items };
-    Some(Line { value, tail: tail(w, i18n) })
+    let value = if !w.done || w.partial {
+        i18n.tr_args("preview.floor", &[&items])
+    } else {
+        items
+    };
+    Some(Line {
+        value,
+        tail: tail(w, i18n),
+    })
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -75,22 +119,59 @@ pub struct Facts {
     pub taken: String,
 }
 
-fn first(a: &str, b: &str) -> String { if a.is_empty() { b.into() } else { a.into() } }
+fn first(a: &str, b: &str) -> String {
+    if a.is_empty() {
+        b.into()
+    } else {
+        a.into()
+    }
+}
 
 // One merged photo, formatted once: present deferred EXIF fields win a disagreement, absent ones keep the immediate.
-pub fn extra_pairs(reply: Option<&Facts>, immediate: Option<&Photo>, i18n: &I18n) -> Vec<(String, String)> {
-    let Some(r) = reply.filter(|r| r.ok) else { return Vec::new() };
+pub fn extra_pairs(
+    reply: Option<&Facts>,
+    immediate: Option<&Photo>,
+    i18n: &I18n,
+) -> Vec<(String, String)> {
+    let Some(r) = reply.filter(|r| r.ok) else {
+        return Vec::new();
+    };
     let p = immediate.cloned().unwrap_or_default();
-    let shutter = if photo::ratio(r.shutter) > 0.0 { r.shutter } else { p.exp };
-    let fnumber = if photo::ratio(r.fnumber) > 0.0 { r.fnumber } else { p.fnum };
+    let shutter = if photo::ratio(r.shutter) > 0.0 {
+        r.shutter
+    } else {
+        p.exp
+    };
+    let fnumber = if photo::ratio(r.fnumber) > 0.0 {
+        r.fnumber
+    } else {
+        p.fnum
+    };
     let iso = if r.iso > 0 { r.iso } else { p.iso };
-    let (make, model, lens, taken) = (first(&r.make, &p.make), first(&r.model, &p.model), first(&r.lens, &p.lens), first(&r.taken, &p.taken));
+    let (make, model, lens, taken) = (
+        first(&r.make, &p.make),
+        first(&r.model, &p.model),
+        first(&r.lens, &p.lens),
+        first(&r.taken, &p.taken),
+    );
     let (camera, exposure) = if immediate.is_some() {
-        let merged = Photo { make: make.clone(), model: model.clone(), lens: lens.clone(), exp: shutter, fnum: fnumber, iso, taken: taken.clone(), ..p };
+        let merged = Photo {
+            make: make.clone(),
+            model: model.clone(),
+            lens: lens.clone(),
+            exp: shutter,
+            fnum: fnumber,
+            iso,
+            taken: taken.clone(),
+            ..p
+        };
         let shown = photo::photo_facts(Some(&merged), i18n);
         (shown.camera, shown.exposure)
     } else {
-        (photo::camera(&make, &model), photo::exposure(shutter, fnumber, iso, i18n))
+        (
+            photo::camera(&make, &model),
+            photo::exposure(shutter, fnumber, iso, i18n),
+        )
     };
     [
         ("preview.fact.codecs", photo::codecs(&r.vcodec, &r.acodec)),
@@ -121,12 +202,23 @@ fn noun(class: Class, title: bool, i18n: &I18n) -> String {
 // The menu row's label for a class: "Hide USB thumbnails" when on, "Show network thumbnails" when off; none locally.
 pub fn thumbs_label(storage_class: &str, switches: &ClassSwitches, i18n: &I18n) -> Option<String> {
     let class = class_of(storage_class)?;
-    let key = if class_on(storage_class, switches) { "preview.thumbs.hide" } else { "preview.thumbs.show" };
+    let key = if class_on(storage_class, switches) {
+        "preview.thumbs.hide"
+    } else {
+        "preview.thumbs.show"
+    };
     Some(i18n.tr_args(key, &[&noun(class, false, i18n)]))
 }
 
 // The status line's verdict for the toggle: "Network thumbnails are on".
 pub fn thumbs_status(storage_class: &str, on: bool, i18n: &I18n) -> Option<String> {
     let class = class_of(storage_class)?;
-    Some(i18n.tr_args(if on { "preview.thumbs.on" } else { "preview.thumbs.off" }, &[&noun(class, true, i18n)]))
+    Some(i18n.tr_args(
+        if on {
+            "preview.thumbs.on"
+        } else {
+            "preview.thumbs.off"
+        },
+        &[&noun(class, true, i18n)],
+    ))
 }

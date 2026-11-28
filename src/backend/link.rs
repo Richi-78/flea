@@ -20,7 +20,10 @@ pub fn relative_target(dest_dir: &Path, source: &Path) -> PathBuf {
     let dest_parts: Vec<Component> = dest_dir.components().collect();
     let src_parts: Vec<Component> = source.components().collect();
     let mut common = 0;
-    while common < dest_parts.len() && common < src_parts.len() && dest_parts[common] == src_parts[common] {
+    while common < dest_parts.len()
+        && common < src_parts.len()
+        && dest_parts[common] == src_parts[common]
+    {
         common += 1;
     }
     // Different roots cannot be relativized; the absolute source still links.
@@ -47,7 +50,8 @@ fn dest_dir_of(file: &Path) -> &Path {
 
 pub fn create_relative(source: &Path, dest_file: &Path) -> Result<(), FleaError> {
     // Both folders are canonicalized but never the source leaf, so a symlink source stays the item named.
-    source.symlink_metadata()
+    source
+        .symlink_metadata()
         .map_err(|e| from_io("link", &source.to_string_lossy(), &e))?;
     let base = match source.parent().filter(|p| !p.as_os_str().is_empty()) {
         Some(parent) => match parent.canonicalize() {
@@ -60,13 +64,11 @@ pub fn create_relative(source: &Path, dest_file: &Path) -> Result<(), FleaError>
         Ok(canonical_dest) => relative_target(&canonical_dest, &base),
         Err(_) => base.clone(),
     };
-    std::os::unix::fs::symlink(&target, dest_file)
-        .map_err(|e| link_err(dest_file, &e))
+    std::os::unix::fs::symlink(&target, dest_file).map_err(|e| link_err(dest_file, &e))
 }
 
 pub fn create_absolute(source: &Path, dest_file: &Path) -> Result<(), FleaError> {
-    std::os::unix::fs::symlink(source, dest_file)
-        .map_err(|e| link_err(dest_file, &e))
+    std::os::unix::fs::symlink(source, dest_file).map_err(|e| link_err(dest_file, &e))
 }
 
 // Refused before the syscall so the sentence names the refusal, not the errno.
@@ -109,7 +111,11 @@ fn link_err(dest_file: &Path, e: &std::io::Error) -> FleaError {
         let parent = dest_file.parent().unwrap_or(dest_file);
         let magic = crate::backend::fsinfo::magic_of(parent);
         if let Some(sentence) = no_links_sentence(magic) {
-            return FleaError { where_: "link".to_string(), path: dest_file.to_string_lossy().to_string(), msg: sentence.to_string() };
+            return FleaError {
+                where_: "link".to_string(),
+                path: dest_file.to_string_lossy().to_string(),
+                msg: sentence.to_string(),
+            };
         }
     }
     from_io("link", &dest_file.to_string_lossy(), e)
@@ -132,7 +138,8 @@ fn no_links_sentence(magic: Option<i64>) -> Option<&'static str> {
 
 // Sample input: "/run/user/1000/gvfs/smb-share:server=1,share=d" is matched by prefix on the decoded mount.
 fn fs_name_in(path: &Path, mountinfo: &str) -> String {
-    crate::backend::mountinfo::mount_type_in(path, mountinfo).unwrap_or_else(|| "unknown".to_string())
+    crate::backend::mountinfo::mount_type_in(path, mountinfo)
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 #[cfg(test)]
@@ -143,15 +150,24 @@ mod tests {
     #[test]
     fn fat_link_failures_name_the_missing_capability() {
         // Sample magics: vfat and exfat hold no links, ext4 and unknown do.
-        assert_eq!(no_links_sentence(Some(0x4D44)), Some("this drive cannot hold links"));
-        assert_eq!(no_links_sentence(Some(0x2011BAB0)), Some("this drive cannot hold links"));
+        assert_eq!(
+            no_links_sentence(Some(0x4D44)),
+            Some("this drive cannot hold links")
+        );
+        assert_eq!(
+            no_links_sentence(Some(0x2011BAB0)),
+            Some("this drive cannot hold links")
+        );
         assert_eq!(no_links_sentence(Some(0xEF53)), None);
         assert_eq!(no_links_sentence(None), None);
     }
 
     #[test]
     fn a_hard_link_across_drives_names_both_drives() {
-        assert_eq!(cross_drive_sentence("ext4", "vfat"), "a hard link cannot cross drives (ext4 to vfat)");
+        assert_eq!(
+            cross_drive_sentence("ext4", "vfat"),
+            "a hard link cannot cross drives (ext4 to vfat)"
+        );
     }
 
     #[test]
@@ -164,7 +180,10 @@ mod tests {
         assert_eq!(at, dest.join("a.txt"));
         create_relative(&src, &at).expect("a fresh name links");
         assert_eq!(std::fs::read_to_string(&at).unwrap(), "a");
-        assert_eq!(std::fs::read_link(&at).unwrap(), relative_target(&dest, &src));
+        assert_eq!(
+            std::fs::read_link(&at).unwrap(),
+            relative_target(&dest, &src)
+        );
     }
 
     #[test]
@@ -185,7 +204,10 @@ mod tests {
         let src = d.dir("src");
         let dest = d.dir("dest");
         let at = dest_path(&dest, &src).unwrap();
-        assert_eq!(create_hard(&src, &at).unwrap_err().msg, "a hard link cannot point to a folder");
+        assert_eq!(
+            create_hard(&src, &at).unwrap_err().msg,
+            "a hard link cannot point to a folder"
+        );
         assert!(!at.exists() && std::fs::symlink_metadata(&at).is_err());
     }
 
@@ -222,8 +244,12 @@ mod tests {
         std::os::unix::fs::symlink(&real, &alias).unwrap();
         let at = dest_path(&alias, &src).unwrap();
         create_relative(&src, &at).expect("a fresh name links");
-        assert_eq!(std::fs::read_to_string(&at).unwrap(), "a",
-            "reported ok but the link dangles: {:?}", std::fs::read_link(&at));
+        assert_eq!(
+            std::fs::read_to_string(&at).unwrap(),
+            "a",
+            "reported ok but the link dangles: {:?}",
+            std::fs::read_link(&at)
+        );
     }
 
     #[test]
@@ -237,7 +263,11 @@ mod tests {
         let at = dest_path(&dest, &leaf).unwrap();
         create_relative(&leaf, &at).expect("a fresh name links");
         let text = std::fs::read_link(&at).unwrap();
-        assert!(text.to_string_lossy().ends_with("current.txt"), "link text followed the leaf: {:?}", text);
+        assert!(
+            text.to_string_lossy().ends_with("current.txt"),
+            "link text followed the leaf: {:?}",
+            text
+        );
         assert_eq!(std::fs::read_to_string(&at).unwrap(), "two");
     }
 
@@ -251,7 +281,11 @@ mod tests {
         let at = dest_path(&dest, &leaf).unwrap();
         create_relative(&leaf, &at).expect("a dangling leaf still links");
         let text = std::fs::read_link(&at).unwrap();
-        assert!(text.to_string_lossy().ends_with("gone-target.txt"), "link text lost the leaf: {:?}", text);
+        assert!(
+            text.to_string_lossy().ends_with("gone-target.txt"),
+            "link text lost the leaf: {:?}",
+            text
+        );
     }
 
     #[test]
@@ -261,6 +295,9 @@ mod tests {
         let dest = d.dir("dest");
         let at = dest_path(&dest, &gone).unwrap();
         assert!(create_relative(&gone, &at).is_err());
-        assert!(std::fs::symlink_metadata(&at).is_err(), "a link to nothing was never made");
+        assert!(
+            std::fs::symlink_metadata(&at).is_err(),
+            "a link to nothing was never made"
+        );
     }
 }

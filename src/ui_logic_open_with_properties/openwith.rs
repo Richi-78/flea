@@ -14,12 +14,23 @@ pub struct App {
 impl App {
     // Sample input: {"id":"nvim.desktop","label":"Neovim","icon":"nvim","default":true}; a row without an id is dropped.
     pub fn from_json(value: &Json) -> Option<Self> {
-        let text = |key| value.get(key).and_then(Json::as_str).unwrap_or("").to_string();
+        let text = |key| {
+            value
+                .get(key)
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let id = text("id");
         if id.is_empty() {
             return None;
         }
-        Some(Self { id, label: text("label"), icon: text("icon"), default: value.get("default").and_then(Json::as_bool) == Some(true) })
+        Some(Self {
+            id,
+            label: text("label"),
+            icon: text("icon"),
+            default: value.get("default").and_then(Json::as_bool) == Some(true),
+        })
     }
 }
 
@@ -48,11 +59,29 @@ pub struct Catalogue {
 
 impl Catalogue {
     pub fn from_reply(reply: &Json) -> Self {
-        let text = |key| reply.get(key).and_then(Json::as_str).unwrap_or("").to_string();
-        let apps = |key| {
-            reply.get(key).and_then(Json::as_array).unwrap_or(&[]).iter().filter_map(App::from_json).collect()
+        let text = |key| {
+            reply
+                .get(key)
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string()
         };
-        Self { path: text("path"), kind: text("kind"), mime: text("mime"), handlers: apps("applications"), installed: apps("installed") }
+        let apps = |key| {
+            reply
+                .get(key)
+                .and_then(Json::as_array)
+                .unwrap_or(&[])
+                .iter()
+                .filter_map(App::from_json)
+                .collect()
+        };
+        Self {
+            path: text("path"),
+            kind: text("kind"),
+            mime: text("mime"),
+            handlers: apps("applications"),
+            installed: apps("installed"),
+        }
     }
 
     pub fn app(&self, group: Group, index: usize) -> Option<&App> {
@@ -65,7 +94,11 @@ impl Catalogue {
 
 // Case-insensitive containment on the trimmed query, as the oracle's toLowerCase indexOf.
 fn matching(apps: &[App], needle: &str) -> Vec<usize> {
-    apps.iter().enumerate().filter(|(_, app)| needle.is_empty() || app.label.to_lowercase().contains(needle)).map(|(at, _)| at).collect()
+    apps.iter()
+        .enumerate()
+        .filter(|(_, app)| needle.is_empty() || app.label.to_lowercase().contains(needle))
+        .map(|(at, _)| at)
+        .collect()
 }
 
 /// A group that matches nothing takes its eyebrow with it; only the second eyebrow carries the separating rule.
@@ -75,17 +108,31 @@ pub fn rows(catalogue: &Catalogue, query: &str) -> Vec<Row> {
     let mut seat = 0;
     let registered = matching(&catalogue.handlers, &needle);
     if !registered.is_empty() {
-        out.push(Row::Eyebrow { group: Group::Registered, rule: false });
+        out.push(Row::Eyebrow {
+            group: Group::Registered,
+            rule: false,
+        });
         for app in &registered {
-            out.push(Row::App { app: *app, group: Group::Registered, at: seat });
+            out.push(Row::App {
+                app: *app,
+                group: Group::Registered,
+                at: seat,
+            });
             seat += 1;
         }
     }
     let every = matching(&catalogue.installed, &needle);
     if !every.is_empty() {
-        out.push(Row::Eyebrow { group: Group::All, rule: !registered.is_empty() });
+        out.push(Row::Eyebrow {
+            group: Group::All,
+            rule: !registered.is_empty(),
+        });
         for app in &every {
-            out.push(Row::App { app: *app, group: Group::All, at: seat });
+            out.push(Row::App {
+                app: *app,
+                group: Group::All,
+                at: seat,
+            });
             seat += 1;
         }
     }
@@ -94,12 +141,15 @@ pub fn rows(catalogue: &Catalogue, query: &str) -> Vec<Row> {
 
 /// The cursor seats in draw order; an eyebrow is a caption the cursor steps over.
 pub fn applications(rows: &[Row]) -> usize {
-    rows.iter().filter(|row| matches!(row, Row::App { .. })).count()
+    rows.iter()
+        .filter(|row| matches!(row, Row::App { .. }))
+        .count()
 }
 
 /// The row index a cursor seat holds, or None past the last application.
 pub fn row_of(rows: &[Row], cursor: usize) -> Option<usize> {
-    rows.iter().position(|row| matches!(row, Row::App { at, .. } if *at == cursor))
+    rows.iter()
+        .position(|row| matches!(row, Row::App { at, .. } if *at == cursor))
 }
 
 /// The application at a cursor seat.
@@ -111,7 +161,12 @@ pub fn chosen<'a>(catalogue: &'a Catalogue, rows: &[Row], cursor: usize) -> Opti
 }
 
 /// Seven applications and the eyebrows over them set the list height; a short or empty list still fills it.
-pub fn viewport_height(rows: &[Row], applications: usize, row_height: f32, eyebrow_height: f32) -> f32 {
+pub fn viewport_height(
+    rows: &[Row],
+    applications: usize,
+    row_height: f32,
+    eyebrow_height: f32,
+) -> f32 {
     let mut seen = 0;
     let mut total = 0.;
     for row in rows {
@@ -133,9 +188,10 @@ pub fn viewport_height(rows: &[Row], applications: usize, row_height: f32, eyebr
 pub fn mid_sentence(kind: &str) -> String {
     let mut chars = kind.chars();
     match (chars.next(), chars.next()) {
-        (Some(first), Some(second)) if first.is_uppercase() && !second.is_uppercase() => {
-            first.to_lowercase().chain(kind[first.len_utf8()..].chars()).collect()
-        }
+        (Some(first), Some(second)) if first.is_uppercase() && !second.is_uppercase() => first
+            .to_lowercase()
+            .chain(kind[first.len_utf8()..].chars())
+            .collect(),
         _ => kind.to_string(),
     }
 }
@@ -173,7 +229,10 @@ pub fn applications_request(id: u64) -> String {
 }
 
 pub fn open_request(id: u64, application: &str, always: bool) -> String {
-    format!(r#"{{"c":"menuaction","op":"openWith","id":{id},"application":"{}","always":{always}}}"#, crate::json::escape(application))
+    format!(
+        r#"{{"c":"menuaction","op":"openWith","id":{id},"application":"{}","always":{always}}}"#,
+        crate::json::escape(application)
+    )
 }
 
 pub fn close_request(id: u64) -> String {

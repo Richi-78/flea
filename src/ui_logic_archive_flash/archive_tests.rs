@@ -3,7 +3,11 @@ use super::archive::*;
 use super::english;
 
 fn both() -> Caps {
-    Caps { seven_zip: true, zip: true, archive: true }
+    Caps {
+        seven_zip: true,
+        zip: true,
+        archive: true,
+    }
 }
 
 #[test]
@@ -20,7 +24,10 @@ fn no_second_copy_of_mn1s_menu_logic() {
         "fn password_entry",
         "enum PasswordEntry",
     ] {
-        assert!(!source.contains(banned), "mn1 owns the menu logic, op2 keeps no copy: {banned}");
+        assert!(
+            !source.contains(banned),
+            "mn1 owns the menu logic, op2 keeps no copy: {banned}"
+        );
     }
 }
 
@@ -33,7 +40,9 @@ fn longest_extension_matches_first() {
 
 #[test]
 fn every_tabled_form_is_an_archive() {
-    for ext in [".zip", ".7z", ".tgz", ".tar", ".tar.xz", ".tar.zst", ".tar.bz2"] {
+    for ext in [
+        ".zip", ".7z", ".tgz", ".tar", ".tar.xz", ".tar.zst", ".tar.bz2",
+    ] {
         assert!(is_archive(&format!("x{ext}")), "{ext}");
     }
 }
@@ -68,7 +77,11 @@ fn both_tools_read_every_class() {
 
 #[test]
 fn seven_zip_alone_reads_its_class_and_zip_but_no_tar() {
-    let caps = Caps { seven_zip: true, zip: true, archive: false };
+    let caps = Caps {
+        seven_zip: true,
+        zip: true,
+        archive: false,
+    };
     assert!(can_extract("x.zip", caps));
     assert!(can_extract("x.rar", caps));
     assert!(!can_extract("x.tar.zst", caps));
@@ -76,7 +89,11 @@ fn seven_zip_alone_reads_its_class_and_zip_but_no_tar() {
 
 #[test]
 fn bsdtar_alone_reads_everything_but_7z() {
-    let caps = Caps { seven_zip: false, zip: true, archive: true };
+    let caps = Caps {
+        seven_zip: false,
+        zip: true,
+        archive: true,
+    };
     assert!(can_extract("x.zip", caps));
     assert!(!can_extract("x.7z", caps));
 }
@@ -90,9 +107,27 @@ fn neither_tool_reads_nothing() {
 
 #[test]
 fn exact_boundaries_hold() {
-    assert!(can_extract(".zip", Caps { zip: true, ..Caps::default() }));
-    assert!(can_extract(".rar", Caps { zip: true, ..Caps::default() }));
-    assert!(can_extract(".7z", Caps { seven_zip: true, ..Caps::default() }));
+    assert!(can_extract(
+        ".zip",
+        Caps {
+            zip: true,
+            ..Caps::default()
+        }
+    ));
+    assert!(can_extract(
+        ".rar",
+        Caps {
+            zip: true,
+            ..Caps::default()
+        }
+    ));
+    assert!(can_extract(
+        ".7z",
+        Caps {
+            seven_zip: true,
+            ..Caps::default()
+        }
+    ));
 }
 
 #[test]
@@ -104,7 +139,16 @@ fn one_row_compresses_under_its_name() {
 
 #[test]
 fn widened_formats_read_through_7z_alone() {
-    for ext in [".deb", ".rpm", ".apk", ".jar", ".cab", ".cpio", ".AppImage", ".iso"] {
+    for ext in [
+        ".deb",
+        ".rpm",
+        ".apk",
+        ".jar",
+        ".cab",
+        ".cpio",
+        ".AppImage",
+        ".iso",
+    ] {
         assert!(is_archive(&format!("x{ext}")), "{ext}");
     }
     assert_eq!(extract_dir("driver.deb"), "driver");
@@ -114,7 +158,11 @@ fn widened_formats_read_through_7z_alone() {
     for ext in [".deb", ".rpm", ".apk", ".jar", ".cab", ".cpio", ".AppImage"] {
         assert!(can_extract(&format!("x{ext}"), both()), "{ext}");
     }
-    let tar_only = Caps { seven_zip: false, zip: true, archive: true };
+    let tar_only = Caps {
+        seven_zip: false,
+        zip: true,
+        archive: true,
+    };
     assert!(!can_extract("x.deb", tar_only));
     assert!(!can_extract("x.iso", tar_only));
 }
@@ -133,7 +181,10 @@ fn backend_codes_route_never_sentences() {
 
 #[test]
 fn board_offers_7z_first_whatever_the_backend_order() {
-    assert_eq!(board_formats(&["zip", "tar", "7z"]), vec!["7z".to_string(), "zip".to_string()]);
+    assert_eq!(
+        board_formats(&["zip", "tar", "7z"]),
+        vec!["7z".to_string(), "zip".to_string()]
+    );
     assert_eq!(board_formats(&[]), vec!["7z".to_string()]);
 }
 
@@ -156,7 +207,11 @@ fn menu_submenu_and_password_read_through_mn1() {
     let dotted = rows::compress_entries(&["zip".into(), "tar.zst".into()]);
     assert_eq!(dotted.len(), 2, "a dotted format keeps its own row");
     assert_eq!(
-        dotted.iter().map(|e| e.id.clone()).collect::<Vec<_>>().join("|"),
+        dotted
+            .iter()
+            .map(|e| e.id.clone())
+            .collect::<Vec<_>>()
+            .join("|"),
         "zip|tar.zst",
         "dotted rows carry their full label"
     );
@@ -172,19 +227,40 @@ fn menu_submenu_and_password_read_through_mn1() {
         "each format label names its own extension"
     );
     let entries = rows::compress_entries(&["zip".into(), "7z".into()]);
-    let ids: Vec<&str> =
-        entries.iter().map(|e| if e.separator { "sep" } else { e.id.as_ref() }).collect();
-    assert_eq!(ids.join("|"), "zip|7z|sep|compressPassword", "the submenu is the probed table plus the password row");
-    let password = entries.iter().find(|e| e.id == "compressPassword").expect("password row");
-    assert_eq!(password.glyph, Some("key"), "the password row wears the key mark");
+    let ids: Vec<&str> = entries
+        .iter()
+        .map(|e| if e.separator { "sep" } else { e.id.as_ref() })
+        .collect();
+    assert_eq!(
+        ids.join("|"),
+        "zip|7z|sep|compressPassword",
+        "the submenu is the probed table plus the password row"
+    );
+    let password = entries
+        .iter()
+        .find(|e| e.id == "compressPassword")
+        .expect("password row");
+    assert_eq!(
+        password.glyph,
+        Some("key"),
+        "the password row wears the key mark"
+    );
     assert_eq!(password.label, Some(Text::Key("menu.compress.password")));
     assert!(
-        entries.iter().filter(|e| !e.separator && e.id != "compressPassword").all(|e| e.glyph == Some("file")),
+        entries
+            .iter()
+            .filter(|e| !e.separator && e.id != "compressPassword")
+            .all(|e| e.glyph == Some("file")),
         "each format row draws the file mark"
     );
-    assert!(rows::compress_entries(&[]).is_empty(), "an empty table offers nothing");
     assert!(
-        rows::compress_entries(&["zip".into()]).iter().all(|e| e.id != "compressPassword"),
+        rows::compress_entries(&[]).is_empty(),
+        "an empty table offers nothing"
+    );
+    assert!(
+        rows::compress_entries(&["zip".into()])
+            .iter()
+            .all(|e| e.id != "compressPassword"),
         "without 7z the password row is hidden"
     );
 }
@@ -198,30 +274,60 @@ fn menu_extract_row_read_through_mn1() {
     p.archive_formats = vec!["zip".into(), "tar".into()];
     p.archive_name = "x.zip".into();
     let mut row = Entry::leaf("extract", Text::Data("Extract".into()));
-    assert!(rows::extract_entry(&mut row, &p, 1), "a recognized archive with no reader keeps its Extract row");
+    assert!(
+        rows::extract_entry(&mut row, &p, 1),
+        "a recognized archive with no reader keeps its Extract row"
+    );
     assert!(row.disabled);
-    assert_eq!(row.hint, Some(Text::Key("menu.extract.no_7zip")), "the disabled row names the missing program");
+    assert_eq!(
+        row.hint,
+        Some(Text::Key("menu.extract.no_7zip")),
+        "the disabled row names the missing program"
+    );
     p.can_extract = true;
     let mut row = Entry::leaf("extract", Text::Data("Extract".into()));
-    assert!(rows::extract_entry(&mut row, &p, 1), "a supported archive offers Extract");
+    assert!(
+        rows::extract_entry(&mut row, &p, 1),
+        "a supported archive offers Extract"
+    );
     assert!(!row.disabled);
     p.archive_name = "debian-13.iso".into();
     let mut row = Entry::leaf("extract", Text::Data("Extract".into()));
-    assert!(!rows::extract_entry(&mut row, &p, 1), "a disk image lists only and never extracts");
+    assert!(
+        !rows::extract_entry(&mut row, &p, 1),
+        "a disk image lists only and never extracts"
+    );
     p.archive_name = "debian-13.ISO".into();
     let mut row = Entry::leaf("extract", Text::Data("Extract".into()));
-    assert!(!rows::extract_entry(&mut row, &p, 1), "an uppercase disk image lists only and never extracts");
+    assert!(
+        !rows::extract_entry(&mut row, &p, 1),
+        "an uppercase disk image lists only and never extracts"
+    );
     p.can_extract = false;
     p.archive_formats = vec!["7z".into(), "zip".into()];
     p.archive_name = "pack.tar".into();
     let mut row = Entry::leaf("extract", Text::Data("Extract".into()));
-    assert!(rows::extract_entry(&mut row, &p, 1), "a tar archive with no tar reader keeps its Extract row");
-    assert_eq!(row.hint, Some(Text::Key("menu.extract.no_bsdtar")), "the disabled row names the missing helper");
+    assert!(
+        rows::extract_entry(&mut row, &p, 1),
+        "a tar archive with no tar reader keeps its Extract row"
+    );
+    assert_eq!(
+        row.hint,
+        Some(Text::Key("menu.extract.no_bsdtar")),
+        "the disabled row names the missing helper"
+    );
     p.archive_formats = vec!["zip".into()];
     p.archive_name = "pack.7z".into();
     let mut row = Entry::leaf("extract", Text::Data("Extract".into()));
-    assert!(rows::extract_entry(&mut row, &p, 1), "a 7z archive with no reader keeps its Extract row");
-    assert_eq!(row.hint, Some(Text::Key("menu.extract.no_tool")), "a bare archive blames neither tool by name");
+    assert!(
+        rows::extract_entry(&mut row, &p, 1),
+        "a 7z archive with no reader keeps its Extract row"
+    );
+    assert_eq!(
+        row.hint,
+        Some(Text::Key("menu.extract.no_tool")),
+        "a bare archive blames neither tool by name"
+    );
 }
 
 #[test]

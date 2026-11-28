@@ -14,7 +14,13 @@ fn drive_ended() -> Fail {
 }
 
 // Reads every written byte back and compares each chunk's XXH64 with the table; total sizes the last chunk.
-pub fn verify(dest: &std::fs::File, table: &[u64], total: u64, cancel: &AtomicBool, on_progress: &mut dyn FnMut(u64)) -> Result<(), Fail> {
+pub fn verify(
+    dest: &std::fs::File,
+    table: &[u64],
+    total: u64,
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(u64),
+) -> Result<(), Fail> {
     let (free_tx, free_rx) = channel::<Aligned>();
     let (work_tx, work_rx) = channel::<Slice>();
     // The pool bounds the memory: the reader waits for a buffer the hasher has finished with.
@@ -34,9 +40,18 @@ pub fn verify(dest: &std::fs::File, table: &[u64], total: u64, cancel: &AtomicBo
             }
             None
         });
-        let read = read_back(dest, table.len(), total, (&free_rx, &work_tx), cancel, on_progress);
+        let read = read_back(
+            dest,
+            table.len(),
+            total,
+            (&free_rx, &work_tx),
+            cancel,
+            on_progress,
+        );
         drop(work_tx);
-        let bad = hasher.join().map_err(|_| Fail::Io("the hash worker went away".to_string()))?;
+        let bad = hasher
+            .join()
+            .map_err(|_| Fail::Io("the hash worker went away".to_string()))?;
         // A difference outranks a cancel or a short read: the bytes already read are known bad.
         match bad {
             Some(index) => Err(Fail::Mismatch((index * CHUNK_BYTES) as u64)),
@@ -46,7 +61,14 @@ pub fn verify(dest: &std::fs::File, table: &[u64], total: u64, cancel: &AtomicBo
 }
 
 // Reads each chunk into a pool buffer and hands it to the hasher, stopping when the hasher stops.
-fn read_back(dest: &std::fs::File, chunks: usize, total: u64, pool: (&Receiver<Aligned>, &Sender<Slice>), cancel: &AtomicBool, on_progress: &mut dyn FnMut(u64)) -> Result<(), Fail> {
+fn read_back(
+    dest: &std::fs::File,
+    chunks: usize,
+    total: u64,
+    pool: (&Receiver<Aligned>, &Sender<Slice>),
+    cancel: &AtomicBool,
+    on_progress: &mut dyn FnMut(u64),
+) -> Result<(), Fail> {
     let fd = dest.as_raw_fd();
     let mut read_bytes: u64 = 0;
     for index in 0..chunks {
@@ -60,12 +82,17 @@ fn read_back(dest: &std::fs::File, chunks: usize, total: u64, pool: (&Receiver<A
         }
         // The read is rounded up to a block for O_DIRECT; the hash covers only the written length.
         let padded = want.div_ceil(DIRECT_ALIGN) * DIRECT_ALIGN;
-        let Ok(mut buf) = pool.0.recv() else { return Ok(()) };
-        let n = full_pread(fd, &mut buf.bytes()[..padded], read_bytes).map_err(|e| Fail::Io(format!("{e} at offset {read_bytes}")))?;
+        let Ok(mut buf) = pool.0.recv() else {
+            return Ok(());
+        };
+        let n = full_pread(fd, &mut buf.bytes()[..padded], read_bytes)
+            .map_err(|e| Fail::Io(format!("{e} at offset {read_bytes}")))?;
         if n < want {
             return Err(drive_ended());
         }
-        pool.1.send((index, buf, want)).map_err(|_| Fail::Io("the hash worker went away".to_string()))?;
+        pool.1
+            .send((index, buf, want))
+            .map_err(|_| Fail::Io("the hash worker went away".to_string()))?;
         read_bytes += want as u64;
         on_progress(read_bytes);
     }
@@ -80,7 +107,12 @@ pub fn wipe_ends(dest: &std::fs::File, drive_bytes: u64) -> bool {
     let block = DIRECT_ALIGN as u64;
     let last_start = drive_bytes.saturating_sub(WIPE_BYTES) / block * block;
     write_at(dest, &zeros.view()[..first as usize], 0).is_ok()
-        && write_at(dest, &zeros.view()[..(drive_bytes - last_start) as usize], last_start).is_ok()
+        && write_at(
+            dest,
+            &zeros.view()[..(drive_bytes - last_start) as usize],
+            last_start,
+        )
+        .is_ok()
         && flush(dest).is_ok()
 }
 

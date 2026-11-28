@@ -30,7 +30,10 @@ pub fn zip(rest: &[String]) -> i32 {
         return 2;
     }
     if let Some(relative) = paths.iter().find(|path| !Path::new(path).is_absolute()) {
-        eprintln!("flea: shelf zip takes absolute paths, and {} is not one", relative);
+        eprintln!(
+            "flea: shelf zip takes absolute paths, and {} is not one",
+            relative
+        );
         return 2;
     }
     let shelf = match Shelf::user() {
@@ -65,7 +68,10 @@ pub fn zip(rest: &[String]) -> i32 {
     let dest = match free_name(&dir, date) {
         Ok(Some(dest)) => dest,
         Ok(None) => {
-            eprintln!("flea: there are already a hundred shelf archives for {}", date);
+            eprintln!(
+                "flea: there are already a hundred shelf archives for {}",
+                date
+            );
             return 2;
         }
         Err(e) => {
@@ -73,11 +79,22 @@ pub fn zip(rest: &[String]) -> i32 {
             return 2;
         }
     };
-    let mut reserved = Reserved { path: dest.clone(), kept: false };
+    let mut reserved = Reserved {
+        path: dest.clone(),
+        kept: false,
+    };
     // The archive tool stages beside its sources and renames the result into place, so the archive is
     // written there first and relocated after: a pile on another filesystem cannot be renamed home.
     let staged = parent.join(format!(".flea-shelf-{}-{}.zip", std::process::id(), date));
-    if let Err(e) = compress(&Formats::probe(), &parent, &names, "zip", &staged, &std::sync::atomic::AtomicBool::new(false), None) {
+    if let Err(e) = compress(
+        &Formats::probe(),
+        &parent,
+        &names,
+        "zip",
+        &staged,
+        &std::sync::atomic::AtomicBool::new(false),
+        None,
+    ) {
         eprintln!("flea: {}", error_line(&e));
         let _ = std::fs::remove_file(&staged);
         return 2;
@@ -117,8 +134,13 @@ fn writable(parent: &Path) -> Result<(), String> {
         .create_new(true)
         .mode(OWNER_ONLY_FILE)
         .open(&probe)
-        .map_err(|e| format!("{} is the only folder those items share, and it cannot be written in: {}",
-                             parent.display(), io_message(&e)))?;
+        .map_err(|e| {
+            format!(
+                "{} is the only folder those items share, and it cannot be written in: {}",
+                parent.display(),
+                io_message(&e)
+            )
+        })?;
     let _ = std::fs::remove_file(&probe);
     Ok(())
 }
@@ -132,10 +154,17 @@ fn relocate(from: &Path, to: &Path) -> Result<(), String> {
     if let Err(e) = std::fs::copy(from, to) {
         // A failed copy leaves a partial at the destination, and that name would stay spent.
         let _ = std::fs::remove_file(to);
-        return Err(format!("the archive could not be put on the shelf: {}", io_message(&e)));
+        return Err(format!(
+            "the archive could not be put on the shelf: {}",
+            io_message(&e)
+        ));
     }
     if let Err(e) = std::fs::remove_file(from) {
-        eprintln!("flea: the staged archive stayed behind at {}: {}", from.display(), io_message(&e));
+        eprintln!(
+            "flea: the staged archive stayed behind at {}: {}",
+            from.display(),
+            io_message(&e)
+        );
     }
     Ok(())
 }
@@ -160,10 +189,19 @@ fn free_name(dir: &std::path::Path, date: &str) -> Result<Option<PathBuf>, Strin
 // the second archive cannot land on the first. A name already taken is the next one to try; any
 // other refusal is this directory saying no, and the caller stops rather than counting to a hundred.
 fn reserve(path: &Path) -> Result<bool, String> {
-    match std::fs::OpenOptions::new().write(true).create_new(true).mode(OWNER_ONLY_FILE).open(path) {
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(OWNER_ONLY_FILE)
+        .open(path)
+    {
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-        Err(e) => Err(format!("{} could not be created: {}", path.display(), io_message(&e))),
+        Err(e) => Err(format!(
+            "{} could not be created: {}",
+            path.display(),
+            io_message(&e)
+        )),
     }
 }
 
@@ -203,7 +241,13 @@ pub fn relative_to_ancestor(paths: &[String]) -> Option<(PathBuf, Vec<String>)> 
     }
     let mut names = Vec::new();
     for path in paths {
-        names.push(Path::new(path).strip_prefix(&ancestor).ok()?.to_string_lossy().to_string());
+        names.push(
+            Path::new(path)
+                .strip_prefix(&ancestor)
+                .ok()?
+                .to_string_lossy()
+                .to_string(),
+        );
     }
     Some((ancestor, names))
 }

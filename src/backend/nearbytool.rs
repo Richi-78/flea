@@ -1,10 +1,10 @@
+use super::child::{wait_for_exit, Woke};
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStderr, ChildStdout, Command, Stdio};
 use std::time::Instant;
-use super::child::{wait_for_exit, Woke};
 
 const MAX_OUTPUT: usize = 1024 * 1024;
 const MAX_ERROR: usize = 16 * 1024;
@@ -29,10 +29,14 @@ fn signal_group(child: &Child) {
     #[cfg(test)]
     SIGNALLED_UNREAPED.with(|seen| {
         if seen.get().is_some() {
-            seen.set(Some(std::path::Path::new(&format!("/proc/{}", child.id())).exists()));
+            seen.set(Some(
+                std::path::Path::new(&format!("/proc/{}", child.id())).exists(),
+            ));
         }
     });
-    unsafe { kill(-(child.id() as i32), SIGKILL); }
+    unsafe {
+        kill(-(child.id() as i32), SIGKILL);
+    }
 }
 
 // Nonblocking pipes keep a descendant holding stdout open from extending the discovery deadline.
@@ -57,15 +61,38 @@ pub(super) struct Tool {
 }
 
 impl Tool {
-    pub fn spawn(program: &str, args: &[&str], service: Option<&'static str>, path: Option<&Path>) -> Result<Self, String> {
+    pub fn spawn(
+        program: &str,
+        args: &[&str],
+        service: Option<&'static str>,
+        path: Option<&Path>,
+    ) -> Result<Self, String> {
         let mut command = Command::new(program);
-        command.args(args).env("LC_ALL", "C").process_group(0)
-            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        if let Some(path) = path { command.env("PATH", path); }
-        let mut child = command.spawn().map_err(|e| format!("{program} could not start: {e}"))?;
+        command
+            .args(args)
+            .env("LC_ALL", "C")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if let Some(path) = path {
+            command.env("PATH", path);
+        }
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("{program} could not start: {e}"))?;
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
-        let mut tool = Self { child: Some(child), stdout, stderr, service, output: Vec::new(), error: Vec::new(), problem: None, ended: false };
+        let mut tool = Self {
+            child: Some(child),
+            stdout,
+            stderr,
+            service,
+            output: Vec::new(),
+            error: Vec::new(),
+            problem: None,
+            ended: false,
+        };
         if let Err(error) = nonblocking(&tool.stdout).and_then(|_| nonblocking(&tool.stderr)) {
             tool.terminate();
             return Err(format!("{program} output could not be read: {error}"));
@@ -74,7 +101,9 @@ impl Tool {
     }
 
     pub fn poll(&mut self) {
-        if self.ended { return; }
+        if self.ended {
+            return;
+        }
         let eof = match self.drain() {
             Ok(eof) => eof,
             Err(error) => {
@@ -84,20 +113,26 @@ impl Tool {
                 return;
             }
         };
-        let Some(child) = self.child.as_mut() else { self.ended = eof; return; };
+        let Some(child) = self.child.as_mut() else {
+            self.ended = eof;
+            return;
+        };
         match wait_for_exit(child, Instant::now()) {
             Woke::Exited => {
                 // The unreaped leader reserves its group ID until every descendant has been signalled.
                 signal_group(child);
                 match child.try_wait() {
                     Ok(Some(status)) => {
-                        if !status.success() { self.problem = Some(format!("Discovery tool failed ({status})")); }
+                        if !status.success() {
+                            self.problem = Some(format!("Discovery tool failed ({status})"));
+                        }
                         self.ended = eof;
                         self.child = None;
                     }
                     Ok(None) => {}
                     Err(error) => {
-                        self.problem = Some(format!("Discovery tool could not be waited for: {error}"));
+                        self.problem =
+                            Some(format!("Discovery tool could not be waited for: {error}"));
                         self.terminate();
                         self.ended = true;
                     }
@@ -112,17 +147,32 @@ impl Tool {
         }
     }
 
-    pub fn ended(&self) -> bool { self.ended }
+    pub fn ended(&self) -> bool {
+        self.ended
+    }
 
     pub fn finish(&mut self, timed_out: bool) -> (String, Option<String>) {
         if timed_out {
-            if !self.ended { self.problem = Some(format!("Discovery tool timed out after {} seconds", super::nearby::LIMIT.as_secs_f64())); }
-            if let Err(error) = self.drain() { self.problem = Some(format!("Discovery output could not be read: {error}")); }
+            if !self.ended {
+                self.problem = Some(format!(
+                    "Discovery tool timed out after {} seconds",
+                    super::nearby::LIMIT.as_secs_f64()
+                ));
+            }
+            if let Err(error) = self.drain() {
+                self.problem = Some(format!("Discovery output could not be read: {error}"));
+            }
         }
         self.terminate();
-        let detail = String::from_utf8_lossy(&self.error).trim().replace(['\r', '\n'], " ");
+        let detail = String::from_utf8_lossy(&self.error)
+            .trim()
+            .replace(['\r', '\n'], " ");
         let problem = self.problem.take().map(|problem| {
-            if detail.is_empty() { format!("{problem}.") } else { format!("{problem}: {detail}") }
+            if detail.is_empty() {
+                format!("{problem}.")
+            } else {
+                format!("{problem}: {detail}")
+            }
         });
         let mut output = String::from_utf8_lossy(&self.output).into_owned();
         if self.service.is_some() && !output.ends_with('\n') {
@@ -144,13 +194,17 @@ impl Tool {
         if let Some(mut child) = self.child.take() {
             signal_group(&child);
             // An uninterruptible helper must not hold the dialog or the three second deadline.
-            std::thread::spawn(move || { let _ = child.wait(); });
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
         }
     }
 }
 
 impl Drop for Tool {
-    fn drop(&mut self) { self.terminate(); }
+    fn drop(&mut self) {
+        self.terminate();
+    }
 }
 
 fn read_pipe(pipe: &mut impl Read, output: &mut Vec<u8>, limit: usize) -> io::Result<bool> {
@@ -161,7 +215,9 @@ fn read_pipe(pipe: &mut impl Read, output: &mut Vec<u8>, limit: usize) -> io::Re
         match pipe.read(&mut buffer) {
             Ok(0) => return Ok(true),
             Ok(count) => {
-                if output.len() + count > limit { return Err(io::Error::other("output exceeded its limit")); }
+                if output.len() + count > limit {
+                    return Err(io::Error::other("output exceeded its limit"));
+                }
                 output.extend_from_slice(&buffer[..count]);
                 read += count;
             }

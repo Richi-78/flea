@@ -165,6 +165,8 @@ pub struct Inputs {
 pub struct ChromeView {
     pub path: Entity<PathView>,
     pub inputs: Inputs,
+    /// The configured rail's live right edge; only the address content shifts, not toolbar controls.
+    pub path_inset: f32,
     pub frame: Rc<RefCell<Frame>>,
     pub focus: [FocusHandle; 11],
 }
@@ -176,6 +178,7 @@ impl ChromeView {
         Self {
             path,
             inputs,
+            path_inset: 0.,
             frame: Default::default(),
             focus: std::array::from_fn(|_| cx.focus_handle()),
         }
@@ -207,6 +210,7 @@ impl Render for ChromeView {
             .flex_none();
         if self.inputs.view == View::Grid {
             right = right
+                .child(self.button(sizes, 2, true, palette.foreground, palette.foreground, cx))
                 .child(self.button(
                     sizes,
                     3,
@@ -327,12 +331,12 @@ pub struct PanePath {
 }
 
 impl Render for PanePath {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let probe = self.path.read_with(cx, |view, _| view.probe.clone());
         super::probe::wrap(
             div()
                 .size_full()
-                .child(super::render::pane_strip(&self.path, self.side, cx)),
+                .child(super::render::pane_strip(&self.path, self.side, window, cx)),
             self.path.clone(),
             1 + self.side,
             probe,

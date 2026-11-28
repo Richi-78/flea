@@ -1,7 +1,7 @@
 // Loaded-prior measurements use the real Session::query path and leave all measured work intact.
 use super::*;
 use crate::backend::searchprior::alloc_tests::{fixture_counts, fixture_priors};
-use crate::backend::searchsession::{Session, timing::Phases};
+use crate::backend::searchsession::{timing::Phases, Session};
 use crate::backend::testdir::TestDir;
 use std::time::Instant;
 
@@ -37,11 +37,25 @@ fn search_q3_loaded_phase_probe() {
         path.extend_from_slice(&index.raw(row));
         path
     };
-    let recent = (0..index.len()).filter(|&row| !index.is_dir(row)).step_by((files / RECENT_FILES).max(1)).take(RECENT_FILES).map(absolute).collect();
-    let frequent = (0..index.len()).filter(|&row| index.is_dir(row)).step_by((folders / FREQUENT_FOLDERS).max(1)).take(FREQUENT_FOLDERS).map(absolute).collect();
+    let recent = (0..index.len())
+        .filter(|&row| !index.is_dir(row))
+        .step_by((files / RECENT_FILES).max(1))
+        .take(RECENT_FILES)
+        .map(absolute)
+        .collect();
+    let frequent = (0..index.len())
+        .filter(|&row| index.is_dir(row))
+        .step_by((folders / FREQUENT_FOLDERS).max(1))
+        .take(FREQUENT_FOLDERS)
+        .map(absolute)
+        .collect();
     let priors = Box::leak(Box::new(fixture_priors(recent, frequent)));
     assert!(!priors.is_empty());
-    println!("Q3_PRIORS files={} folders={} requested_direct_folders={FREQUENT_FOLDERS}", fixture_counts(priors).0, fixture_counts(priors).1);
+    println!(
+        "Q3_PRIORS files={} folders={} requested_direct_folders={FREQUENT_FOLDERS}",
+        fixture_counts(priors).0,
+        fixture_counts(priors).1
+    );
     *session.index.lock().unwrap() = index;
     session.priors = Some(priors);
     let mut gen = 0;
@@ -68,7 +82,13 @@ fn search_q3_loaded_phase_probe() {
                         }
                         assert_eq!(answer.rows.len(), answer.total.min(FIRST_WINDOW_DEFAULT));
                         assert_eq!(index.len(), PROBE_ROWS);
-                        samples[at].push((session.counters.phases, elapsed, answer.total, session.counters.rows_scored, hash));
+                        samples[at].push((
+                            session.counters.phases,
+                            elapsed,
+                            answer.total,
+                            session.counters.rows_scored,
+                            hash,
+                        ));
                     }
                 }
             }
@@ -77,7 +97,14 @@ fn search_q3_loaded_phase_probe() {
             let values = &samples[at];
             assert_eq!(values.len(), SAMPLES);
             assert!(values.iter().all(|value| value.4 == values[0].4));
-            let time = |field: fn(&Phases) -> std::time::Duration| median(values.iter().map(|value| field(&value.0).as_secs_f64() * MS_PER_SECOND).collect());
+            let time = |field: fn(&Phases) -> std::time::Duration| {
+                median(
+                    values
+                        .iter()
+                        .map(|value| field(&value.0).as_secs_f64() * MS_PER_SECOND)
+                        .collect(),
+                )
+            };
             println!("Q3_PHASE batch={batch} query={text:?} hits={} candidates={} score_ms={:.6} prior_ms={:.6} resolve_ms={:.6} all_ms={:.6} select_ms={:.6} cut_ms={:.6} rows_ms={:.6} last_matches_ms={:.6} query_ms={:.6} prior_share_pct={:.3} select_raw={} head={:016x}",
                 values[0].2, values[0].3, time(|p| p.score), time(|p| p.prior), time(|p| p.resolve), time(|p| p.all), time(|p| p.select), time(|p| p.cut), time(|p| p.rows), time(|p| p.last_matches),
                 median(values.iter().map(|value| value.1).collect()), median(values.iter().map(|value| value.0.prior.as_secs_f64() * MS_PER_SECOND / value.1 * PERCENT).collect()),

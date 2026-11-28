@@ -95,7 +95,11 @@ fn rights_msg<'a>(iov: &'a mut IoVec, control: &'a mut Control, fds: &[RawFd]) -
 }
 
 // One recvmsg with room for descriptors: the payload length, the descriptors taken, and whether any were dropped for want of control room.
-fn recv_one(sock: RawFd, base: *mut c_void, len: usize) -> std::io::Result<(usize, Vec<OwnedFd>, bool)> {
+fn recv_one(
+    sock: RawFd,
+    base: *mut c_void,
+    len: usize,
+) -> std::io::Result<(usize, Vec<OwnedFd>, bool)> {
     let mut iov = IoVec { base, len };
     let mut control = Control([0; CMSG_SPACE]);
     let mut msg = MsgHdr {
@@ -121,7 +125,10 @@ fn recv_one(sock: RawFd, base: *mut c_void, len: usize) -> std::io::Result<(usiz
 // One message: the payload bytes and up to MAX_FDS descriptors, which the kernel duplicates into the receiver.
 pub fn send(sock: RawFd, payload: &[u8], fds: &[RawFd]) -> std::io::Result<()> {
     assert!(fds.len() <= MAX_FDS && !payload.is_empty() && payload.len() <= MAX_PAYLOAD);
-    let mut iov = IoVec { base: payload.as_ptr() as *mut c_void, len: payload.len() };
+    let mut iov = IoVec {
+        base: payload.as_ptr() as *mut c_void,
+        len: payload.len(),
+    };
     let mut control = Control([0; CMSG_SPACE]);
     let msg = rights_msg(&mut iov, &mut control, fds);
     let sent = unsafe { sendmsg(sock, &msg, MSG_NOSIGNAL) };
@@ -129,7 +136,10 @@ pub fn send(sock: RawFd, payload: &[u8], fds: &[RawFd]) -> std::io::Result<()> {
         return Err(std::io::Error::last_os_error());
     }
     if sent as usize != payload.len() {
-        return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "a short send on a packet socket"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::WriteZero,
+            "a short send on a packet socket",
+        ));
     }
     Ok(())
 }
@@ -149,9 +159,15 @@ pub fn recv(sock: RawFd) -> std::io::Result<Option<Received>> {
     }
     // Descriptors that did not fit were closed by the kernel, so the message is not the one that was sent.
     if truncated {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "the descriptors did not fit"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the descriptors did not fit",
+        ));
     }
-    Ok(Some(Received { payload: bytes[..got].to_vec(), fds }))
+    Ok(Some(Received {
+        payload: bytes[..got].to_vec(),
+        fds,
+    }))
 }
 
 // A stream socket moves an arbitrary payload with up to STREAM_MAX_FDS descriptors, on the cmsg layout above.
@@ -159,7 +175,10 @@ pub fn send_stream(sock: RawFd, mut payload: &[u8], fds: &[RawFd]) -> std::io::R
     assert!(fds.len() <= STREAM_MAX_FDS && !payload.is_empty());
     let mut first = true;
     while !payload.is_empty() {
-        let mut iov = IoVec { base: payload.as_ptr() as *mut c_void, len: payload.len() };
+        let mut iov = IoVec {
+            base: payload.as_ptr() as *mut c_void,
+            len: payload.len(),
+        };
         let mut control = Control([0; CMSG_SPACE]);
         // Only the first chunk carries the descriptors; the rest carry data alone.
         let msg = rights_msg(&mut iov, &mut control, if first { fds } else { &[] });
@@ -168,7 +187,10 @@ pub fn send_stream(sock: RawFd, mut payload: &[u8], fds: &[RawFd]) -> std::io::R
             return Err(std::io::Error::last_os_error());
         }
         if sent == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "a short send on a stream socket"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "a short send on a stream socket",
+            ));
         }
         payload = &payload[sent as usize..];
         first = false;
@@ -184,7 +206,10 @@ pub fn recv_stream(sock: RawFd) -> std::io::Result<Option<(Vec<u8>, Vec<OwnedFd>
         return Ok(None);
     }
     if truncated {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "the descriptors did not fit; the connection must close"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "the descriptors did not fit; the connection must close",
+        ));
     }
     Ok(Some((bytes[..got].to_vec(), fds)))
 }
@@ -237,12 +262,20 @@ mod tests {
         let stdout = String::from_utf8_lossy(&output.stdout);
         // Sample stdout: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
         let passed = stdout.lines().any(|line| line.starts_with(ONE_TEST_PASSED));
-        assert!(output.status.success() && passed, "{}{}", stdout, String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success() && passed,
+            "{}{}",
+            stdout,
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
     fn a_missing_truncation_child_test_is_rejected() {
-        const MISSING_TEST: &str = concat!("backend::fdpass::tests::truncated_stream_descriptors_are_closed", "_missing");
+        const MISSING_TEST: &str = concat!(
+            "backend::fdpass::tests::truncated_stream_descriptors_are_closed",
+            "_missing"
+        );
         let rejected = std::panic::catch_unwind(|| assert_truncation_child_passed(MISSING_TEST));
         assert!(rejected.is_err(), "a child that ran no tests must not pass");
     }
@@ -271,8 +304,16 @@ mod tests {
         assert_eq!(got.payload, vec![1, 2, 3]);
         assert_eq!(got.fds.len(), 3);
         for (sent, arrived) in files.iter().zip(got.fds.iter()) {
-            assert_eq!(inode(sent), inode(arrived), "a descriptor arrived pointing at another file");
-            assert_ne!(sent.as_raw_fd(), arrived.as_raw_fd(), "the kernel hands back new numbers");
+            assert_eq!(
+                inode(sent),
+                inode(arrived),
+                "a descriptor arrived pointing at another file"
+            );
+            assert_ne!(
+                sent.as_raw_fd(),
+                arrived.as_raw_fd(),
+                "the kernel hands back new numbers"
+            );
         }
     }
 
@@ -316,7 +357,10 @@ mod tests {
             fds: [file.as_raw_fd(); TRUNCATED_FDS],
         };
         let mut byte = b'x';
-        let mut iov = IoVec { base: &mut byte as *mut u8 as *mut c_void, len: std::mem::size_of_val(&byte) };
+        let mut iov = IoVec {
+            base: &mut byte as *mut u8 as *mut c_void,
+            len: std::mem::size_of_val(&byte),
+        };
         let msg = MsgHdr {
             name: std::ptr::null_mut(),
             namelen: 0,
@@ -327,11 +371,18 @@ mod tests {
             flags: 0,
         };
         let before = std::fs::read_dir("/proc/self/fd").unwrap().count();
-        assert_eq!(unsafe { sendmsg(left.as_raw_fd(), &msg, MSG_NOSIGNAL) }, iov.len as isize);
+        assert_eq!(
+            unsafe { sendmsg(left.as_raw_fd(), &msg, MSG_NOSIGNAL) },
+            iov.len as isize
+        );
         let error = recv_stream(right.as_raw_fd()).expect_err("a truncated control buffer");
         let after = std::fs::read_dir("/proc/self/fd").unwrap().count();
         assert_eq!(after, before, "truncated descriptors must not leak");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
-        assert!(error.to_string().contains("connection must close"), "{}", error);
+        assert!(
+            error.to_string().contains("connection must close"),
+            "{}",
+            error
+        );
     }
 }

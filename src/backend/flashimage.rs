@@ -29,36 +29,91 @@ pub struct Probe {
 // Sample name: "raspios-arm64.img.xz" answers xz when its head holds the xz magic too.
 pub fn probe(path: &Path) -> Probe {
     let bytes = path.metadata().map(|m| m.len()).unwrap_or(0);
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_lowercase();
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
     let named = kind_of_name(&name);
     if named.is_empty() {
-        return Probe { kind: String::new(), bytes, unpacked: 0, known: false, member: String::new() };
+        return Probe {
+            kind: String::new(),
+            bytes,
+            unpacked: 0,
+            known: false,
+            member: String::new(),
+        };
     }
     let Some(head) = read_head(path) else {
-        return Probe { kind: String::new(), bytes, unpacked: 0, known: false, member: String::new() };
+        return Probe {
+            kind: String::new(),
+            bytes,
+            unpacked: 0,
+            known: false,
+            member: String::new(),
+        };
     };
     if !magic_holds(named, &head) {
-        return Probe { kind: String::new(), bytes, unpacked: 0, known: false, member: String::new() };
+        return Probe {
+            kind: String::new(),
+            bytes,
+            unpacked: 0,
+            known: false,
+            member: String::new(),
+        };
     }
     match named {
-        "iso" | "img" => Probe { kind: named.to_string(), bytes, unpacked: bytes, known: true, member: String::new() },
-        "gz" | "bz2" => Probe { kind: named.to_string(), bytes, unpacked: 0, known: false, member: String::new() },
+        "iso" | "img" => Probe {
+            kind: named.to_string(),
+            bytes,
+            unpacked: bytes,
+            known: true,
+            member: String::new(),
+        },
+        "gz" | "bz2" => Probe {
+            kind: named.to_string(),
+            bytes,
+            unpacked: 0,
+            known: false,
+            member: String::new(),
+        },
         "xz" => {
             let (unpacked, known) = xz_size(path);
-            Probe { kind: named.to_string(), bytes, unpacked, known, member: String::new() }
+            Probe {
+                kind: named.to_string(),
+                bytes,
+                unpacked,
+                known,
+                member: String::new(),
+            }
         }
         "zst" => {
             let (unpacked, known) = crate::backend::flashzstd::unpacked_size(path);
-            Probe { kind: named.to_string(), bytes, unpacked, known, member: String::new() }
+            Probe {
+                kind: named.to_string(),
+                bytes,
+                unpacked,
+                known,
+                member: String::new(),
+            }
         }
         "zip" => zip_probe(path, bytes),
-        _ => Probe { kind: String::new(), bytes, unpacked: 0, known: false, member: String::new() },
+        _ => Probe {
+            kind: String::new(),
+            bytes,
+            unpacked: 0,
+            known: false,
+            member: String::new(),
+        },
     }
 }
 
 // The suffix alone, before magic confirms it; a name and magic that disagree refuse the row.
 pub(crate) fn kind_of_name(name: &str) -> &str {
-    IMAGE_SUFFIXES.iter().find(|(suffix, _)| name.ends_with(suffix)).map_or("", |(_, kind)| kind)
+    IMAGE_SUFFIXES
+        .iter()
+        .find(|(suffix, _)| name.ends_with(suffix))
+        .map_or("", |(_, kind)| kind)
 }
 
 // True when the head holds CD001 at ISO 9660's own offset; both the .iso file and a zipped member ask this.
@@ -129,12 +184,18 @@ fn xz_size(path: &Path) -> (u64, bool) {
 // The one file member beside any folders when it alone is an image, else nothing.
 pub(crate) fn zip_image_member(names: &[crate::backend::archivelist::Entry]) -> String {
     let mut files = names.iter().filter(|e| !e.is_dir);
-    let Some(only) = files.next() else { return String::new(); };
+    let Some(only) = files.next() else {
+        return String::new();
+    };
     if files.next().is_some() {
         return String::new();
     }
     let lower = only.name.to_lowercase();
-    if lower.ends_with(".iso") || lower.ends_with(".img") || lower.ends_with(".raw") { only.name.clone() } else { String::new() }
+    if lower.ends_with(".iso") || lower.ends_with(".img") || lower.ends_with(".raw") {
+        only.name.clone()
+    } else {
+        String::new()
+    }
 }
 
 // The name list is capped while the count is exact, so a listing that names fewer rows than it counted could hide a second file past the cap; only a whole listing names one member.
@@ -176,7 +237,13 @@ fn zip_probe(path: &Path, bytes: u64) -> Probe {
     if member.to_lowercase().ends_with(".iso") && !zip_member_is_iso(path, &member) {
         return refused;
     }
-    Probe { kind: "zip".to_string(), bytes, unpacked: contents.unpacked, known: true, member }
+    Probe {
+        kind: "zip".to_string(),
+        bytes,
+        unpacked: contents.unpacked,
+        known: true,
+        member,
+    }
 }
 
 // An .iso member earns its kind only when its head holds CD001, read through the member pipe.
@@ -214,12 +281,18 @@ fn spawn_capture(argv: &[String], cap: usize, head_only: bool) -> Option<Vec<u8>
         cmd.stdin(std::process::Stdio::null());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::null());
-    }).ok()?;
+    })
+    .ok()?;
     collect(jailed, cap, head_only, PROBE_TIMEOUT)
 }
 
 // Reads the tool's stdout up to cap: a full head is taken and the tool ended when head_only, anything shorter needs a clean exit.
-fn collect(mut jailed: crate::backend::jail::Jailed, cap: usize, head_only: bool, limit: Duration) -> Option<Vec<u8>> {
+fn collect(
+    mut jailed: crate::backend::jail::Jailed,
+    cap: usize,
+    head_only: bool,
+    limit: Duration,
+) -> Option<Vec<u8>> {
     let mut reader = jailed.child.stdout.take();
     let worker = std::thread::spawn(move || {
         let mut out = Vec::new();

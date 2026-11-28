@@ -46,8 +46,15 @@ fn mn2_a_listing_keeps_actions_errors_and_its_error() {
         (back.actions[1].id.as_str(), back.actions[1].script),
         ("script:ocr.sh", true)
     );
-    assert_eq!(back.actions[0].mime, ["image/*", "image/x-raw"], "each action carries its own globs");
-    assert!(back.actions[1].mime.is_empty(), "a reply without globs reads none");
+    assert_eq!(
+        back.actions[0].mime,
+        ["image/*", "image/x-raw"],
+        "each action carries its own globs"
+    );
+    assert!(
+        back.actions[1].mime.is_empty(),
+        "a reply without globs reads none"
+    );
     assert_eq!(
         back.errors,
         [Discovery {

@@ -17,7 +17,10 @@ pub struct Cancellation {
 }
 impl Cancellation {
     pub fn operation(flag: Arc<std::sync::atomic::AtomicBool>) -> Self {
-        Self { flag: Some(flag), ..Self::default() }
+        Self {
+            flag: Some(flag),
+            ..Self::default()
+        }
     }
     pub fn next(&self) -> Self {
         Self {
@@ -28,7 +31,11 @@ impl Cancellation {
     }
     pub fn check(&self) -> Result<(), String> {
         if self.generation.load(Ordering::Relaxed) == self.expected
-            && !self.flag.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            && !self
+                .flag
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+        {
             Ok(())
         } else {
             Err("Trash request cancelled.".into())
@@ -38,7 +45,10 @@ impl Cancellation {
 
 // What a person is told about a Trash delete, restore or recovery: one sentence per outcome, never a failure's own text.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Op { Delete, Restore }
+pub enum Op {
+    Delete,
+    Restore,
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -98,29 +108,66 @@ pub fn logged() -> Vec<String> {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Refusal { outcome: Outcome, detail: String, reason: String }
+pub struct Refusal {
+    outcome: Outcome,
+    detail: String,
+    reason: String,
+}
 impl Refusal {
     pub fn new(outcome: Outcome, detail: impl Into<String>) -> Self {
-        Self { outcome, detail: detail.into(), reason: String::new() }
+        Self {
+            outcome,
+            detail: detail.into(),
+            reason: String::new(),
+        }
     }
-    pub fn changed(detail: impl Into<String>) -> Self { Self::new(Outcome::Changed, detail) }
+    pub fn changed(detail: impl Into<String>) -> Self {
+        Self::new(Outcome::Changed, detail)
+    }
     // An OS failure: the detail keeps the raw error, the sentence gets io_message's plain clause.
     pub fn os(outcome: Outcome, what: &str, error: &std::io::Error) -> Self {
-        Self { outcome, detail: format!("{what}: {error}"), reason: crate::error::io_message(error) }
+        Self {
+            outcome,
+            detail: format!("{what}: {error}"),
+            reason: crate::error::io_message(error),
+        }
     }
-    pub fn said(text: String) -> Self { Self { detail: text.clone(), outcome: Outcome::Text(text), reason: String::new() } }
-    pub fn cancelled(text: String) -> Self { Self::new(Outcome::Cancelled, text) }
-    pub fn because(mut self, reason: impl Into<String>) -> Self { self.reason = reason.into(); self }
+    pub fn said(text: String) -> Self {
+        Self {
+            detail: text.clone(),
+            outcome: Outcome::Text(text),
+            reason: String::new(),
+        }
+    }
+    pub fn cancelled(text: String) -> Self {
+        Self::new(Outcome::Cancelled, text)
+    }
+    pub fn because(mut self, reason: impl Into<String>) -> Self {
+        self.reason = reason.into();
+        self
+    }
     // The same failure under the outcome of the step that met it, its cause carried into that sentence.
-    pub fn wrap(&self, outcome: Outcome) -> Self { Self { outcome, detail: self.detail.clone(), reason: self.cause() } }
-    pub fn outcome(&self) -> &Outcome { &self.outcome }
-    pub fn detail(&self) -> &str { &self.detail }
+    pub fn wrap(&self, outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            detail: self.detail.clone(),
+            reason: self.cause(),
+        }
+    }
+    pub fn outcome(&self) -> &Outcome {
+        &self.outcome
+    }
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
     pub fn logged(self) -> Self {
         log(&format!("Trash {:?}: {}", self.outcome, self.detail));
         self
     }
     fn cause(&self) -> String {
-        if !self.reason.is_empty() { return self.reason.clone(); }
+        if !self.reason.is_empty() {
+            return self.reason.clone();
+        }
         match &self.outcome {
             Outcome::ChildChanged => "an item in the Trash changed".into(),
             Outcome::ItemChanged => "the item changed".into(),
@@ -185,26 +232,38 @@ impl Refusal {
     }
 }
 impl std::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.shown()) }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.shown())
+    }
 }
 // Callers that still speak String, the menu delete and the browser reply, get the shown sentence.
 impl From<Refusal> for String {
-    fn from(refusal: Refusal) -> String { refusal.shown() }
+    fn from(refusal: Refusal) -> String {
+        refusal.shown()
+    }
 }
 
 // `what` heads the detail the log keeps; the failure's own text follows it.
 pub trait Refuse<T>: Sized {
     fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal>;
-    fn changed(self, what: &str) -> Result<T, Refusal> { self.refuse(Outcome::Changed, what) }
+    fn changed(self, what: &str) -> Result<T, Refusal> {
+        self.refuse(Outcome::Changed, what)
+    }
 }
 impl<T> Refuse<T> for Option<T> {
-    fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal> { self.ok_or_else(|| Refusal::new(outcome, what)) }
+    fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal> {
+        self.ok_or_else(|| Refusal::new(outcome, what))
+    }
 }
 impl<T> Refuse<T> for Result<T, std::io::Error> {
-    fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal> { self.map_err(|e| Refusal::os(outcome, what, &e)) }
+    fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal> {
+        self.map_err(|e| Refusal::os(outcome, what, &e))
+    }
 }
 impl<T> Refuse<T> for Result<T, String> {
-    fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal> { self.map_err(|e| Refusal::new(outcome, format!("{what}: {e}"))) }
+    fn refuse(self, outcome: Outcome, what: &str) -> Result<T, Refusal> {
+        self.map_err(|e| Refusal::new(outcome, format!("{what}: {e}")))
+    }
 }
 
 // PR 135, reverb256: the kernel does not sequence a flock release after close(2) completes, so a
@@ -239,17 +298,29 @@ pub struct Records {
 }
 impl Manifest {
     pub fn create(path: &Path) -> Result<Self, String> {
-        let file = OpenOptions::new().read(true).write(true).create_new(true).mode(0o600)
-            .custom_flags(crate::oflags::O_NOFOLLOW).open(path)
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(crate::oflags::O_NOFOLLOW)
+            .open(path)
             .map_err(|e| format!("Could not create recovery record {}: {}", path.display(), e))?;
-        crate::uistore::lock_exclusive(&file).map_err(|e| format!("Could not lock recovery record: {}", e))?;
-        Ok(Self { file: Arc::new(LockedFile(file)), end: 0 })
+        crate::uistore::lock_exclusive(&file)
+            .map_err(|e| format!("Could not lock recovery record: {}", e))?;
+        Ok(Self {
+            file: Arc::new(LockedFile(file)),
+            end: 0,
+        })
     }
     pub fn open_inactive(path: &Path) -> Result<Option<Self>, String> {
         let file = crate::backend::regfile::open_if_regular(path, crate::oflags::O_NOFOLLOW)
             .map_err(|e| format!("Could not open recovery record {}: {}", path.display(), e))?;
         // Reopen the verified inode, so replay can append its durable completion marker without a path race.
-        let file = OpenOptions::new().read(true).write(true).open(format!("/proc/self/fd/{}", file.as_raw_fd()))
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("/proc/self/fd/{}", file.as_raw_fd()))
             .map_err(|e| format!("Could not reopen recovery record for completion: {}", e))?;
         match crate::uistore::try_lock_exclusive(&file) {
             Ok(true) => {}
@@ -257,12 +328,21 @@ impl Manifest {
             Err(error) => return Err(format!("Could not lock recovery record: {}", error)),
         }
         let metadata = file.metadata().map_err(|e| e.to_string())?;
-        if !metadata.is_file() { return Err("Recovery record is not a regular file.".into()); }
-        Ok(Some(Self { file: Arc::new(LockedFile(file)), end: metadata.len() }))
+        if !metadata.is_file() {
+            return Err("Recovery record is not a regular file.".into());
+        }
+        Ok(Some(Self {
+            file: Arc::new(LockedFile(file)),
+            end: metadata.len(),
+        }))
     }
-    pub fn file(&self) -> &File { &self.file }
+    pub fn file(&self) -> &File {
+        &self.file
+    }
     pub fn sync(&self) -> Result<(), String> {
-        self.file.sync_all().map_err(|e| format!("Could not sync recovery record: {}", e))
+        self.file
+            .sync_all()
+            .map_err(|e| format!("Could not sync recovery record: {}", e))
     }
     pub fn new(root: &Path) -> Result<Self, String> {
         Self::new_with_location(root, true)
@@ -271,11 +351,21 @@ impl Manifest {
         Self::new_with_location(root, false)
     }
     fn new_with_location(root: &Path, delete_review: bool) -> Result<Self, String> {
-        let file = anonymous::open(root, delete_review)
-            .map_err(|e| format!("Could not create anonymous Trash review in {}: {}", root.display(), e))?;
-        Ok(Self { file: Arc::new(LockedFile(file)), end: 0 })
+        let file = anonymous::open(root, delete_review).map_err(|e| {
+            format!(
+                "Could not create anonymous Trash review in {}: {}",
+                root.display(),
+                e
+            )
+        })?;
+        Ok(Self {
+            file: Arc::new(LockedFile(file)),
+            end: 0,
+        })
     }
-    pub fn len(&self) -> u64 { self.end }
+    pub fn len(&self) -> u64 {
+        self.end
+    }
     pub fn append(&mut self, bytes: &[u8]) -> Result<(), String> {
         self.append_labelled("Trash review", bytes)
     }
@@ -283,9 +373,15 @@ impl Manifest {
     pub fn append_all_labelled(&mut self, label: &str, records: &[&[u8]]) -> Result<(), String> {
         let mut total = 0u64;
         for bytes in records {
-            total = total.checked_add(bytes.len() as u64).and_then(|sum| sum.checked_add(2 * LENGTH_BYTES)).ok_or_else(|| format!("{label} is too large for its backing file."))?;
+            total = total
+                .checked_add(bytes.len() as u64)
+                .and_then(|sum| sum.checked_add(2 * LENGTH_BYTES))
+                .ok_or_else(|| format!("{label} is too large for its backing file."))?;
         }
-        let end = self.end.checked_add(total).ok_or_else(|| format!("{label} is too large for its backing file."))?;
+        let end = self
+            .end
+            .checked_add(total)
+            .ok_or_else(|| format!("{label} is too large for its backing file."))?;
         let mut batch = Vec::with_capacity(total as usize);
         for bytes in records {
             let length = bytes.len() as u64;
@@ -293,64 +389,101 @@ impl Manifest {
             batch.extend_from_slice(bytes);
             batch.extend_from_slice(&length.to_le_bytes());
         }
-        self.file.write_all_at(&batch, self.end).map_err(|e| format!("Could not write {label}: {}", e))?;
+        self.file
+            .write_all_at(&batch, self.end)
+            .map_err(|e| format!("Could not write {label}: {}", e))?;
         self.end = end;
         Ok(())
     }
     // One framing for every manifest on this file: the copy manifest names its own component through this rather than hand-building lengths.
     pub fn append_labelled(&mut self, label: &str, bytes: &[u8]) -> Result<(), String> {
         let length = bytes.len() as u64;
-        let end = self.end.checked_add(length).and_then(|end| end.checked_add(2 * LENGTH_BYTES))
+        let end = self
+            .end
+            .checked_add(length)
+            .and_then(|end| end.checked_add(2 * LENGTH_BYTES))
             .ok_or_else(|| format!("{label} is too large for its backing file."))?;
-        self.file.write_all_at(&length.to_le_bytes(), self.end)
+        self.file
+            .write_all_at(&length.to_le_bytes(), self.end)
             .and_then(|_| self.file.write_all_at(bytes, self.end + LENGTH_BYTES))
-            .and_then(|_| self.file.write_all_at(&length.to_le_bytes(), end - LENGTH_BYTES))
+            .and_then(|_| {
+                self.file
+                    .write_all_at(&length.to_le_bytes(), end - LENGTH_BYTES)
+            })
             .map_err(|e| format!("Could not write {label}: {}", e))?;
         self.end = end;
         Ok(())
     }
     pub fn records(&self) -> Records {
-        Records { file: self.file.clone(), start: 0, end: self.end }
+        Records {
+            file: self.file.clone(),
+            start: 0,
+            end: self.end,
+        }
     }
     pub fn range(&self, start: u64, end: u64) -> Result<Records, String> {
-        if start > end || end > self.end { return Err("Invalid Trash review range.".into()); }
-        Ok(Records { file: self.file.clone(), start, end })
+        if start > end || end > self.end {
+            return Err("Invalid Trash review range.".into());
+        }
+        Ok(Records {
+            file: self.file.clone(),
+            start,
+            end,
+        })
     }
 }
 impl Records {
-    pub fn start(&self) -> u64 { self.start }
-    pub fn end(&self) -> u64 { self.end }
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+    pub fn end(&self) -> u64 {
+        self.end
+    }
     #[cfg(test)]
-    pub(crate) fn file_raw(&self) -> i32 { self.file.as_raw_fd() }
+    pub(crate) fn file_raw(&self) -> i32 {
+        self.file.as_raw_fd()
+    }
     fn length(&self, offset: u64) -> Result<u64, String> {
         let mut bytes = [0; LENGTH_BYTES as usize];
-        self.file.read_exact_at(&mut bytes, offset)
+        self.file
+            .read_exact_at(&mut bytes, offset)
             .map_err(|e| format!("Could not read Trash review: {}", e))?;
         Ok(u64::from_le_bytes(bytes))
     }
     pub fn next(&self, offset: &mut u64) -> Result<Option<Vec<u8>>, String> {
-        if *offset == self.end { return Ok(None); }
+        if *offset == self.end {
+            return Ok(None);
+        }
         if *offset < self.start || self.end.saturating_sub(*offset) < 2 * LENGTH_BYTES {
             return Err("Truncated Trash review record.".into());
         }
         let length = self.length(*offset)?;
         let available = self.end - *offset - 2 * LENGTH_BYTES;
-        if length > available || length > usize::MAX as u64 { return Err("Invalid Trash review length.".into()); }
+        if length > available || length > usize::MAX as u64 {
+            return Err("Invalid Trash review length.".into());
+        }
         let mut bytes = vec![0; length as usize];
-        self.file.read_exact_at(&mut bytes, *offset + LENGTH_BYTES)
+        self.file
+            .read_exact_at(&mut bytes, *offset + LENGTH_BYTES)
             .map_err(|e| format!("Could not read Trash review: {}", e))?;
         let end = *offset + length + 2 * LENGTH_BYTES;
-        if self.length(end - LENGTH_BYTES)? != length { return Err("Damaged Trash review record.".into()); }
+        if self.length(end - LENGTH_BYTES)? != length {
+            return Err("Damaged Trash review record.".into());
+        }
         *offset = end;
         Ok(Some(bytes))
     }
     pub fn previous(&self, offset: &mut u64) -> Result<Option<Vec<u8>>, String> {
-        if *offset == self.start { return Ok(None); }
+        if *offset == self.start {
+            return Ok(None);
+        }
         if *offset > self.end || offset.saturating_sub(self.start) < 2 * LENGTH_BYTES {
             return Err("Truncated Trash review record.".into());
         }
         let length = self.length(*offset - LENGTH_BYTES)?;
-        if length > *offset - self.start - 2 * LENGTH_BYTES { return Err("Invalid Trash review length.".into()); }
+        if length > *offset - self.start - 2 * LENGTH_BYTES {
+            return Err("Invalid Trash review length.".into());
+        }
         let start = *offset - length - 2 * LENGTH_BYTES;
         let mut forward = start;
         let bytes = self.next(&mut forward)?;
@@ -372,12 +505,24 @@ mod tests {
         let mut manifest = Manifest::new(d.path()).unwrap();
         manifest.append(b"first").unwrap();
         let mut offset = 0;
-        assert_eq!(manifest.records().next(&mut offset).unwrap().unwrap(), b"first");
+        assert_eq!(
+            manifest.records().next(&mut offset).unwrap().unwrap(),
+            b"first"
+        );
         manifest.append(b"second").unwrap();
-        assert_eq!(manifest.records().next(&mut offset).unwrap().unwrap(), b"second");
+        assert_eq!(
+            manifest.records().next(&mut offset).unwrap().unwrap(),
+            b"second"
+        );
         assert!(manifest.records().next(&mut offset).unwrap().is_none());
-        assert_eq!(manifest.records().previous(&mut offset).unwrap().unwrap(), b"second");
-        assert_eq!(manifest.records().previous(&mut offset).unwrap().unwrap(), b"first");
+        assert_eq!(
+            manifest.records().previous(&mut offset).unwrap().unwrap(),
+            b"second"
+        );
+        assert_eq!(
+            manifest.records().previous(&mut offset).unwrap().unwrap(),
+            b"first"
+        );
         assert!(manifest.records().previous(&mut offset).unwrap().is_none());
         assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
     }

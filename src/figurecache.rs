@@ -56,8 +56,15 @@ pub struct Digest {
 impl Digest {
     // One word into both lanes; the digest is unchanged, so every stored key stays valid.
     fn mix(&mut self, w: u64) {
-        self.a = (self.a ^ w).wrapping_mul(LANE_A_MUL).rotate_left(LANE_A_ROTATE);
-        self.b = self.b.wrapping_add(w).wrapping_mul(LANE_B_MUL).rotate_left(LANE_B_ROTATE) ^ self.a;
+        self.a = (self.a ^ w)
+            .wrapping_mul(LANE_A_MUL)
+            .rotate_left(LANE_A_ROTATE);
+        self.b = self
+            .b
+            .wrapping_add(w)
+            .wrapping_mul(LANE_B_MUL)
+            .rotate_left(LANE_B_ROTATE)
+            ^ self.a;
     }
     // Every call but the last must hand over a multiple of eight bytes.
     fn absorb(&mut self, chunk: &[u8]) {
@@ -75,7 +82,11 @@ impl Digest {
     }
 
     pub fn hex(&self) -> String {
-        format!("{:016x}{:016x}", finish(self.a ^ self.length), finish(self.b.wrapping_add(self.length)))
+        format!(
+            "{:016x}{:016x}",
+            finish(self.a ^ self.length),
+            finish(self.b.wrapping_add(self.length))
+        )
     }
 }
 
@@ -87,7 +98,11 @@ pub fn digest(bytes: &[u8]) -> String {
 
 // The digest and size of a regular file read without following a final symlink, or None when it is not one or is too large.
 pub fn file_digest(path: &Path) -> Option<(u64, String)> {
-    let mut file = fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(path).ok()?;
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW)
+        .open(path)
+        .ok()?;
     let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
         return None;
@@ -121,7 +136,9 @@ fn library_files(qjs: &Path) -> Vec<PathBuf> {
     }
     let mut found: Vec<PathBuf> = Vec::new();
     for dir in dirs {
-        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let name = entry.file_name();
             if !name.to_string_lossy().starts_with(LIBRARY_PREFIX) {
@@ -172,17 +189,28 @@ fn base() -> Option<PathBuf> {
 
 // Where the bytecode lives, or None when the hook turns it off.
 pub fn root() -> Option<PathBuf> {
-    if hook_is(&["off", "svg"]) { None } else { base() }
+    if hook_is(&["off", "svg"]) {
+        None
+    } else {
+        base()
+    }
 }
 
 // Where the SVG cache lives, or None when the hook turns every cache off.
 pub fn store_root() -> Option<PathBuf> {
-    if hook_is(&["off"]) { None } else { base() }
+    if hook_is(&["off"]) {
+        None
+    } else {
+        base()
+    }
 }
 
 // A key names a directory only when it is exactly this shape, so nothing else under the root is ever treated as one of ours.
 pub fn is_key(name: &str) -> bool {
-    name.len() == KEY_HEX_CHARS && name.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    name.len() == KEY_HEX_CHARS
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 // One manifest line: a blob's file name, its size in bytes and its content digest.
@@ -214,7 +242,8 @@ pub fn parse_manifest(text: &str) -> Option<(String, Vec<BlobEntry>)> {
         }
         blobs.push((name.to_string(), size.parse().ok()?, sum.to_string()));
     }
-    (blobs.len() == BLOBS.len() && BLOBS.iter().all(|b| blobs.iter().any(|(n, _, _)| n == b))).then_some((key, blobs))
+    (blobs.len() == BLOBS.len() && BLOBS.iter().all(|b| blobs.iter().any(|(n, _, _)| n == b)))
+        .then_some((key, blobs))
 }
 
 // A manifest is a few hundred bytes, so anything larger is not ours.
@@ -228,17 +257,34 @@ pub(crate) fn replaceable(dir: &Path, key: &str) -> bool {
         _ => {}
     }
     let manifest = dir.join(MANIFEST);
-    manifest.exists() && crate::persistdoc::replaceable(&manifest, MAX_MANIFEST_BYTES, format!("{FORMAT}\n").as_bytes(), |bytes| {
-        std::str::from_utf8(bytes).ok().and_then(parse_manifest).is_some_and(|(named, _)| named == key)
-    })
+    manifest.exists()
+        && crate::persistdoc::replaceable(
+            &manifest,
+            MAX_MANIFEST_BYTES,
+            format!("{FORMAT}\n").as_bytes(),
+            |bytes| {
+                std::str::from_utf8(bytes)
+                    .ok()
+                    .and_then(parse_manifest)
+                    .is_some_and(|(named, _)| named == key)
+            },
+        )
 }
 
 // The directory only when it holds exactly what its manifest names for this key, and it never deletes.
 pub fn verified(dir: &Path, key: &str) -> Option<PathBuf> {
     // O_NOFOLLOW on the manifest guards only its last component, so the key directory is opened without following a link too.
-    let _held = fs::OpenOptions::new().read(true).custom_flags(O_DIRECTORY | O_NOFOLLOW).open(dir).ok()?;
+    let _held = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_DIRECTORY | O_NOFOLLOW)
+        .open(dir)
+        .ok()?;
     let mut text = String::new();
-    let mut manifest = fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(dir.join(MANIFEST)).ok()?;
+    let mut manifest = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW)
+        .open(dir.join(MANIFEST))
+        .ok()?;
     let meta = manifest.metadata().ok()?;
     if !meta.is_file() || meta.len() > MAX_MANIFEST_BYTES {
         return None;

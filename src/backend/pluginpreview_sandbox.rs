@@ -1,7 +1,7 @@
 //! The preview jail's existing fixed binds and resource limits, assembled in one place.
-use flea::bytename::ExactText as _;
 use super::super::sandbox;
 use super::{ADDRESS_SPACE_BYTES, CPU_SECONDS, FILE_BYTES, INPUT, OPEN_FILES, OUTPUT};
+use flea::bytename::ExactText as _;
 use std::path::Path;
 
 // Every bind is named here: the plugin folder and the input read-only, /out writable, nothing else from the host.

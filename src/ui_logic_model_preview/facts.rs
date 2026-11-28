@@ -34,14 +34,20 @@ pub fn print_time(i18n: &I18n, seconds: f64) -> Option<String> {
     Some(if h == 0 {
         i18n.tr_args("model3d.value.minutes", &[&digits(m, 1)])
     } else {
-        i18n.tr_args("model3d.value.hours_minutes", &[&digits(h, 1), &digits(m, 2)])
+        i18n.tr_args(
+            "model3d.value.hours_minutes",
+            &[&digits(h, 1), &digits(m, 2)],
+        )
     })
 }
 
 /// The layer row's label, `Layer 128 of 240 · 25.60 mm`; `layer` counts from 1.
 pub fn layer_label(i18n: &I18n, layer: usize, total: usize, z_mm: f32) -> String {
     let count = |n: usize| i18n.locale().format_count(n as i64);
-    i18n.tr_args("model3d.value.layer", &[&count(layer), &count(total), &one(i18n, f64::from(z_mm), 2)])
+    i18n.tr_args(
+        "model3d.value.layer",
+        &[&count(layer), &count(total), &one(i18n, f64::from(z_mm), 2)],
+    )
 }
 
 /// The bar's bare plate words, Plate 1, Plate 2 and on; nothing for a single plate.
@@ -49,7 +55,9 @@ pub fn plate_words(i18n: &I18n, count: usize) -> Vec<String> {
     if count < 2 {
         return Vec::new();
     }
-    (1..=count).map(|n| i18n.tr_args("model3d.plate", &[&i18n.locale().format_count(n as i64)])).collect()
+    (1..=count)
+        .map(|n| i18n.tr_args("model3d.plate", &[&i18n.locale().format_count(n as i64)]))
+        .collect()
 }
 
 /// The shared failure sentence; the backend's reason stays diagnostic data.
@@ -103,16 +111,26 @@ pub fn rows(i18n: &I18n, file: FileFacts, data: &Data, plate: usize) -> Vec<Vec<
         first.push((label(i18n, "plates"), count(plates)));
     } else if !toolpath(&data.format) {
         if let Some(v) = facts.volume_cm3 {
-            first.push((label(i18n, "volume"), i18n.tr_args("model3d.value.cm3", &[&one(i18n, v, 1)])));
+            first.push((
+                label(i18n, "volume"),
+                i18n.tr_args("model3d.value.cm3", &[&one(i18n, v, 1)]),
+            ));
         }
         if let Some(v) = facts.surface_cm2 {
-            first.push((label(i18n, "surface"), i18n.tr_args("model3d.value.cm2", &[&one(i18n, v, 1)])));
+            first.push((
+                label(i18n, "surface"),
+                i18n.tr_args("model3d.value.cm2", &[&one(i18n, v, 1)]),
+            ));
         }
         if let Some(n) = facts.triangles {
             first.push((label(i18n, "triangles"), count(n)));
         }
         if let Some(open) = facts.open_edges {
-            let value = if open == 0 { i18n.tr("model3d.value.watertight") } else { i18n.trn("model3d.value.open_edges", open.min(i64::MAX as u64) as i64) };
+            let value = if open == 0 {
+                i18n.tr("model3d.value.watertight")
+            } else {
+                i18n.trn("model3d.value.open_edges", open.min(i64::MAX as u64) as i64)
+            };
             first.push((label(i18n, "watertight"), value));
         }
     }
@@ -121,9 +139,17 @@ pub fn rows(i18n: &I18n, file: FileFacts, data: &Data, plate: usize) -> Vec<Vec<
     let second: Vec<Row> = [
         s.printer.clone().map(|v| (label(i18n, "printer"), v)),
         s.filament.clone().map(|v| (label(i18n, "filament"), v)),
-        s.layer_height_mm.map(|v| (label(i18n, "layer_height"), mm(v))),
-        s.print_time_s.and_then(|v| print_time(i18n, v)).map(|v| (label(i18n, "print_time"), v)),
-        s.weight_g.map(|v| (label(i18n, "weight"), i18n.tr_args("model3d.value.g", &[&one(i18n, v, 1)]))),
+        s.layer_height_mm
+            .map(|v| (label(i18n, "layer_height"), mm(v))),
+        s.print_time_s
+            .and_then(|v| print_time(i18n, v))
+            .map(|v| (label(i18n, "print_time"), v)),
+        s.weight_g.map(|v| {
+            (
+                label(i18n, "weight"),
+                i18n.tr_args("model3d.value.g", &[&one(i18n, v, 1)]),
+            )
+        }),
     ]
     .into_iter()
     .flatten()

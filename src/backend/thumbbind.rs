@@ -38,7 +38,11 @@ fn program_binds(program: &Path, input: &Path, output: &Path) -> Option<Vec<Stri
     }
     let clear = |p: &Path| !within(p, &KERNEL) && p != input && p != output;
     let meta = std::fs::metadata(&target).ok()?;
-    (trusted(&meta, current_uid()) && clear(program) && clear(&target) && hops.iter().all(|h| clear(h))).then_some(args)
+    (trusted(&meta, current_uid())
+        && clear(program)
+        && clear(&target)
+        && hops.iter().all(|h| clear(h)))
+    .then_some(args)
 }
 
 // The paths a link chain names after the program, each as the jail would look it up: a link's text taken against its own directory.
@@ -46,8 +50,12 @@ fn hops(program: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut here = program.to_path_buf();
     while found.len() < MAX_HOPS {
-        let Ok(text) = std::fs::read_link(&here) else { break };
-        let Some(base) = here.parent().and_then(|p| std::fs::canonicalize(p).ok()) else { break };
+        let Ok(text) = std::fs::read_link(&here) else {
+            break;
+        };
+        let Some(base) = here.parent().and_then(|p| std::fs::canonicalize(p).ok()) else {
+            break;
+        };
         here = fold(&base.join(text));
         found.push(here.clone());
     }
@@ -97,7 +105,10 @@ fn bind(target: &Path, at: &Path) -> Vec<String> {
 // A regular executable that only root or this user can have written, so the bind hands the jail nothing a stranger shaped.
 fn trusted(meta: &std::fs::Metadata, me: u32) -> bool {
     let mode = meta.mode();
-    meta.is_file() && mode & ANY_EXECUTE_BIT != 0 && mode & GROUP_OR_OTHER_WRITE == 0 && (meta.uid() == 0 || meta.uid() == me)
+    meta.is_file()
+        && mode & ANY_EXECUTE_BIT != 0
+        && mode & GROUP_OR_OTHER_WRITE == 0
+        && (meta.uid() == 0 || meta.uid() == me)
 }
 
 fn within(path: &Path, roots: &[&str]) -> bool {
@@ -131,21 +142,43 @@ mod tests {
 
     #[test]
     fn a_program_the_jail_reaches_binds_nothing() {
-        assert_eq!(rows(Path::new("/usr/bin/convert"), Path::new("/usr/bin/convert"), &[]), Vec::<String>::new());
-        assert_eq!(rows(Path::new("/bin/sh"), Path::new("/usr/bin/bash"), &[]), Vec::<String>::new());
+        assert_eq!(
+            rows(
+                Path::new("/usr/bin/convert"),
+                Path::new("/usr/bin/convert"),
+                &[]
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            rows(Path::new("/bin/sh"), Path::new("/usr/bin/bash"), &[]),
+            Vec::<String>::new()
+        );
         assert_eq!(binds_for(Path::new("/usr/bin/sh")), Some(Vec::new()));
     }
 
     #[test]
     fn a_link_out_of_usr_binds_its_target_at_itself() {
-        assert_eq!(rows(Path::new("/usr/bin/t"), Path::new("/opt/t/bin/t"), &[]), strings(&["--ro-bind", "/opt/t/bin/t", "/opt/t/bin/t"]));
+        assert_eq!(
+            rows(Path::new("/usr/bin/t"), Path::new("/opt/t/bin/t"), &[]),
+            strings(&["--ro-bind", "/opt/t/bin/t", "/opt/t/bin/t"])
+        );
     }
 
     #[test]
     fn a_program_outside_usr_binds_its_target_under_its_own_name() {
-        assert_eq!(rows(Path::new("/home/u/.local/bin/t"), Path::new("/home/u/.local/bin/t"), &[]),
-                   strings(&["--ro-bind", "/home/u/.local/bin/t", "/home/u/.local/bin/t"]));
-        assert_eq!(rows(Path::new("/home/u/bin/t"), Path::new("/usr/bin/t"), &[]), strings(&["--ro-bind", "/usr/bin/t", "/home/u/bin/t"]));
+        assert_eq!(
+            rows(
+                Path::new("/home/u/.local/bin/t"),
+                Path::new("/home/u/.local/bin/t"),
+                &[]
+            ),
+            strings(&["--ro-bind", "/home/u/.local/bin/t", "/home/u/.local/bin/t"])
+        );
+        assert_eq!(
+            rows(Path::new("/home/u/bin/t"), Path::new("/usr/bin/t"), &[]),
+            strings(&["--ro-bind", "/usr/bin/t", "/home/u/bin/t"])
+        );
     }
 
     #[test]
@@ -155,12 +188,24 @@ mod tests {
         std::fs::create_dir_all(d.join("link")).unwrap();
         let link = d.join("link/tool");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let want = strings(&["--ro-bind", &real.to_string_lossy(), &link.to_string_lossy()]);
+        let want = strings(&[
+            "--ro-bind",
+            &real.to_string_lossy(),
+            &link.to_string_lossy(),
+        ]);
         assert_eq!(binds_for(&link), Some(want.clone()));
         let inner = vec![link.to_string_lossy().to_string(), "%i".to_string()];
         let argv = wrap(&inner, Path::new(INPUT), Path::new(OUTPUT)).unwrap();
-        assert!(argv.windows(3).any(|w| w == want.as_slice()), "the target is not bound at the link: {:?}", argv);
-        assert_eq!(argv[argv.len() - 2], link.to_string_lossy(), "argv[0] is still the link path");
+        assert!(
+            argv.windows(3).any(|w| w == want.as_slice()),
+            "the target is not bound at the link: {:?}",
+            argv
+        );
+        assert_eq!(
+            argv[argv.len() - 2],
+            link.to_string_lossy(),
+            "argv[0] is still the link path"
+        );
     }
 
     #[test]
@@ -174,28 +219,87 @@ mod tests {
         let first = d.join("l/t");
         std::os::unix::fs::symlink(d.join("opt/bin/t"), &first).unwrap();
         let hops = hops(&first);
-        assert_eq!(hops, vec![d.join("opt/bin/t"), d.join("opt/current/bin/t")], "the chain, links and the directory link alike");
+        assert_eq!(
+            hops,
+            vec![d.join("opt/bin/t"), d.join("opt/current/bin/t")],
+            "the chain, links and the directory link alike"
+        );
         let target = std::fs::canonicalize(&real).unwrap();
-        let bind_at = |at: &Path| strings(&["--ro-bind", &target.to_string_lossy(), &at.to_string_lossy()]);
-        let want: Vec<String> = [d.join("opt/bin/t"), d.join("opt/current/bin/t"), target.clone()].iter().flat_map(|at| bind_at(at)).collect();
+        let bind_at = |at: &Path| {
+            strings(&[
+                "--ro-bind",
+                &target.to_string_lossy(),
+                &at.to_string_lossy(),
+            ])
+        };
+        let want: Vec<String> = [
+            d.join("opt/bin/t"),
+            d.join("opt/current/bin/t"),
+            target.clone(),
+        ]
+        .iter()
+        .flat_map(|at| bind_at(at))
+        .collect();
         assert_eq!(rows(Path::new("/usr/local/bin/t"), &target, &hops), want);
-        assert_eq!(rows(Path::new("/usr/local/bin/t"), &target, &[PathBuf::from("/usr/lib/t")]), bind_at(&target), "a hop the jail has already binds nothing");
-        assert_eq!(rows(Path::new("/usr/local/bin/t"), Path::new("/usr/lib/t"), &[PathBuf::from("/usr/lib/t")]), Vec::<String>::new());
-        assert_eq!(rows(Path::new("/usr/local/bin/t"), Path::new("/usr/lib/t"), &[PathBuf::from("/opt/x/t")]), strings(&["--ro-bind", "/usr/lib/t", "/opt/x/t"]), "a chain that returns to /usr still needs its middle");
-        assert_eq!(binds_for(&first), Some(bind_at(&first)), "outside the jail's roots the program itself is the one bind");
+        assert_eq!(
+            rows(
+                Path::new("/usr/local/bin/t"),
+                &target,
+                &[PathBuf::from("/usr/lib/t")]
+            ),
+            bind_at(&target),
+            "a hop the jail has already binds nothing"
+        );
+        assert_eq!(
+            rows(
+                Path::new("/usr/local/bin/t"),
+                Path::new("/usr/lib/t"),
+                &[PathBuf::from("/usr/lib/t")]
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            rows(
+                Path::new("/usr/local/bin/t"),
+                Path::new("/usr/lib/t"),
+                &[PathBuf::from("/opt/x/t")]
+            ),
+            strings(&["--ro-bind", "/usr/lib/t", "/opt/x/t"]),
+            "a chain that returns to /usr still needs its middle"
+        );
+        assert_eq!(
+            binds_for(&first),
+            Some(bind_at(&first)),
+            "outside the jail's roots the program itself is the one bind"
+        );
     }
 
     #[test]
     fn a_program_that_is_not_a_trusted_executable_file_is_refused() {
         let d = TestDir::new("thumbbind-refuse");
         let plain = exec_file(&d.join("plain"), 0o755);
-        assert!(binds_for(&plain).is_some(), "the control: a private executable binds");
+        assert!(
+            binds_for(&plain).is_some(),
+            "the control: a private executable binds"
+        );
         assert_eq!(binds_for(&d.join("sub-dir")), None, "a missing path");
         std::fs::create_dir_all(d.join("a-directory")).unwrap();
         assert_eq!(binds_for(&d.join("a-directory")), None, "a directory");
-        assert_eq!(binds_for(&exec_file(&d.join("no-exec"), 0o644)), None, "no execute bit");
-        assert_eq!(binds_for(&exec_file(&d.join("group-writable"), 0o775)), None, "group writable");
-        assert_eq!(binds_for(&exec_file(&d.join("world-writable"), 0o757)), None, "world writable");
+        assert_eq!(
+            binds_for(&exec_file(&d.join("no-exec"), 0o644)),
+            None,
+            "no execute bit"
+        );
+        assert_eq!(
+            binds_for(&exec_file(&d.join("group-writable"), 0o775)),
+            None,
+            "group writable"
+        );
+        assert_eq!(
+            binds_for(&exec_file(&d.join("world-writable"), 0o757)),
+            None,
+            "world writable"
+        );
     }
 
     #[test]
@@ -204,12 +308,18 @@ mod tests {
         let meta = std::fs::metadata(exec_file(&d.join("mine"), 0o755)).unwrap();
         assert!(trusted(&meta, meta.uid()));
         if meta.uid() != 0 {
-            assert!(!trusted(&meta, meta.uid().wrapping_add(1)), "another user's file");
+            assert!(
+                !trusted(&meta, meta.uid().wrapping_add(1)),
+                "another user's file"
+            );
         }
         // Root's half needs a file root owns: in a user namespace (cargo-west's PID namespace) root's files read as the overflow uid, and flea-ci's unwrapped run judges it.
         let sh = std::fs::metadata("/usr/bin/sh").unwrap();
         if sh.uid() == 0 {
-            assert!(trusted(&sh, 4_000_000), "root's file is trusted whoever asks");
+            assert!(
+                trusted(&sh, 4_000_000),
+                "root's file is trusted whoever asks"
+            );
         }
     }
 
@@ -219,7 +329,10 @@ mod tests {
         for p in ["/proc/1/x", "/dev/shm/x", "/sys/x"] {
             assert!(within(Path::new(p), &KERNEL), "{}", p);
         }
-        assert!(!within(Path::new("/procession/x"), &KERNEL), "whole components only");
+        assert!(
+            !within(Path::new("/procession/x"), &KERNEL),
+            "whole components only"
+        );
     }
 
     #[test]
@@ -227,8 +340,16 @@ mod tests {
         let d = TestDir::new("thumbbind-same");
         let tool = exec_file(&d.join("tool"), 0o755);
         assert!(program_binds(&tool, Path::new(INPUT), Path::new(OUTPUT)).is_some());
-        assert_eq!(program_binds(&tool, &tool, Path::new(OUTPUT)), None, "the input");
-        assert_eq!(program_binds(&tool, Path::new(INPUT), &tool), None, "the output");
+        assert_eq!(
+            program_binds(&tool, &tool, Path::new(OUTPUT)),
+            None,
+            "the input"
+        );
+        assert_eq!(
+            program_binds(&tool, Path::new(INPUT), &tool),
+            None,
+            "the output"
+        );
     }
 
     #[test]
@@ -241,8 +362,13 @@ mod tests {
         // An executable this test builds at 0755 under the cwd, so only the is_absolute check can refuse the relative spelling and no checkout mode matters.
         let home = RelativeDir::new();
         let built = exec_file(&home.0.join("tool"), 0o755);
-        let relative = built.strip_prefix(std::env::current_dir().unwrap()).unwrap();
-        assert!(binds_for(&built).is_some(), "the control: the same file by its absolute path binds");
+        let relative = built
+            .strip_prefix(std::env::current_dir().unwrap())
+            .unwrap();
+        assert!(
+            binds_for(&built).is_some(),
+            "the control: the same file by its absolute path binds"
+        );
         assert_eq!(binds_for(relative), None);
     }
 
@@ -251,7 +377,13 @@ mod tests {
 
     impl RelativeDir {
         fn new() -> RelativeDir {
-            let path = std::env::current_dir().unwrap().join(".superpowers/tmp").join(format!("flea-test-thumbbind-relative-{}", std::process::id()));
+            let path = std::env::current_dir()
+                .unwrap()
+                .join(".superpowers/tmp")
+                .join(format!(
+                    "flea-test-thumbbind-relative-{}",
+                    std::process::id()
+                ));
             std::fs::create_dir_all(&path).unwrap();
             std::fs::write(path.join(".flea-test-sandbox"), b"flea test sandbox\n").unwrap();
             RelativeDir(path)
@@ -260,7 +392,13 @@ mod tests {
 
     impl Drop for RelativeDir {
         fn drop(&mut self) {
-            if self.0.is_absolute() && self.0.join(".flea-test-sandbox").is_file() && self.0.file_name().is_some_and(|n| n.to_string_lossy().starts_with("flea-test-")) {
+            if self.0.is_absolute()
+                && self.0.join(".flea-test-sandbox").is_file()
+                && self
+                    .0
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("flea-test-"))
+            {
                 let _ = std::fs::remove_dir_all(&self.0);
             }
         }
@@ -270,22 +408,40 @@ mod tests {
     fn the_jail_keeps_exactly_one_writable_bind_and_the_inner_argv_last() {
         let d = TestDir::new("thumbbind-argv");
         let tool = exec_file(&d.join("bin/tool"), 0o755);
-        let inner = vec![tool.to_string_lossy().to_string(), INPUT.to_string(), OUTPUT.to_string(), "256".to_string()];
+        let inner = vec![
+            tool.to_string_lossy().to_string(),
+            INPUT.to_string(),
+            OUTPUT.to_string(),
+            "256".to_string(),
+        ];
         let argv = wrap(&inner, Path::new(INPUT), Path::new(OUTPUT)).unwrap();
         assert_eq!(argv.iter().filter(|a| a.as_str() == "--bind").count(), 1);
         assert_eq!(&argv[argv.len() - inner.len()..], inner.as_slice());
         let status = argv.iter().position(|a| a == "--json-status-fd").unwrap();
-        let bound = argv.windows(2).position(|w| w[0] == "--ro-bind" && w[1] == tool.to_string_lossy()).unwrap();
-        assert!(bound < status, "the program bind sits before the status flag and the inner argv");
+        let bound = argv
+            .windows(2)
+            .position(|w| w[0] == "--ro-bind" && w[1] == tool.to_string_lossy())
+            .unwrap();
+        assert!(
+            bound < status,
+            "the program bind sits before the status flag and the inner argv"
+        );
         assert_eq!(argv[0], "prlimit");
     }
 
     #[test]
     fn a_program_in_usr_gets_the_unchanged_jail_and_an_empty_inner_argv_is_refused() {
-        let inner = vec!["/usr/bin/sh".to_string(), "-c".to_string(), "true".to_string()];
+        let inner = vec![
+            "/usr/bin/sh".to_string(),
+            "-c".to_string(),
+            "true".to_string(),
+        ];
         let mut want = sandbox::wrap(&inner, Path::new(INPUT), Path::new(OUTPUT));
         sandbox::add_status(&mut want, inner.len());
-        assert_eq!(wrap(&inner, Path::new(INPUT), Path::new(OUTPUT)), Some(want));
+        assert_eq!(
+            wrap(&inner, Path::new(INPUT), Path::new(OUTPUT)),
+            Some(want)
+        );
         assert_eq!(wrap(&[], Path::new(INPUT), Path::new(OUTPUT)), None);
     }
 }

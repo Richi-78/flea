@@ -15,12 +15,19 @@ fn the_final_lost_line_keeps_the_last_dropped_connection_cause() {
     const PARTIAL_BYTES: usize = std::mem::size_of::<u32>();
     for (loss, cause) in [
         (Loss::Closed, "the compositor closed the connection"),
-        (Loss::Refused, "the compositor refused object 6 code 7 (clipboard permission revoked)"),
-        (Loss::Partial, "the compositor closed the connection mid-message"),
+        (
+            Loss::Refused,
+            "the compositor refused object 6 code 7 (clipboard permission revoked)",
+        ),
+        (
+            Loss::Partial,
+            "the compositor closed the connection mid-message",
+        ),
     ] {
         let (_dir, listener, path) = serve("clip-watch-lost-cause");
         let (tx, rx) = std::sync::mpsc::channel();
-        let watcher = std::thread::spawn(move || watch_loop(tx, shared(), Some(path), NO_RETRY_WAIT));
+        let watcher =
+            std::thread::spawn(move || watch_loop(tx, shared(), Some(path), NO_RETRY_WAIT));
         for attempt in 0..=RETRIES {
             let stream = crate::clip::testutil::accept(&listener, watchdog()).unwrap();
             let mut raw = stream.try_clone().unwrap();
@@ -38,7 +45,10 @@ fn the_final_lost_line_keeps_the_last_dropped_connection_cause() {
                         conn.send(DISPLAY, DISPLAY_ERROR, &body, &[]).unwrap();
                     }
                     Loss::Partial => {
-                        raw.write_all(&wire::request(READER_DEVICE, DEVICE_SELECTION, &[])[..PARTIAL_BYTES]).unwrap();
+                        raw.write_all(
+                            &wire::request(READER_DEVICE, DEVICE_SELECTION, &[])[..PARTIAL_BYTES],
+                        )
+                        .unwrap();
                     }
                 }
             }
@@ -46,7 +56,10 @@ fn the_final_lost_line_keeps_the_last_dropped_connection_cause() {
             drop(conn);
         }
         let error = field_str(&changed(&rx), "error").expect("the lost connection cause");
-        assert_eq!(error, format!("the clipboard connection was lost: {}", cause));
+        assert_eq!(
+            error,
+            format!("the clipboard connection was lost: {}", cause)
+        );
         watcher.join().unwrap();
     }
 }

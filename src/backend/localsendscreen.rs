@@ -9,7 +9,10 @@ struct Cell {
     lit: bool,
 }
 
-const BLANK: Cell = Cell { ch: ' ', lit: false };
+const BLANK: Cell = Cell {
+    ch: ' ',
+    lit: false,
+};
 const LOG_CAP: usize = 256 * 1024;
 
 enum State {
@@ -69,14 +72,19 @@ impl Screen {
     // The screen as it stands, one line per row, the panel included while it is open.
     pub fn visible(&self) -> String {
         let grid = self.alt.as_ref().unwrap_or(&self.main);
-        grid.iter().map(|row| line_of(row)).collect::<Vec<_>>().join("\n")
+        grid.iter()
+            .map(|row| line_of(row))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     // The row the panel has chosen: the one whose "[n]" is drawn lit. None when no row is lit.
     pub fn chosen(&self) -> Option<String> {
         let grid = self.alt.as_ref().unwrap_or(&self.main);
         grid.iter().find_map(|row| {
-            let open = row.windows(2).position(|w| w[0].ch == '[' && w[1].ch.is_ascii_digit())?;
+            let open = row
+                .windows(2)
+                .position(|w| w[0].ch == '[' && w[1].ch.is_ascii_digit())?;
             row[open].lit.then(|| line_of(row))
         })
     }
@@ -142,7 +150,10 @@ impl Screen {
         if self.utf8.len() < want {
             return;
         }
-        let ch = std::str::from_utf8(&self.utf8).ok().and_then(|s| s.chars().next()).unwrap_or('\u{fffd}');
+        let ch = std::str::from_utf8(&self.utf8)
+            .ok()
+            .and_then(|s| s.chars().next())
+            .unwrap_or('\u{fffd}');
         self.utf8.clear();
         self.put(ch);
     }
@@ -200,7 +211,9 @@ impl Screen {
             while !self.log.is_char_boundary(half) {
                 half += 1;
             }
-            let cut = self.log[half..].find('\n').map_or(self.log.len(), |at| half + at + 1);
+            let cut = self.log[half..]
+                .find('\n')
+                .map_or(self.log.len(), |at| half + at + 1);
             self.log.drain(..cut);
         }
     }
@@ -218,11 +231,18 @@ impl Screen {
 
     fn csi(&mut self, last: char) {
         let private = self.params.starts_with('?');
-        let nums: Vec<usize> = self.params.trim_start_matches('?').split(';').map(|p| p.parse().unwrap_or(0)).collect();
+        let nums: Vec<usize> = self
+            .params
+            .trim_start_matches('?')
+            .split(';')
+            .map(|p| p.parse().unwrap_or(0))
+            .collect();
         let n = |i: usize| nums.get(i).copied().filter(|v| *v > 0).unwrap_or(1);
         let (rows, cols) = (self.rows, self.cols);
         match last {
-            'H' | 'f' => (self.row, self.col) = ((n(0) - 1).min(rows - 1), (n(1) - 1).min(cols - 1)),
+            'H' | 'f' => {
+                (self.row, self.col) = ((n(0) - 1).min(rows - 1), (n(1) - 1).min(cols - 1))
+            }
             'A' => self.row = self.row.saturating_sub(n(0)),
             'B' | 'e' => self.row = self.row.saturating_add(n(0)).min(rows - 1),
             'C' | 'a' => self.col = self.col.saturating_add(n(0)).min(cols - 1),
@@ -309,7 +329,12 @@ impl Screen {
 }
 
 fn line_of(row: &[Cell]) -> String {
-    row.iter().filter(|c| c.ch != '\0').map(|c| c.ch).collect::<String>().trim_end().to_string()
+    row.iter()
+        .filter(|c| c.ch != '\0')
+        .map(|c| c.ch)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 #[cfg(test)]

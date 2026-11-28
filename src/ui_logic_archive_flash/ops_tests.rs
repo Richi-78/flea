@@ -12,7 +12,19 @@ fn empty_selections_say_so_and_open_no_card() {
 #[test]
 fn submit_carries_the_secret_to_the_wire_never_the_card() {
     let i18n = english();
-    let submit = submit_compress_password(&i18n, &CompressRequest { paths: &["/d/a", "/d/b"], dest: "/d/Archive.7z", format: "7z", password: "s3cret", encrypt_names: true, menu_id: 3 }, false).unwrap();
+    let submit = submit_compress_password(
+        &i18n,
+        &CompressRequest {
+            paths: &["/d/a", "/d/b"],
+            dest: "/d/Archive.7z",
+            format: "7z",
+            password: "s3cret",
+            encrypt_names: true,
+            menu_id: 3,
+        },
+        false,
+    )
+    .unwrap();
     assert!(submit.line.contains("\"password\":\"s3cret\""));
     assert!(submit.line.contains("\"menuId\":3"));
     assert_eq!(submit.sticky.as_deref(), Some("Compressing 2 items to .7z"));
@@ -21,14 +33,38 @@ fn submit_carries_the_secret_to_the_wire_never_the_card() {
 #[test]
 fn queueing_send_leaves_no_stale_sticky_line() {
     let i18n = english();
-    let submit = submit_compress_password(&i18n, &CompressRequest { paths: &["/d/a"], dest: "/d/Archive.7z", format: "7z", password: "s3cret", encrypt_names: true, menu_id: 0 }, true).unwrap();
+    let submit = submit_compress_password(
+        &i18n,
+        &CompressRequest {
+            paths: &["/d/a"],
+            dest: "/d/Archive.7z",
+            format: "7z",
+            password: "s3cret",
+            encrypt_names: true,
+            menu_id: 0,
+        },
+        true,
+    )
+    .unwrap();
     assert!(submit.sticky.is_none());
 }
 
 #[test]
 fn empty_submit_sends_nothing() {
     let i18n = english();
-    assert!(submit_compress_password(&i18n, &CompressRequest { paths: &[], dest: "/d/a.7z", format: "7z", password: "s3cret", encrypt_names: true, menu_id: 0 }, false).is_none());
+    assert!(submit_compress_password(
+        &i18n,
+        &CompressRequest {
+            paths: &[],
+            dest: "/d/a.7z",
+            format: "7z",
+            password: "s3cret",
+            encrypt_names: true,
+            menu_id: 0
+        },
+        false
+    )
+    .is_none());
 }
 
 #[test]

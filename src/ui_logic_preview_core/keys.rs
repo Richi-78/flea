@@ -7,7 +7,9 @@ pub const ZOOM_MIN: f64 = 1.0;
 pub const ZOOM_MAX: f64 = 4.0;
 pub const ZOOM_STEP: f64 = 0.25;
 
-pub fn zoom_step(zoom: f64, steps: i32) -> f64 { (zoom + steps as f64 * ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX) }
+pub fn zoom_step(zoom: f64, steps: i32) -> f64 {
+    (zoom + steps as f64 * ZOOM_STEP).clamp(ZOOM_MIN, ZOOM_MAX)
+}
 
 // The open preview's kind, as far as a key decision reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,7 +75,9 @@ pub fn act(action: &str, s: Surface) -> Command {
         "mute" => Command::ToggleMute,
         "markdownView" if s.is_document => Command::ToggleMarkdownView,
         "toggleWrap" => Command::ToggleWrap,
-        "focusNext" | "focusPrevious" if s.is_compare => Command::CompareFocus(action == "focusPrevious"),
+        "focusNext" | "focusPrevious" if s.is_compare => {
+            Command::CompareFocus(action == "focusPrevious")
+        }
         "focusNext" | "focusPrevious" if s.has_bar => Command::ToggleCloseFocus,
         "open" if s.has_bar && s.close_focused => Command::Close,
         _ => Command::Nothing,
@@ -99,12 +103,22 @@ pub enum PdfCommand {
 }
 
 pub fn pdf_action(action: &str, controls: Option<&[Control]>, index: i32) -> PdfCommand {
-    let Some(controls) = controls else { return column_pdf_action(action) };
+    let Some(controls) = controls else {
+        return column_pdf_action(action);
+    };
     match action {
         "focusNext" | "focusPrevious" => {
             let step = if action == "focusPrevious" { -1 } else { 1 };
             let len = controls.len() as i32;
-            let mut next = if index < 0 { if step > 0 { -1 } else { 0 } } else { index };
+            let mut next = if index < 0 {
+                if step > 0 {
+                    -1
+                } else {
+                    0
+                }
+            } else {
+                index
+            };
             for _ in 0..len {
                 next = (next + step + len) % len;
                 let c = controls[next as usize];
@@ -114,7 +128,10 @@ pub fn pdf_action(action: &str, controls: Option<&[Control]>, index: i32) -> Pdf
             }
             PdfCommand::Nothing
         }
-        "open" | "preview" => match usize::try_from(index).ok().and_then(|i| controls.get(i).map(|c| (i, c))) {
+        "open" | "preview" => match usize::try_from(index)
+            .ok()
+            .and_then(|i| controls.get(i).map(|c| (i, c)))
+        {
             Some((i, c)) if c.enabled && c.visible => PdfCommand::Activate(i),
             _ => PdfCommand::Nothing,
         },

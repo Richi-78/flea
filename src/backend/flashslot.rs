@@ -21,7 +21,10 @@ impl Slot {
     }
 
     pub fn running(&self) -> Option<usize> {
-        self.0.lock().ok().and_then(|held| held.as_ref().map(|(id, _)| *id))
+        self.0
+            .lock()
+            .ok()
+            .and_then(|held| held.as_ref().map(|(id, _)| *id))
     }
 
     pub fn cancel(&self, id: usize) {
@@ -57,7 +60,10 @@ pub struct Ctx {
 
 impl Ctx {
     pub fn new(tx: std::sync::mpsc::Sender<FlashMsg>) -> Ctx {
-        Ctx { slot: Slot::new(), tx: tx.into() }
+        Ctx {
+            slot: Slot::new(),
+            tx: tx.into(),
+        }
     }
 
     // One answer, written and flushed; a terminal line releases the slot, the rest only print.
@@ -70,7 +76,10 @@ impl Ctx {
     }
 }
 
-pub fn spawn_forwarder(rx: std::sync::mpsc::Receiver<FlashMsg>, tx: crate::backend::events::Sender<crate::backend::events::Event>) {
+pub fn spawn_forwarder(
+    rx: std::sync::mpsc::Receiver<FlashMsg>,
+    tx: crate::backend::events::Sender<crate::backend::events::Event>,
+) {
     std::thread::spawn(move || {
         for msg in rx {
             if tx.send(crate::backend::events::Event::Flash(msg)).is_err() {

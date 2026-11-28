@@ -134,7 +134,19 @@ fn late_cancel_keeps_job_completion_and_legacy_replies_consistent() {
     let message = progress.finish(reply.into(), true);
     let expected = format!(
         "{}\n{reply}",
-        crate::backend::opsreq::transferdone_line(id, crate::backend::opsreq::TransferCounts { ok: 2, failed: 0, skipped: 0 }, false, &[], false, "", &[])
+        crate::backend::opsreq::transferdone_line(
+            id,
+            crate::backend::opsreq::TransferCounts {
+                ok: 2,
+                failed: 0,
+                skipped: 0
+            },
+            false,
+            &[],
+            false,
+            "",
+            &[]
+        )
     );
     match &message {
         OpMsg::JobDone { line, error, .. } => {
@@ -178,12 +190,19 @@ fn cancel_before_claim_counts_untouched_items_as_skipped() {
     );
     let reply = format!("{{{fields}}}");
     for name in ["a", "b"] {
-        assert_eq!(std::fs::read_to_string(d.join(&format!("files/{name}"))).unwrap(), "payload");
+        assert_eq!(
+            std::fs::read_to_string(d.join(&format!("files/{name}"))).unwrap(),
+            "payload"
+        );
         assert!(d.join(&format!("info/{name}.trashinfo")).is_file());
     }
     assert!(field_bool(&reply, "cancelled"));
     assert_eq!(field_usize(&reply, "done"), Some(0));
-    assert_eq!(field_usize(&reply, "failed"), Some(0), "untouched files are skipped: {reply}");
+    assert_eq!(
+        field_usize(&reply, "failed"),
+        Some(0),
+        "untouched files are skipped: {reply}"
+    );
     assert_eq!(field_usize(&reply, "skipped"), Some(2));
 }
 
@@ -196,10 +215,16 @@ fn cancelling_inside_a_tree_keeps_the_partial_item_failed() {
     d.file("files/tree/second", "de");
     d.file("info/tree.trashinfo", "[Trash Info]\nPath=/original/tree\n");
     let meta = path.symlink_metadata().unwrap();
-    let mut backing = Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
-    backing.snapshot(&mut confirmation.trees, d.path(), &Cancellation::default()).unwrap();
+    let mut backing =
+        Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
+    backing
+        .snapshot(&mut confirmation.trees, d.path(), &Cancellation::default())
+        .unwrap();
     let item = Detail {
-        item: Item { uri: "trash:///tree".into(), original: "/original/tree".into() },
+        item: Item {
+            uri: "trash:///tree".into(),
+            original: "/original/tree".into(),
+        },
         size: 5,
         deleted: String::new(),
         identity: "id".into(),
@@ -207,7 +232,10 @@ fn cancelling_inside_a_tree_keeps_the_partial_item_failed() {
         icon: String::new(),
         backing: Some(backing),
     };
-    confirmation.items.append(save_detail(&item).unwrap().as_bytes()).unwrap();
+    confirmation
+        .items
+        .append(save_detail(&item).unwrap().as_bytes())
+        .unwrap();
     confirmation.count += 1;
     confirmation.nodes += 3;
     let flag = Arc::new(AtomicBool::new(false));
@@ -258,7 +286,10 @@ fn cancellation_does_not_hide_a_recovery_error() {
     assert!(field_bool(&reply, "cancelled"));
     assert!(reply.contains("Recovery directory unavailable."));
     for name in ["a", "b"] {
-        assert_eq!(std::fs::read_to_string(d.join(&format!("files/{name}"))).unwrap(), "payload");
+        assert_eq!(
+            std::fs::read_to_string(d.join(&format!("files/{name}"))).unwrap(),
+            "payload"
+        );
         assert!(d.join(&format!("info/{name}.trashinfo")).is_file());
     }
 }

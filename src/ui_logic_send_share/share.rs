@@ -155,7 +155,10 @@ fn valid_path(path: &str) -> bool {
 
 // Sample output: https://www.dropbox.com/s/example/file.txt?dl=0; exit-zero error text is no URL.
 pub fn is_url(text: &str) -> bool {
-    let rest = match text.strip_prefix("https://").or_else(|| text.strip_prefix("http://")) {
+    let rest = match text
+        .strip_prefix("https://")
+        .or_else(|| text.strip_prefix("http://"))
+    {
         Some(rest) => rest,
         None => return false,
     };
@@ -191,7 +194,9 @@ pub fn taildrop_refusal(i18n: &I18n, code: &str, reason: &str) -> String {
             i18n.tr_args("send.providers.taildrop_reason", &[&unchecked])
         }
         "statusFailed" => i18n.tr_args("send.providers.taildrop_reason", &[reason]),
-        "stopped" if !reason.is_empty() => i18n.tr_args("send.providers.taildrop_reason", &[reason]),
+        "stopped" if !reason.is_empty() => {
+            i18n.tr_args("send.providers.taildrop_reason", &[reason])
+        }
         "" if reason == "checking" => i18n.tr("send.providers.taildrop_checking"),
         _ => i18n.tr("send.providers.taildrop_gone"),
     }
@@ -205,14 +210,22 @@ mod tests {
 
     fn english() -> I18n {
         let none = PathBuf::from("/nonexistent/flea-sd1");
-        I18n::load(Paths { omarchy: none.clone(), language_file: none, catalogs: Vec::new() })
+        I18n::load(Paths {
+            omarchy: none.clone(),
+            language_file: none,
+            catalogs: Vec::new(),
+        })
     }
 
     #[test]
     fn the_browser_opens_shut_moves_and_activates() {
         let mut browser = ShareBrowser::default();
         assert!(!browser.close());
-        browser.open("smb://nas", "nas", &["media".to_string(), "docs".to_string()]);
+        browser.open(
+            "smb://nas",
+            "nas",
+            &["media".to_string(), "docs".to_string()],
+        );
         assert!(browser.active);
         assert_eq!(browser.entries_text(), "media\ndocs");
         assert_eq!(browser.cursor_ipc(), 0);
@@ -220,10 +233,17 @@ mod tests {
         assert_eq!(browser.cursor_ipc(), 1);
         browser.move_cursor(-5);
         assert_eq!(browser.cursor_ipc(), 0);
-        assert_eq!(browser.activate(), Some(("smb://nas/media/".to_string(), "media".to_string())));
+        assert_eq!(
+            browser.activate(),
+            Some(("smb://nas/media/".to_string(), "media".to_string()))
+        );
         assert!(browser.close());
         assert!(!browser.active);
-        assert_eq!(browser.entries_text(), "media\ndocs", "ui/Ipc.qml keeps the list after a close");
+        assert_eq!(
+            browser.entries_text(),
+            "media\ndocs",
+            "ui/Ipc.qml keeps the list after a close"
+        );
         assert_eq!(browser.cursor_ipc(), 0, "and the cursor it was left on");
     }
 
@@ -233,7 +253,10 @@ mod tests {
         browser.open("smb://nas/", "nas", &[]);
         assert_eq!(browser.activate(), None);
         browser.open("smb://nas/", "nas", &["media".to_string()]);
-        assert_eq!(browser.activate(), Some(("smb://nas/media/".to_string(), "media".to_string())));
+        assert_eq!(
+            browser.activate(),
+            Some(("smb://nas/media/".to_string(), "media".to_string()))
+        );
     }
 
     // ui/ShareBrowser.qml:103-108: a clicked row takes the cursor and activates; a gap never does.
@@ -241,11 +264,22 @@ mod tests {
     fn a_click_picks_its_row_and_a_gap_picks_nothing() {
         let mut browser = ShareBrowser::default();
         assert_eq!(browser.pick(Some(0)), None, "a shut overlay picks nothing");
-        browser.open("smb://nas", "nas", &["media".to_string(), "docs".to_string()]);
+        browser.open(
+            "smb://nas",
+            "nas",
+            &["media".to_string(), "docs".to_string()],
+        );
         assert_eq!(browser.pick(None), None, "a gap picks nothing");
-        assert_eq!(browser.pick(Some(2)), None, "past the last share picks nothing");
+        assert_eq!(
+            browser.pick(Some(2)),
+            None,
+            "past the last share picks nothing"
+        );
         assert_eq!(browser.cursor, 0);
-        assert_eq!(browser.pick(Some(1)), Some(("smb://nas/docs/".to_string(), "docs".to_string())));
+        assert_eq!(
+            browser.pick(Some(1)),
+            Some(("smb://nas/docs/".to_string(), "docs".to_string()))
+        );
         assert_eq!(browser.cursor, 1);
     }
 
@@ -255,10 +289,16 @@ mod tests {
         let mut link = ShareLink::default();
         assert!(link.copy("/home/gm/file.txt").is_ok());
         assert_eq!(link.copy("/home/gm/other.txt").unwrap_err(), "busy");
-        assert_eq!(ShareLink::busy_reason(&i18n), "A share link is still being copied; try again when it finishes.");
+        assert_eq!(
+            ShareLink::busy_reason(&i18n),
+            "A share link is still being copied; try again when it finishes."
+        );
         let mut fresh = ShareLink::default();
         assert_eq!(fresh.copy("relative.txt").unwrap_err(), "no-file");
-        assert_eq!(ShareLink::no_file_reason(&i18n), "Flea could not find that file's location, so no share link was made.");
+        assert_eq!(
+            ShareLink::no_file_reason(&i18n),
+            "Flea could not find that file's location, so no share link was made."
+        );
     }
 
     #[test]
@@ -269,22 +309,46 @@ mod tests {
         assert!(!is_url("Dropbox isn't running!"));
         assert!(!is_url(""));
         let url = "https://www.dropbox.com/s/example/file.txt?dl=0";
-        assert_eq!(link.share_done(true, 0, url), ShareStep::CopyClipboard(url.into()));
+        assert_eq!(
+            link.share_done(true, 0, url),
+            ShareStep::CopyClipboard(url.into())
+        );
         assert_eq!(link.clipboard_done(true), ShareStep::Copied(url.into()));
         let mut failed = ShareLink::default();
         assert!(failed.copy("/home/gm/file.txt").is_ok());
-        assert_eq!(failed.share_done(false, 0, ""), ShareStep::Fail("ask".into()));
+        assert_eq!(
+            failed.share_done(false, 0, ""),
+            ShareStep::Fail("ask".into())
+        );
         let mut text = ShareLink::default();
         assert!(text.copy("/home/gm/file.txt").is_ok());
-        assert_eq!(text.share_done(true, 0, "Dropbox isn't running!"), ShareStep::Fail("make".into()));
+        assert_eq!(
+            text.share_done(true, 0, "Dropbox isn't running!"),
+            ShareStep::Fail("make".into())
+        );
         let mut clip = ShareLink::default();
         assert!(clip.copy("/home/gm/file.txt").is_ok());
-        assert_eq!(clip.share_done(true, 0, url), ShareStep::CopyClipboard(url.into()));
-        assert_eq!(clip.clipboard_done(false), ShareStep::Fail("clipboard".into()));
+        assert_eq!(
+            clip.share_done(true, 0, url),
+            ShareStep::CopyClipboard(url.into())
+        );
+        assert_eq!(
+            clip.clipboard_done(false),
+            ShareStep::Fail("clipboard".into())
+        );
         let i18n = english();
-        assert_eq!(ShareLink::fail_reason(&i18n, "ask"), "Dropbox could not be asked for a share link.");
-        assert_eq!(ShareLink::fail_reason(&i18n, "make"), "Dropbox could not make a share link for that file.");
-        assert_eq!(ShareLink::fail_reason(&i18n, "clipboard"), "The share link could not be copied to the clipboard.");
+        assert_eq!(
+            ShareLink::fail_reason(&i18n, "ask"),
+            "Dropbox could not be asked for a share link."
+        );
+        assert_eq!(
+            ShareLink::fail_reason(&i18n, "make"),
+            "Dropbox could not make a share link for that file."
+        );
+        assert_eq!(
+            ShareLink::fail_reason(&i18n, "clipboard"),
+            "The share link could not be copied to the clipboard."
+        );
     }
 
     // ui/ShareLink.qml:48-50 words a run that never started as "ask"; any non-zero exit is "make", even with a URL.
@@ -293,29 +357,68 @@ mod tests {
         let url = "https://www.dropbox.com/s/example/file.txt?dl=0";
         let mut exited = ShareLink::default();
         assert!(exited.copy("/home/gm/file.txt").is_ok());
-        assert_eq!(exited.share_done(true, 1, url), ShareStep::Fail("make".into()));
+        assert_eq!(
+            exited.share_done(true, 1, url),
+            ShareStep::Fail("make".into())
+        );
         let mut never = ShareLink::default();
         assert!(never.copy("/home/gm/file.txt").is_ok());
-        assert_eq!(never.share_done(false, 1, url), ShareStep::Fail("ask".into()));
+        assert_eq!(
+            never.share_done(false, 1, url),
+            ShareStep::Fail("ask".into())
+        );
     }
 
     #[test]
     fn taildrop_says_the_dispatch_once_and_names_a_stale_peer() {
         let i18n = english();
-        assert_eq!(taildrop_sending(&i18n, "laptop", "/home/gm/a.txt"), "Sending a.txt to laptop.");
-        assert_eq!(taildrop_failed(&i18n, "laptop", "/home/gm/a.txt"), "Taildrop could not send a.txt to laptop.");
-        assert_eq!(taildrop_refusal(&i18n, "signedOut", "signed out"), "Taildrop \u{b7} signed out");
-        assert_eq!(taildrop_refusal(&i18n, "noPeers", "no peers"), "Taildrop \u{b7} no peers");
-        assert_eq!(taildrop_refusal(&i18n, "statusFailed", "Permission denied"), "Taildrop \u{b7} Permission denied");
+        assert_eq!(
+            taildrop_sending(&i18n, "laptop", "/home/gm/a.txt"),
+            "Sending a.txt to laptop."
+        );
+        assert_eq!(
+            taildrop_failed(&i18n, "laptop", "/home/gm/a.txt"),
+            "Taildrop could not send a.txt to laptop."
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "signedOut", "signed out"),
+            "Taildrop \u{b7} signed out"
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "noPeers", "no peers"),
+            "Taildrop \u{b7} no peers"
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "statusFailed", "Permission denied"),
+            "Taildrop \u{b7} Permission denied"
+        );
         assert_eq!(
             taildrop_refusal(&i18n, "statusFailed", ""),
             "Taildrop \u{b7} Tailscale could not be checked"
         );
-        assert_eq!(taildrop_refusal(&i18n, "", "checking"), "Taildrop \u{b7} checking");
-        assert_eq!(taildrop_refusal(&i18n, "disabled", "x"), "Taildrop \u{b7} disabled for this account");
-        assert_eq!(taildrop_refusal(&i18n, "invalid", "x"), "Taildrop \u{b7} invalid status");
-        assert_eq!(taildrop_refusal(&i18n, "stopped", "Tailscale is stopped"), "Taildrop \u{b7} Tailscale is stopped");
-        assert_eq!(taildrop_refusal(&i18n, "stopped", ""), "That Taildrop peer is no longer available.");
-        assert_eq!(taildrop_refusal(&i18n, "", ""), "That Taildrop peer is no longer available.");
+        assert_eq!(
+            taildrop_refusal(&i18n, "", "checking"),
+            "Taildrop \u{b7} checking"
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "disabled", "x"),
+            "Taildrop \u{b7} disabled for this account"
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "invalid", "x"),
+            "Taildrop \u{b7} invalid status"
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "stopped", "Tailscale is stopped"),
+            "Taildrop \u{b7} Tailscale is stopped"
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "stopped", ""),
+            "That Taildrop peer is no longer available."
+        );
+        assert_eq!(
+            taildrop_refusal(&i18n, "", ""),
+            "That Taildrop peer is no longer available."
+        );
     }
 }

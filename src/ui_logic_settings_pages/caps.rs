@@ -13,7 +13,12 @@ pub fn heading(text: &str, language: &str) -> String {
             // A lowercase vowel with both marks capitalises to three code points, so it maps to its capital whole.
             'ΐ' if greek => out.push('Ϊ'),
             'ΰ' if greek => out.push('Ϋ'),
-            _ if greek => out.extend(letter.to_uppercase().map(unaccented).filter(|mark| *mark != '\u{301}')),
+            _ if greek => out.extend(
+                letter
+                    .to_uppercase()
+                    .map(unaccented)
+                    .filter(|mark| *mark != '\u{301}'),
+            ),
             _ => out.extend(letter.to_uppercase()),
         }
     }

@@ -1,5 +1,8 @@
 //! The wire builders and the t:clip parser: every line the window sends and every reply shape the backend prints, from src/clip/reply.rs.
-use super::{clip_clear_line, clip_get_line, clip_set_line, clip_watch_line, parse_clip, paste_image_line, ClipEvent};
+use super::{
+    clip_clear_line, clip_get_line, clip_set_line, clip_watch_line, parse_clip, paste_image_line,
+    ClipEvent,
+};
 
 #[test]
 fn set_get_and_clear_lines_match_the_backend() {
@@ -27,14 +30,25 @@ fn set_get_and_clear_lines_match_the_backend() {
 fn every_reply_shape_parses_once() {
     assert_eq!(
         parse_clip(r#"{"t":"clip","op":"set","ok":true,"token":"own"}"#).unwrap(),
-        Some(ClipEvent::Set { ok: true, token: "own".into(), error: "".into() })
+        Some(ClipEvent::Set {
+            ok: true,
+            token: "own".into(),
+            error: "".into()
+        })
     );
     assert_eq!(
         parse_clip(r#"{"t":"clip","op":"set","ok":false,"error":"no compositor"}"#).unwrap(),
-        Some(ClipEvent::Set { ok: false, token: "".into(), error: "no compositor".into() })
+        Some(ClipEvent::Set {
+            ok: false,
+            token: "".into(),
+            error: "no compositor".into()
+        })
     );
     assert_eq!(
-        parse_clip(r#"{"t":"clip","op":"changed","clip":"cut","paths":["/a/f2"],"token":"t","skipped":0}"#).unwrap(),
+        parse_clip(
+            r#"{"t":"clip","op":"changed","clip":"cut","paths":["/a/f2"],"token":"t","skipped":0}"#
+        )
+        .unwrap(),
         Some(ClipEvent::Changed {
             clip: "cut".into(),
             paths: vec!["/a/f2".into()],
@@ -62,8 +76,12 @@ fn every_reply_shape_parses_once() {
         })
     );
     assert_eq!(
-        parse_clip(r#"{"t":"clip","op":"clear","ok":false,"error":"foreign owner refused"}"#).unwrap(),
-        Some(ClipEvent::Clear { ok: false, error: "foreign owner refused".into() })
+        parse_clip(r#"{"t":"clip","op":"clear","ok":false,"error":"foreign owner refused"}"#)
+            .unwrap(),
+        Some(ClipEvent::Clear {
+            ok: false,
+            error: "foreign owner refused".into()
+        })
     );
 }
 

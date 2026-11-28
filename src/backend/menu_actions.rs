@@ -1,17 +1,17 @@
 // Menu snapshots own selected identities; registry work runs only after an explicit menu action.
-use crate::backend::opsreq::OpMsg;
-use flea::bytename::ExactText as _;
 use super::menu_registry::{self, Registry};
 use super::menu_slot::{CloseOnExit, MenuSlot, Sent};
 use super::trashmanifest::Cancellation;
+use crate::backend::opsreq::OpMsg;
 use crate::json::{escape, field_bool, field_str, field_usize};
-use std::fs::{Metadata, OpenOptions};
+use flea::bytename::ExactText as _;
 use std::collections::{HashMap, HashSet};
+use std::fs::{Metadata, OpenOptions};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 // The sentence every backend refusal of a menu selection that no longer matches uses, the one the UI shows for a stale route; selected_path alone names one missing item.
 pub(crate) const SELECTION_CHANGED: &str = "Selected items changed; reopen the menu.";
@@ -35,16 +35,36 @@ pub struct MenuActions {
     restoration: Arc<Mutex<(usize, Vec<Selected>)>>,
 }
 impl MenuActions {
-    pub(crate) fn retain_survivors(&self, id: usize, matches: &mut Vec<(&str, usize)>) -> Result<(), String> {
+    pub(crate) fn retain_survivors(
+        &self,
+        id: usize,
+        matches: &mut Vec<(&str, usize)>,
+    ) -> Result<(), String> {
         let restoration = self.restoration.lock().map_err(|_| MENU_STOPPED)?;
-        if id == 0 || restoration.0 != id { return Err("The items changed; select them again.".into()); }
-        let originals: HashMap<_, _> = restoration.1.iter().map(|item| (item.path.as_path(), item)).collect();
-        matches.retain(|(path, _)| originals.get(&*flea::bytename::view(path)).is_some_and(|item| item.current().is_ok()));
+        if id == 0 || restoration.0 != id {
+            return Err("The items changed; select them again.".into());
+        }
+        let originals: HashMap<_, _> = restoration
+            .1
+            .iter()
+            .map(|item| (item.path.as_path(), item))
+            .collect();
+        matches.retain(|(path, _)| {
+            originals
+                .get(&*flea::bytename::view(path))
+                .is_some_and(|item| item.current().is_ok())
+        });
         Ok(())
     }
-    pub(crate) fn provider_destination(&self, id: usize, dest: &Path) -> Result<Option<Selected>, String> {
+    pub(crate) fn provider_destination(
+        &self,
+        id: usize,
+        dest: &Path,
+    ) -> Result<Option<Selected>, String> {
         let snapshot = self.snapshot.lock().map_err(|_| MENU_STOPPED)?;
-        if snapshot.id != id { return Err(SELECTION_CHANGED.into()); }
+        if snapshot.id != id {
+            return Err(SELECTION_CHANGED.into());
+        }
         if snapshot.provider_transfer {
             snapshot.check_provider_destination(dest)?;
             return Ok(snapshot.provider_destination.clone());
@@ -53,8 +73,14 @@ impl MenuActions {
     }
     pub(crate) fn selected_path(&self, id: usize, path: &Path) -> Result<Selected, String> {
         let snapshot = self.snapshot.lock().map_err(|_| MENU_STOPPED)?;
-        if id == 0 || snapshot.id != id { return Err(SELECTION_CHANGED.into()); }
-        snapshot.items.iter().find(|item| item.path == path).cloned()
+        if id == 0 || snapshot.id != id {
+            return Err(SELECTION_CHANGED.into());
+        }
+        snapshot
+            .items
+            .iter()
+            .find(|item| item.path == path)
+            .cloned()
             .ok_or_else(|| "That item is no longer selected; reopen the menu.".into())
     }
     pub fn request(&self, line: String, paths: Vec<String>, cursor: Option<String>) -> bool {
@@ -63,22 +89,38 @@ impl MenuActions {
         if op == "snapshot" || op == "close" {
             let id = field_usize(&line, "id").unwrap_or(0);
             if op == "close" && self.requested_id.load(Ordering::Relaxed) != id {
-                let _ = self.replies.send(OpMsg::Meta { line: response(&line, Ok(String::new())) });
+                let _ = self.replies.send(OpMsg::Meta {
+                    line: response(&line, Ok(String::new())),
+                });
                 return false;
             }
             *cancellation = cancellation.next();
-            self.requested_id.store(if op == "snapshot" { id } else { 0 }, Ordering::Relaxed);
+            self.requested_id
+                .store(if op == "snapshot" { id } else { 0 }, Ordering::Relaxed);
             *self.snapshot.lock().unwrap() = Snapshot::default();
-            if let Some(error) = [self.registry.cancel(), self.catalogue_registry.cancel()].into_iter().find_map(Result::err) {
-                let _ = self.replies.send(OpMsg::Meta { line: response(&line, Err(error)) });
+            if let Some(error) = [self.registry.cancel(), self.catalogue_registry.cancel()]
+                .into_iter()
+                .find_map(Result::err)
+            {
+                let _ = self.replies.send(OpMsg::Meta {
+                    line: response(&line, Err(error)),
+                });
                 return false;
             }
             if op == "close" {
-                let _ = self.replies.send(OpMsg::Meta { line: response(&line, Ok(String::new())) });
+                let _ = self.replies.send(OpMsg::Meta {
+                    line: response(&line, Ok(String::new())),
+                });
                 return false;
             }
         }
-        let refusal = match (if op == "applications" { &self.catalogue } else { &self.slot }).send((line, paths, cursor, cancellation.clone())) {
+        let refusal = match (if op == "applications" {
+            &self.catalogue
+        } else {
+            &self.slot
+        })
+        .send((line, paths, cursor, cancellation.clone()))
+        {
             Sent::Queued => return true,
             Sent::Displaced(older) => {
                 let mut reply = response(&older.0, Err("Menu request cancelled.".into()));
@@ -86,7 +128,10 @@ impl MenuActions {
                 let _ = self.replies.send(OpMsg::Meta { line: reply });
                 return true;
             }
-            Sent::Busy(refused) => (refused.0, "A menu request is still running; try again when it finishes."),
+            Sent::Busy(refused) => (
+                refused.0,
+                "A menu request is still running; try again when it finishes.",
+            ),
             Sent::Closed(refused) => (refused.0, MENU_STOPPED),
         };
         let reply = response(&refusal.0, Err(refusal.1.into()));
@@ -101,7 +146,9 @@ impl Drop for MenuActions {
         self.slot.close();
         self.catalogue.close();
         for registry in [&self.registry, &self.catalogue_registry] {
-            if let Err(error) = registry.cancel() { eprintln!("flea: {}", error); }
+            if let Err(error) = registry.cancel() {
+                eprintln!("flea: {}", error);
+            }
         }
     }
 }
@@ -117,8 +164,14 @@ pub(super) struct Snapshot {
 }
 
 // The lock must already be held when cancellation is checked, or close can be followed by a stale publication.
-fn publish_snapshot(mut published: MutexGuard<'_, Snapshot>, state: Snapshot, cancel: &Cancellation) {
-    if cancel.check().is_ok() { *published = state; }
+fn publish_snapshot(
+    mut published: MutexGuard<'_, Snapshot>,
+    state: Snapshot,
+    cancel: &Cancellation,
+) {
+    if cancel.check().is_ok() {
+        *published = state;
+    }
 }
 #[derive(Clone, Debug)]
 pub(crate) struct Selected {
@@ -183,18 +236,35 @@ impl Selected {
     }
 }
 
-pub(crate) fn validate_sources(items: Option<&[Selected]>, paths: &[PathBuf]) -> Result<(), String> {
-    let Some(items) = items else { return Ok(()); };
+pub(crate) fn validate_sources(
+    items: Option<&[Selected]>,
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    let Some(items) = items else {
+        return Ok(());
+    };
     let captured: HashSet<_> = items.iter().map(|item| item.path.as_path()).collect();
     let requested: HashSet<_> = paths.iter().map(|path| path.as_path()).collect();
-    if captured != requested { return Err(SELECTION_CHANGED.into()); }
-    for item in items { item.current().map_err(|error| format!("{}: {}", item.path.display(), error))?; }
+    if captured != requested {
+        return Err(SELECTION_CHANGED.into());
+    }
+    for item in items {
+        item.current()
+            .map_err(|error| format!("{}: {}", item.path.display(), error))?;
+    }
     Ok(())
 }
 mod snapshot;
 
 impl Snapshot {
-    fn perform(&mut self, id: usize, op: &str, line: &str, registry: &Registry, cancel: &Cancellation) -> Result<String, String> {
+    fn perform(
+        &mut self,
+        id: usize,
+        op: &str,
+        line: &str,
+        registry: &Registry,
+        cancel: &Cancellation,
+    ) -> Result<String, String> {
         if id == 0 || id != self.id || self.items.is_empty() {
             return Err(SELECTION_CHANGED.into());
         }
@@ -204,11 +274,14 @@ impl Snapshot {
             return match review.delete(&recovery, cancel) {
                 Ok(result) => Ok(result),
                 Err(error) => Ok(format!(r#""stale":true,"error":"{}""#, escape(&error))),
-            }
+            };
         }
         if op == "checkDelete" {
             let token = field_usize(line, "token").unwrap_or(0);
-            let review = self.deletion.as_ref().filter(|review| token > 0 && review.token == token)
+            let review = self
+                .deletion
+                .as_ref()
+                .filter(|review| token > 0 && review.token == token)
                 .ok_or(DELETE_EXPIRED)?;
             return Ok(format!(r#""valid":{}"#, review.validate(cancel).is_ok()));
         }
@@ -220,32 +293,52 @@ impl Snapshot {
                 match item.path.symlink_metadata() {
                     Ok(_) => current.push(Selected::inspect(&item.path.exact_text())?),
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                    Err(error) => return Err(format!("Could not inspect {}: {}.", item.path.display(), error)),
+                    Err(error) => {
+                        return Err(format!(
+                            "Could not inspect {}: {}.",
+                            item.path.display(),
+                            error
+                        ))
+                    }
                 }
             }
             self.items = current;
         }
-        if op == "prepareDelete" { self.deletion = None; }
-        for item in &self.items { item.current()?; }
+        if op == "prepareDelete" {
+            self.deletion = None;
+        }
+        for item in &self.items {
+            item.current()?;
+        }
         if op == "providerDestination" {
             let dest = field_str(line, "dest").unwrap_or_default();
             let selected = Selected::inspect(&dest)?;
-            if !selected.current()?.is_dir() { return Err("The Dropbox account path is not a folder.".into()); }
+            if !selected.current()?.is_dir() {
+                return Err("The Dropbox account path is not a folder.".into());
+            }
             self.provider_destination = Some(selected);
             return Ok(String::new());
         }
         if op == "prepareDelete" || op == "refreshDelete" {
-            let review = super::menudelete::Review::prepare(&self.items, &std::env::temp_dir(), cancel)?;
-            let reply = format!(r#""token":{},"count":{},"bytes":{}"#, review.token, review.count, review.bytes);
+            let review =
+                super::menudelete::Review::prepare(&self.items, &std::env::temp_dir(), cancel)?;
+            let reply = format!(
+                r#""token":{},"count":{},"bytes":{}"#,
+                review.token, review.count, review.bytes
+            );
             self.deletion = Some(Arc::new(review));
             return Ok(reply);
         }
         if op == "validate" || op == "activate" {
             let action = field_str(line, "action").unwrap_or_default();
             if action == "dropbox" || action == "sharelink" {
-                self.check_provider_destination(&flea::bytename::view(&field_str(line, "dest").unwrap_or_default()))?;
+                self.check_provider_destination(&flea::bytename::view(
+                    &field_str(line, "dest").unwrap_or_default(),
+                ))?;
             }
-            if op == "activate" { self.provider_transfer = action == "dropbox"; }
+            if op == "activate" {
+                self.provider_transfer = action == "dropbox";
+            }
             // Issue 397: a selection of several archives names each one, and each runs its own extract.
             if action == "extract" && self.items.len() > 1 {
                 let mut paths = Vec::with_capacity(self.items.len());
@@ -262,33 +355,99 @@ impl Snapshot {
             if action == "extract" {
                 let cursor = self.extract_item()?;
                 cursor.current()?;
-                return Ok(format!(r#""action":"{}","paths":["{}"]"#, escape(&action), escape(&cursor.path.exact_text())));
+                return Ok(format!(
+                    r#""action":"{}","paths":["{}"]"#,
+                    escape(&action),
+                    escape(&cursor.path.exact_text())
+                ));
             }
             if action.starts_with("taildrop:") || action == "sharelink" {
-                let cursor = self.cursor.as_ref().ok_or("The item under the cursor changed; reopen the menu.")?;
+                let cursor = self
+                    .cursor
+                    .as_ref()
+                    .ok_or("The item under the cursor changed; reopen the menu.")?;
                 cursor.current()?;
-                return Ok(format!(r#""action":"{}","paths":["{}"]"#, escape(&action), escape(&cursor.path.exact_text())));
+                return Ok(format!(
+                    r#""action":"{}","paths":["{}"]"#,
+                    escape(&action),
+                    escape(&cursor.path.exact_text())
+                ));
             }
-            let needs_paths = op == "validate" || matches!(action.as_str(), "copy" | "cut" | "compare" | "copypath" | "copyAs" | "copyPath" | "copyRelative" | "copyName" | "copyStem" | "copydirpath" | "copyUri" | "copyQuoted" | "showOriginal" | "makeExecutable" | "pasteAs" | "pasteLink" | "pasteAbsoluteLink" | "pasteHardLink" | "addFavourite" | "localsend") || action.starts_with("compress:") || action.starts_with("runScript:") || action.starts_with("localsend:") || action.starts_with("copyAs:") || action.starts_with("pasteAs:");
-            let paths: Vec<String> = if needs_paths { self.items.iter().map(|i| format!(r#""{}""#, escape(&i.path.exact_text()))).collect() } else { Vec::new() };
-            return Ok(format!(r#""action":"{}","paths":[{}],"dest":"{}""#,
-                escape(&action), paths.join(","),
-                escape(&field_str(line, "dest").unwrap_or_default())));
+            let needs_paths = op == "validate"
+                || matches!(
+                    action.as_str(),
+                    "copy"
+                        | "cut"
+                        | "compare"
+                        | "copypath"
+                        | "copyAs"
+                        | "copyPath"
+                        | "copyRelative"
+                        | "copyName"
+                        | "copyStem"
+                        | "copydirpath"
+                        | "copyUri"
+                        | "copyQuoted"
+                        | "showOriginal"
+                        | "makeExecutable"
+                        | "pasteAs"
+                        | "pasteLink"
+                        | "pasteAbsoluteLink"
+                        | "pasteHardLink"
+                        | "addFavourite"
+                        | "localsend"
+                )
+                || action.starts_with("compress:")
+                || action.starts_with("runScript:")
+                || action.starts_with("localsend:")
+                || action.starts_with("copyAs:")
+                || action.starts_with("pasteAs:");
+            let paths: Vec<String> = if needs_paths {
+                self.items
+                    .iter()
+                    .map(|i| format!(r#""{}""#, escape(&i.path.exact_text())))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            return Ok(format!(
+                r#""action":"{}","paths":[{}],"dest":"{}""#,
+                escape(&action),
+                paths.join(","),
+                escape(&field_str(line, "dest").unwrap_or_default())
+            ));
         }
-        if self.items.len() > 1 && matches!(op, "applications" | "openWith") { return super::menu_many::perform(op, &self.items, line, registry, cancel); }
-        if self.items.len() != 1 { return Err("This action requires one selected item.".into()); }
+        if self.items.len() > 1 && matches!(op, "applications" | "openWith") {
+            return super::menu_many::perform(op, &self.items, line, registry, cancel);
+        }
+        if self.items.len() != 1 {
+            return Err("This action requires one selected item.".into());
+        }
         let item = &self.items[0];
         let meta = item.current()?;
         match op {
             "properties" => super::menuproperties::single(item, &meta),
             "applications" => {
-                let found = menu_registry::catalogue(registry, &item.path, field_bool(line, "installed"), cancel)?;
-                Ok(format!(r#""applications":[{}],"installed":[{}],"mime":"{}","kind":"{}","path":"{}""#,
-                    application_entries(&found.handlers), application_entries(&found.installed),
-                    escape(&found.mime), escape(&found.kind), escape(&item.path.exact_text())))
+                let found = menu_registry::catalogue(
+                    registry,
+                    &item.path,
+                    field_bool(line, "installed"),
+                    cancel,
+                )?;
+                Ok(format!(
+                    r#""applications":[{}],"installed":[{}],"mime":"{}","kind":"{}","path":"{}""#,
+                    application_entries(&found.handlers),
+                    application_entries(&found.installed),
+                    escape(&found.mime),
+                    escape(&found.kind),
+                    escape(&item.path.exact_text())
+                ))
             }
             "openWith" => {
-                let app = menu_registry::resolve(&field_str(line, "application").unwrap_or_default(), cancel)?;
+                let app = menu_registry::resolve(
+                    &field_str(line, "application").unwrap_or_default(),
+                    cancel,
+                )?;
                 item.current()?;
                 registry.launch(&app.path, &[&item.path], cancel)?;
                 // OpenWith.html rule 1: the dialog is the one place a default is written, and it is
@@ -299,10 +458,17 @@ impl Snapshot {
                     // A directory and an unresolvable link both type as inode/*, and making an editor
                     // the desktop's default folder handler is not what ticking this box asks for.
                     if mime.starts_with("inode/") {
-                        return Err(format!("Opened it, but {} has no file type to set a default for.", item.path.display()));
+                        return Err(format!(
+                            "Opened it, but {} has no file type to set a default for.",
+                            item.path.display()
+                        ));
                     }
-                    if let Err(error) = menu_registry::set_default(registry, &mime, &app.id, cancel) {
-                        return Err(format!("Opened it, but the default was not saved: {}.", error.trim_end_matches('.')));
+                    if let Err(error) = menu_registry::set_default(registry, &mime, &app.id, cancel)
+                    {
+                        return Err(format!(
+                            "Opened it, but the default was not saved: {}.",
+                            error.trim_end_matches('.')
+                        ));
                     }
                 }
                 Ok(format!(r#""path":"{}""#, escape(&item.path.exact_text())))
@@ -311,46 +477,94 @@ impl Snapshot {
         }
     }
     fn take_deletion(&mut self, token: usize) -> Result<Arc<super::menudelete::Review>, String> {
-        self.deletion.take().filter(|review| token > 0 && review.token == token)
+        self.deletion
+            .take()
+            .filter(|review| token > 0 && review.token == token)
             .ok_or_else(|| DELETE_EXPIRED.into())
     }
     fn check_provider_destination(&self, dest: &Path) -> Result<(), String> {
-        let selected = self.provider_destination.as_ref().filter(|selected| selected.path == dest)
+        let selected = self
+            .provider_destination
+            .as_ref()
+            .filter(|selected| selected.path == dest)
             .ok_or("Dropbox account folder changed; reopen the menu.")?;
-        selected.current().map_err(|_| "Dropbox account folder changed or disappeared; reopen the menu.")?;
+        selected
+            .current()
+            .map_err(|_| "Dropbox account folder changed or disappeared; reopen the menu.")?;
         Ok(())
     }
     #[cfg(test)]
     pub(super) fn handle(&mut self, line: &str, paths: Vec<String>) -> String {
-        self.handle_request(line, paths, None, &Registry::default(), &Cancellation::default())
+        self.handle_request(
+            line,
+            paths,
+            None,
+            &Registry::default(),
+            &Cancellation::default(),
+        )
     }
 }
 
 // One application row, the shape ui/js/Menu.js and ui/OpenWithDialog.qml both read.
 pub(super) fn application_entries(apps: &[menu_registry::Application]) -> String {
-    apps.iter().map(|a| format!(r#"{{"id":"{}","label":"{}","icon":"{}","default":{}}}"#,
-        escape(&a.id), escape(&a.label), escape(&a.icon), a.default))
-        .collect::<Vec<String>>().join(",")
+    apps.iter()
+        .map(|a| {
+            format!(
+                r#"{{"id":"{}","label":"{}","icon":"{}","default":{}}}"#,
+                escape(&a.id),
+                escape(&a.label),
+                escape(&a.icon),
+                a.default
+            )
+        })
+        .collect::<Vec<String>>()
+        .join(",")
 }
 
 pub(crate) fn response(line: &str, result: Result<String, String>) -> String {
-    let header = format!(r#""t":"menuaction","id":{},"op":"{}""#,
-        field_usize(line, "id").unwrap_or(0), escape(&field_str(line, "op").unwrap_or_default()));
+    let header = format!(
+        r#""t":"menuaction","id":{},"op":"{}""#,
+        field_usize(line, "id").unwrap_or(0),
+        escape(&field_str(line, "op").unwrap_or_default())
+    );
     match result {
-        Ok(fields) => format!("{{{},\"ok\":true{}{}}}", header, if fields.is_empty() { "" } else { "," }, fields),
+        Ok(fields) => format!(
+            "{{{},\"ok\":true{}{}}}",
+            header,
+            if fields.is_empty() { "" } else { "," },
+            fields
+        ),
         Err(error) => format!(r#"{{{},"ok":false,"error":"{}"}}"#, header, escape(&error)),
     }
 }
 
 // create_new performs collision refusal atomically, including a dangling symlink at the chosen name.
-pub fn create_file(parent: &Path, name: &str) -> Result<(PathBuf, super::undo::ItemIdentity), String> {
+pub fn create_file(
+    parent: &Path,
+    name: &str,
+) -> Result<(PathBuf, super::undo::ItemIdentity), String> {
     if !parent.is_absolute() || !super::ops::valid_name(name) {
         return Err("New File requires an absolute folder and one non-empty filename.".into());
     }
     let path = parent.join(name);
-    let file = OpenOptions::new().write(true).create_new(true).open(&path)
-        .map_err(|e| format!("Could not create {}: {}.", path.display(), crate::error::io_message(&e)))?;
-    let meta = file.metadata().map_err(|e| format!("Created {}, but undo cannot remove it: {}.", path.display(), crate::error::io_message(&e)))?;
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| {
+            format!(
+                "Could not create {}: {}.",
+                path.display(),
+                crate::error::io_message(&e)
+            )
+        })?;
+    let meta = file.metadata().map_err(|e| {
+        format!(
+            "Created {}, but undo cannot remove it: {}.",
+            path.display(),
+            crate::error::io_message(&e)
+        )
+    })?;
     Ok((path, super::undo::ItemIdentity::record(&meta)))
 }
 
@@ -383,14 +597,28 @@ mod tests {
         let (menu, rx) = unstarted_menu();
         let line = |id: usize| format!(r#"{{"c":"menuaction","op":"snapshot","id":{}}}"#, id);
         assert!(menu.request(line(41), vec![], None));
-        assert!(menu.request(line(42), vec![], None),
-            "a reopen during its own snapshot must not refuse while that snapshot is still queued");
-        match rx.try_recv().expect("the displaced snapshot must still be answered") {
-            OpMsg::Meta { line } => assert!(field_usize(&line, "id") == Some(41) && field_bool(&line, "cancelled")),
+        assert!(
+            menu.request(line(42), vec![], None),
+            "a reopen during its own snapshot must not refuse while that snapshot is still queued"
+        );
+        match rx
+            .try_recv()
+            .expect("the displaced snapshot must still be answered")
+        {
+            OpMsg::Meta { line } => {
+                assert!(field_usize(&line, "id") == Some(41) && field_bool(&line, "cancelled"))
+            }
             _ => panic!("a displaced snapshot is answered as Meta"),
         }
-        let queued = menu.slot.take().expect("the newer snapshot must hold the slot");
-        assert_eq!(field_usize(&queued.0, "id"), Some(42), "the older snapshot must be displaced and answered, never run");
+        let queued = menu
+            .slot
+            .take()
+            .expect("the newer snapshot must hold the slot");
+        assert_eq!(
+            field_usize(&queued.0, "id"),
+            Some(42),
+            "the older snapshot must be displaced and answered, never run"
+        );
         menu.slot.close();
         assert!(menu.slot.take().is_none());
     }
@@ -398,11 +626,21 @@ mod tests {
     #[test]
     fn queued_work_is_never_displaced_by_a_snapshot() {
         let (menu, rx) = unstarted_menu();
-        let activate = r#"{"c":"menuaction","op":"activate","id":7,"action":"pasteAs:pasteLink"}"#.to_string();
+        let activate =
+            r#"{"c":"menuaction","op":"activate","id":7,"action":"pasteAs:pasteLink"}"#.to_string();
         assert!(menu.request(activate, vec![], None));
-        assert!(!menu.request(r#"{"c":"menuaction","op":"snapshot","id":8}"#.to_string(), vec![], None),
-            "work must keep its slot; only the refusal may answer");
-        match rx.try_recv().expect("the refusal must still answer rather than hang") {
+        assert!(
+            !menu.request(
+                r#"{"c":"menuaction","op":"snapshot","id":8}"#.to_string(),
+                vec![],
+                None
+            ),
+            "work must keep its slot; only the refusal may answer"
+        );
+        match rx
+            .try_recv()
+            .expect("the refusal must still answer rather than hang")
+        {
             OpMsg::Meta { line } => {
                 assert_eq!(field_usize(&line, "id"), Some(8));
                 assert!(!field_bool(&line, "ok") && line.contains("still running"));
@@ -426,7 +664,9 @@ mod tests {
         // At most two replies are owed; the reopened snapshot's answer must be among them.
         let mut saw42 = false;
         for _ in 0..2 {
-            let reply = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("a snapshot reply");
+            let reply = rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .expect("a snapshot reply");
             if let OpMsg::Meta { line } = reply {
                 if field_usize(&line, "id") == Some(42) && field_bool(&line, "ok") {
                     saw42 = true;
@@ -442,15 +682,35 @@ mod tests {
         let old = Cancellation::default();
         let previously_checked = old.check().is_ok();
         old.next();
-        if previously_checked { *published.lock().unwrap() = Snapshot { id: 3, ..Snapshot::default() }; }
-        assert_eq!(published.lock().unwrap().id, 3, "the former check-before-lock ordering resurrects the snapshot");
+        if previously_checked {
+            *published.lock().unwrap() = Snapshot {
+                id: 3,
+                ..Snapshot::default()
+            };
+        }
+        assert_eq!(
+            published.lock().unwrap().id,
+            3,
+            "the former check-before-lock ordering resurrects the snapshot"
+        );
 
         *published.lock().unwrap() = Snapshot::default();
         let current = Cancellation::default();
         let guard = published.lock().unwrap();
         current.next();
-        publish_snapshot(guard, Snapshot { id: 3, ..Snapshot::default() }, &current);
-        assert_eq!(published.lock().unwrap().id, 0, "publication must recheck the cancelled generation under its lock");
+        publish_snapshot(
+            guard,
+            Snapshot {
+                id: 3,
+                ..Snapshot::default()
+            },
+            &current,
+        );
+        assert_eq!(
+            published.lock().unwrap().id,
+            0,
+            "publication must recheck the cancelled generation under its lock"
+        );
     }
 
     #[test]
@@ -458,13 +718,30 @@ mod tests {
         let d = TestDir::new("menu-delete-token");
         let path = d.file("item", "preserved");
         let item = Selected::inspect(path.to_str().unwrap()).unwrap();
-        let prepare = || Arc::new(super::super::menudelete::Review::prepare(std::slice::from_ref(&item), d.path(), &Cancellation::default()).unwrap());
+        let prepare = || {
+            Arc::new(
+                super::super::menudelete::Review::prepare(
+                    std::slice::from_ref(&item),
+                    d.path(),
+                    &Cancellation::default(),
+                )
+                .unwrap(),
+            )
+        };
         let old = prepare();
         let current = prepare();
         assert_ne!(old.token, current.token);
-        let mut snapshot = Snapshot { id: 4, items: vec![item.clone()], deletion: Some(current.clone()), ..Snapshot::default() };
+        let mut snapshot = Snapshot {
+            id: 4,
+            items: vec![item.clone()],
+            deletion: Some(current.clone()),
+            ..Snapshot::default()
+        };
         assert!(snapshot.take_deletion(old.token).is_err());
-        assert!(snapshot.deletion.is_none(), "a refused confirmation cannot be retried as a different token");
+        assert!(
+            snapshot.deletion.is_none(),
+            "a refused confirmation cannot be retried as a different token"
+        );
         snapshot.deletion = Some(current.clone());
         assert!(snapshot.take_deletion(current.token).is_ok());
         assert!(snapshot.take_deletion(current.token).is_err());
@@ -480,14 +757,21 @@ mod tests {
         let path = d.file("item", "original");
         let folder = d.dir("folder");
         let mut snapshot = Snapshot::default();
-        let paths = vec![path.to_string_lossy().into(), folder.to_string_lossy().into()];
+        let paths = vec![
+            path.to_string_lossy().into(),
+            folder.to_string_lossy().into(),
+        ];
         snapshot.handle(r#"{"op":"snapshot","id":5}"#, paths);
         let first = snapshot.handle(r#"{"op":"prepareDelete","id":5}"#, vec![]);
         let old_token = field_usize(&first, "token").unwrap();
         d.file("folder/new", "new child");
         let check = format!(r#"{{"op":"checkDelete","id":5,"token":{}}}"#, old_token);
         assert!(snapshot.handle(&check, vec![]).contains(r#""valid":false"#));
-        assert!(path.is_absolute() && path.starts_with(d.path()) && d.path().join(".flea-test-sandbox").is_file());
+        assert!(
+            path.is_absolute()
+                && path.starts_with(d.path())
+                && d.path().join(".flea-test-sandbox").is_file()
+        );
         std::fs::rename(&path, d.join("original-moved")).unwrap();
         d.file("item", "replacement");
         d.file("unrelated", "preserved");
@@ -495,7 +779,11 @@ mod tests {
         assert!(fresh.contains(r#""ok":true"#), "{fresh}");
         assert_eq!(field_usize(&fresh, "count"), Some(2));
         assert_ne!(field_usize(&fresh, "token"), Some(old_token));
-        assert_eq!(snapshot.items.len(), 2, "unrelated arrivals never widen the confirmation");
+        assert_eq!(
+            snapshot.items.len(),
+            2,
+            "unrelated arrivals never widen the confirmation"
+        );
         assert!(snapshot.items.iter().all(|item| item.current().is_ok()));
         assert!(snapshot.take_deletion(old_token).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "replacement");
@@ -508,8 +796,18 @@ mod tests {
         let kept = d.file("kept", "survivor");
         let (tx, _rx) = std::sync::mpsc::channel();
         let menu = MenuActions::new(tx);
-        *menu.restoration.lock().unwrap() = (8, vec![Selected::inspect(path.to_str().unwrap()).unwrap(), Selected::inspect(kept.to_str().unwrap()).unwrap()]);
-        assert!(path.is_absolute() && path.starts_with(d.path()) && d.path().join(".flea-test-sandbox").is_file());
+        *menu.restoration.lock().unwrap() = (
+            8,
+            vec![
+                Selected::inspect(path.to_str().unwrap()).unwrap(),
+                Selected::inspect(kept.to_str().unwrap()).unwrap(),
+            ],
+        );
+        assert!(
+            path.is_absolute()
+                && path.starts_with(d.path())
+                && d.path().join(".flea-test-sandbox").is_file()
+        );
         std::fs::rename(&path, d.join("moved")).unwrap();
         d.file("item", "replacement");
         menu.request(r#"{"op":"close","id":8}"#.into(), vec![], None);
@@ -525,15 +823,38 @@ mod tests {
         let sandbox = TestDir::new("menu-snapshot");
         let path = sandbox.file("item", "original");
         let mut snapshot = Snapshot::default();
-        assert!(snapshot.handle(r#"{"op":"snapshot","id":3}"#, vec![path.to_string_lossy().into()]).contains(r#""ok":true"#));
-        assert!(snapshot.handle(r#"{"op":"activate","id":3,"action":"addFavourite"}"#, vec![]).contains(&format!(r#""paths":["{}"]"#, path.display())));
-        assert!(snapshot.handle(r#"{"op":"validate","id":2}"#, vec![]).contains(crate::backend::menu_actions::SELECTION_CHANGED));
+        assert!(snapshot
+            .handle(
+                r#"{"op":"snapshot","id":3}"#,
+                vec![path.to_string_lossy().into()]
+            )
+            .contains(r#""ok":true"#));
+        assert!(snapshot
+            .handle(
+                r#"{"op":"activate","id":3,"action":"addFavourite"}"#,
+                vec![]
+            )
+            .contains(&format!(r#""paths":["{}"]"#, path.display())));
+        assert!(snapshot
+            .handle(r#"{"op":"validate","id":2}"#, vec![])
+            .contains(crate::backend::menu_actions::SELECTION_CHANGED));
         let moved = sandbox.join("old");
-        assert!(path.is_absolute() && path.starts_with(sandbox.path()) && moved.starts_with(sandbox.path()));
+        assert!(
+            path.is_absolute()
+                && path.starts_with(sandbox.path())
+                && moved.starts_with(sandbox.path())
+        );
         std::fs::rename(&path, moved).unwrap();
         sandbox.file("item", "replacement");
-        assert!(snapshot.handle(r#"{"op":"validate","id":3}"#, vec![]).contains("Selected item changed"));
-        assert!(snapshot.handle(r#"{"op":"activate","id":3,"action":"addFavourite"}"#, vec![]).contains("Selected item changed"));
+        assert!(snapshot
+            .handle(r#"{"op":"validate","id":3}"#, vec![])
+            .contains("Selected item changed"));
+        assert!(snapshot
+            .handle(
+                r#"{"op":"activate","id":3,"action":"addFavourite"}"#,
+                vec![]
+            )
+            .contains("Selected item changed"));
         assert_eq!(std::fs::read_to_string(path).unwrap(), "replacement");
     }
     #[test]
@@ -558,31 +879,61 @@ mod tests {
         let marked = sandbox.file("Dropbox/marked", "marked");
         let cursor = sandbox.file("Dropbox/cursor", "original");
         let mut snapshot = Snapshot::default();
-        let reply = snapshot.handle_request(r#"{"op":"snapshot","id":11}"#, vec![marked.to_string_lossy().into()],
-            cursor.to_str(), &Registry::default(), &Cancellation::default());
+        let reply = snapshot.handle_request(
+            r#"{"op":"snapshot","id":11}"#,
+            vec![marked.to_string_lossy().into()],
+            cursor.to_str(),
+            &Registry::default(),
+            &Cancellation::default(),
+        );
         assert!(crate::json::field_bool(&reply, "ok"));
         assert_eq!(snapshot.items.len(), 1);
         assert_eq!(snapshot.items[0].path, marked);
-        let capture = format!(r#"{{"op":"providerDestination","id":11,"dest":"{}"}}"#, escape(destination.to_str().unwrap()));
-        assert!(crate::json::field_bool(&snapshot.handle(&capture, vec![]), "ok"));
+        let capture = format!(
+            r#"{{"op":"providerDestination","id":11,"dest":"{}"}}"#,
+            escape(destination.to_str().unwrap())
+        );
+        assert!(crate::json::field_bool(
+            &snapshot.handle(&capture, vec![]),
+            "ok"
+        ));
         for action in ["taildrop:peer", "sharelink"] {
-            let activate = format!(r#"{{"op":"activate","id":11,"action":"{}","dest":"{}"}}"#, action, escape(destination.to_str().unwrap()));
+            let activate = format!(
+                r#"{{"op":"activate","id":11,"action":"{}","dest":"{}"}}"#,
+                action,
+                escape(destination.to_str().unwrap())
+            );
             let reply = snapshot.handle(&activate, vec![]);
             assert!(crate::json::field_bool(&reply, "ok"), "{}", reply);
-            assert_eq!(crate::json::field_str_array(&reply, "paths"), vec![cursor.to_string_lossy().into_owned()]);
+            assert_eq!(
+                crate::json::field_str_array(&reply, "paths"),
+                vec![cursor.to_string_lossy().into_owned()]
+            );
         }
         sandbox.assert_contains(&cursor);
         std::fs::rename(&cursor, sandbox.join("original-cursor")).unwrap();
         sandbox.file("Dropbox/cursor", "replacement");
         for action in ["taildrop:peer", "sharelink"] {
-            let activate = format!(r#"{{"op":"activate","id":11,"action":"{}","dest":"{}"}}"#, action, escape(destination.to_str().unwrap()));
+            let activate = format!(
+                r#"{{"op":"activate","id":11,"action":"{}","dest":"{}"}}"#,
+                action,
+                escape(destination.to_str().unwrap())
+            );
             let reply = snapshot.handle(&activate, vec![]);
             assert!(!crate::json::field_bool(&reply, "ok"));
             assert!(reply.contains("Selected item changed"));
             assert!(crate::json::field_str_array(&reply, "paths").is_empty());
         }
-        snapshot.handle(r#"{"op":"snapshot","id":12}"#, vec![marked.to_string_lossy().into()]);
-        assert!(snapshot.handle(r#"{"op":"activate","id":12,"action":"taildrop:peer"}"#, vec![]).contains("The item under the cursor changed; reopen the menu."));
+        snapshot.handle(
+            r#"{"op":"snapshot","id":12}"#,
+            vec![marked.to_string_lossy().into()],
+        );
+        assert!(snapshot
+            .handle(
+                r#"{"op":"activate","id":12,"action":"taildrop:peer"}"#,
+                vec![]
+            )
+            .contains("The item under the cursor changed; reopen the menu."));
         assert_eq!(std::fs::read_to_string(marked).unwrap(), "marked");
         assert_eq!(std::fs::read_to_string(cursor).unwrap(), "replacement");
     }
@@ -594,13 +945,28 @@ mod tests {
         let marked = sandbox.file("list/marked", "marked");
         let cursor = sandbox.file("list/cursor", "cursor");
         let mut snapshot = Snapshot::default();
-        snapshot.handle_request(r#"{"op":"snapshot","id":21}"#,
-            vec![marked.to_string_lossy().into(), cursor.to_string_lossy().into()],
-            cursor.to_str(), &Registry::default(), &Cancellation::default());
-        let reply = snapshot.handle(r#"{"op":"activate","id":21,"action":"localsend:Fixture Phone"}"#, vec![]);
+        snapshot.handle_request(
+            r#"{"op":"snapshot","id":21}"#,
+            vec![
+                marked.to_string_lossy().into(),
+                cursor.to_string_lossy().into(),
+            ],
+            cursor.to_str(),
+            &Registry::default(),
+            &Cancellation::default(),
+        );
+        let reply = snapshot.handle(
+            r#"{"op":"activate","id":21,"action":"localsend:Fixture Phone"}"#,
+            vec![],
+        );
         assert!(crate::json::field_bool(&reply, "ok"), "{}", reply);
-        assert_eq!(crate::json::field_str_array(&reply, "paths"),
-            vec![marked.to_string_lossy().into_owned(), cursor.to_string_lossy().into_owned()]);
+        assert_eq!(
+            crate::json::field_str_array(&reply, "paths"),
+            vec![
+                marked.to_string_lossy().into_owned(),
+                cursor.to_string_lossy().into_owned()
+            ]
+        );
     }
     #[test]
     fn provider_activation_refuses_a_replaced_account_directory() {
@@ -608,16 +974,33 @@ mod tests {
         let source = sandbox.file("source", "keep");
         let destination = sandbox.dir("Dropbox");
         let mut snapshot = Snapshot::default();
-        snapshot.handle(r#"{"op":"snapshot","id":10}"#, vec![source.to_string_lossy().into()]);
-        let capture = format!(r#"{{"op":"providerDestination","id":10,"dest":"{}"}}"#, escape(destination.to_str().unwrap()));
-        assert!(crate::json::field_bool(&snapshot.handle(&capture, vec![]), "ok"));
-        let activate = format!(r#"{{"op":"activate","id":10,"action":"dropbox","dest":"{}"}}"#, escape(destination.to_str().unwrap()));
-        assert!(crate::json::field_bool(&snapshot.handle(&activate, vec![]), "ok"));
+        snapshot.handle(
+            r#"{"op":"snapshot","id":10}"#,
+            vec![source.to_string_lossy().into()],
+        );
+        let capture = format!(
+            r#"{{"op":"providerDestination","id":10,"dest":"{}"}}"#,
+            escape(destination.to_str().unwrap())
+        );
+        assert!(crate::json::field_bool(
+            &snapshot.handle(&capture, vec![]),
+            "ok"
+        ));
+        let activate = format!(
+            r#"{{"op":"activate","id":10,"action":"dropbox","dest":"{}"}}"#,
+            escape(destination.to_str().unwrap())
+        );
+        assert!(crate::json::field_bool(
+            &snapshot.handle(&activate, vec![]),
+            "ok"
+        ));
         assert!(snapshot.provider_transfer);
         sandbox.assert_contains(&destination);
         std::fs::rename(&destination, sandbox.join("original-dropbox")).unwrap();
         sandbox.dir("Dropbox");
-        assert!(snapshot.handle(&activate, vec![]).contains("Dropbox account folder changed"));
+        assert!(snapshot
+            .handle(&activate, vec![])
+            .contains("Dropbox account folder changed"));
         assert_eq!(std::fs::read_to_string(source).unwrap(), "keep");
         assert!(!destination.join("source").exists());
     }
@@ -628,27 +1011,47 @@ mod tests {
         let link = sandbox.join("link");
         symlink(&target, &link).unwrap();
         let mut snapshot = Snapshot::default();
-        snapshot.handle(r#"{"op":"snapshot","id":9}"#, vec![link.to_string_lossy().into()]);
+        snapshot.handle(
+            r#"{"op":"snapshot","id":9}"#,
+            vec![link.to_string_lossy().into()],
+        );
         let line = snapshot.handle(r#"{"op":"properties","id":9}"#, vec![]);
         assert!(line.contains(r#""symlink":true"#));
-        assert_eq!(field_str(&line, "target"), Some(target.to_string_lossy().into()));
+        assert_eq!(
+            field_str(&line, "target"),
+            Some(target.to_string_lossy().into())
+        );
         snapshot.handle(r#"{"op":"close","id":9}"#, vec![]);
-        assert!(snapshot.handle(r#"{"op":"properties","id":9}"#, vec![]).contains(crate::backend::menu_actions::SELECTION_CHANGED));
+        assert!(snapshot
+            .handle(r#"{"op":"properties","id":9}"#, vec![])
+            .contains(crate::backend::menu_actions::SELECTION_CHANGED));
     }
     #[test]
     fn properties_carry_a_jpeg_s_photo_facts_and_a_plain_file_carries_none() {
         let sandbox = TestDir::new("menu-photo");
         // FFD8, APP1 "Exif\0\0" whose IFD0 holds one Model of "R6", then EOI.
         let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x22];
-        jpeg.extend_from_slice(b"Exif\0\0II*\0\x08\0\0\0\x01\0\x10\x01\x02\0\x03\0\0\0R6\0\0\0\0\0\0\xFF\xD9");
+        jpeg.extend_from_slice(
+            b"Exif\0\0II*\0\x08\0\0\0\x01\0\x10\x01\x02\0\x03\0\0\0R6\0\0\0\0\0\0\xFF\xD9",
+        );
         let photo = sandbox.file("shot.jpg", "");
         std::fs::write(&photo, jpeg).unwrap();
         let plain = sandbox.file("notes.txt", "body");
         let mut snapshot = Snapshot::default();
-        snapshot.handle(r#"{"op":"snapshot","id":4}"#, vec![photo.to_string_lossy().into()]);
-        assert!(snapshot.handle(r#"{"op":"properties","id":4}"#, vec![]).contains(r#""photo":{"model":"R6"}"#));
-        snapshot.handle(r#"{"op":"snapshot","id":5}"#, vec![plain.to_string_lossy().into()]);
-        assert!(snapshot.handle(r#"{"op":"properties","id":5}"#, vec![]).contains(r#""photo":null"#));
+        snapshot.handle(
+            r#"{"op":"snapshot","id":4}"#,
+            vec![photo.to_string_lossy().into()],
+        );
+        assert!(snapshot
+            .handle(r#"{"op":"properties","id":4}"#, vec![])
+            .contains(r#""photo":{"model":"R6"}"#));
+        snapshot.handle(
+            r#"{"op":"snapshot","id":5}"#,
+            vec![plain.to_string_lossy().into()],
+        );
+        assert!(snapshot
+            .handle(r#"{"op":"properties","id":5}"#, vec![])
+            .contains(r#""photo":null"#));
     }
 }
 

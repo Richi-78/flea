@@ -22,7 +22,11 @@ fn the_typed_run_folds_case_and_is_exactly_the_query() {
     let (start, end) = run(name, "notes").unwrap();
     assert_eq!(&name[start..end], "NOTES");
     assert_eq!(run("ÄRGER", "är"), Some((0, 3)));
-    assert_eq!(run("ab", "abc"), None, "a query longer than the name never runs off its end");
+    assert_eq!(
+        run("ab", "abc"),
+        None,
+        "a query longer than the name never runs off its end"
+    );
 }
 
 #[test]

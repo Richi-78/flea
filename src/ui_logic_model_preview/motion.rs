@@ -98,19 +98,30 @@ impl Motion {
         let turn = to.az - from.az;
         to.az = from.az + turn.sin().atan2(turn.cos());
         self.inertia = None;
-        self.tween = Some(Tween { from, to, t0: now, ms });
+        self.tween = Some(Tween {
+            from,
+            to,
+            t0: now,
+            ms,
+        });
         self.last = Some(now);
     }
 
     /// A released drag carries on at this angular velocity in radians per second.
     pub fn glide(&mut self, v_az: f32, v_el: f32, now: f64) {
-        self.inertia = Some(Inertia { v_az, v_el, t0: now });
+        self.inertia = Some(Inertia {
+            v_az,
+            v_el,
+            t0: now,
+        });
         self.last = Some(now);
     }
 
     /// Advances the view to `now`; answers whether it moved, which is whether another frame is wanted.
     pub fn advance(&mut self, view: &mut View, now: f64) -> bool {
-        let dt = self.last.map_or(0., |last| ((now - last) as f32).clamp(0., MAX_STEP));
+        let dt = self
+            .last
+            .map_or(0., |last| ((now - last) as f32).clamp(0., MAX_STEP));
         self.last = Some(now);
         let mut moving = false;
         if let Some(start) = self.spin {

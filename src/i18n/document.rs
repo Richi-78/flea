@@ -10,7 +10,11 @@ pub(super) fn parse(text: &str) -> Result<Json, String> {
     if text.len() > MAX_BYTES {
         return Err(format!("document exceeds {MAX_BYTES} bytes"));
     }
-    let mut reader = Reader { text, at: 0, entries: 0 };
+    let mut reader = Reader {
+        text,
+        at: 0,
+        entries: 0,
+    };
     reader.space();
     let value = reader.value(0)?;
     reader.space();
@@ -31,14 +35,20 @@ impl Reader<'_> {
         format!("{message} at byte {}", self.at)
     }
 
-    fn peek(&self) -> Option<u8> { self.text.as_bytes().get(self.at).copied() }
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
 
     fn space(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) { self.at += 1; }
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
     }
 
     fn consume(&mut self, byte: u8) -> bool {
-        if self.peek() != Some(byte) { return false; }
+        if self.peek() != Some(byte) {
+            return false;
+        }
         self.at += 1;
         true
     }
@@ -63,7 +73,9 @@ impl Reader<'_> {
             Some(b't' | b'f' | b'n' | b'-' | b'0'..=b'9') => {
                 let start = self.at;
                 while let Some(byte) = self.peek() {
-                    if matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b'}' | b']') { break; }
+                    if matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | b',' | b'}' | b']') {
+                        break;
+                    }
                     self.at += 1;
                 }
                 // Only one scalar reaches jsondoc, never an object or an unconsumed input suffix.
@@ -76,7 +88,9 @@ impl Reader<'_> {
     // Sample input: "Open \"%1\"" includes JSON quotes and escaped interior quotes.
     fn string(&mut self) -> Result<String, String> {
         let start = self.at;
-        if !self.consume(b'"') { return Err(self.error("expected a string")); }
+        if !self.consume(b'"') {
+            return Err(self.error("expected a string"));
+        }
         let mut escaped = false;
         while let Some(byte) = self.peek() {
             self.at += 1;
@@ -90,7 +104,9 @@ impl Reader<'_> {
                 }
                 b'\\' => {
                     escaped = true;
-                    if self.peek().is_none() { break; }
+                    if self.peek().is_none() {
+                        break;
+                    }
                     self.at += 1;
                 }
                 0..=31 => return Err(self.error("unescaped control character")),
@@ -105,18 +121,26 @@ impl Reader<'_> {
         self.at += 1;
         self.space();
         let mut values = HashMap::new();
-        if self.consume(b'}') { return Ok(Json::Obj(Vec::new())); }
+        if self.consume(b'}') {
+            return Ok(Json::Obj(Vec::new()));
+        }
         loop {
             // Count every member, including duplicates and members inside nested objects.
             self.entry()?;
             let key = self.string()?;
             self.space();
-            if !self.consume(b':') { return Err(self.error("expected a colon")); }
+            if !self.consume(b':') {
+                return Err(self.error("expected a colon"));
+            }
             self.space();
             values.insert(key, self.value(depth + 1)?);
             self.space();
-            if self.consume(b'}') { return Ok(Json::Obj(values.into_iter().collect())); }
-            if !self.consume(b',') { return Err(self.error("expected a comma or closing brace")); }
+            if self.consume(b'}') {
+                return Ok(Json::Obj(values.into_iter().collect()));
+            }
+            if !self.consume(b',') {
+                return Err(self.error("expected a comma or closing brace"));
+            }
             self.space();
         }
     }
@@ -126,13 +150,19 @@ impl Reader<'_> {
         self.at += 1;
         self.space();
         let mut values = Vec::new();
-        if self.consume(b']') { return Ok(Json::Arr(values)); }
+        if self.consume(b']') {
+            return Ok(Json::Arr(values));
+        }
         loop {
             self.entry()?;
             values.push(self.value(depth + 1)?);
             self.space();
-            if self.consume(b']') { return Ok(Json::Arr(values)); }
-            if !self.consume(b',') { return Err(self.error("expected a comma or closing bracket")); }
+            if self.consume(b']') {
+                return Ok(Json::Arr(values));
+            }
+            if !self.consume(b',') {
+                return Err(self.error("expected a comma or closing bracket"));
+            }
             self.space();
         }
     }

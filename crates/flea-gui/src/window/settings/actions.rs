@@ -186,8 +186,11 @@ impl Shell {
         let config = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
             .map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").filter(|value| !value.is_empty())
-                .map(|home| std::path::PathBuf::from(home).join(".config")));
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|value| !value.is_empty())
+                    .map(|home| std::path::PathBuf::from(home).join(".config"))
+            });
         let Some(path) = config.map(|root| root.join("flea/language")) else {
             if let Some(host) = &mut self.panes[self.focus_side] {
                 host.status = "Cannot locate the Flea configuration directory.".into();
@@ -195,11 +198,19 @@ impl Shell {
             }
             return;
         };
-        if !self.locale.catalog.roster().iter().any(|locale| locale.code == code) {
+        if !self
+            .locale
+            .catalog
+            .roster()
+            .iter()
+            .any(|locale| locale.code == code)
+        {
             return;
         }
         let result = (|| {
-            let parent = path.parent().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
+            let parent = path
+                .parent()
+                .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
             std::fs::create_dir_all(parent)?;
             let temporary = path.with_extension(format!("language-{}.tmp", std::process::id()));
             std::fs::write(&temporary, format!("{code}\n"))?;

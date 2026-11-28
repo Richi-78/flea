@@ -26,13 +26,24 @@ impl Hold {
     pub(crate) fn new(prefix: PathBuf) -> Self {
         let (parked, waiting) = mpsc::channel();
         let (release, resume) = mpsc::channel();
-        let hook = Arc::new(Hook { prefix, reads: AtomicUsize::new(0), parked, resume: Mutex::new(resume) });
+        let hook = Arc::new(Hook {
+            prefix,
+            reads: AtomicUsize::new(0),
+            parked,
+            resume: Mutex::new(resume),
+        });
         hooks().lock().unwrap().push(Arc::clone(&hook));
-        Self { hook, parked: waiting, resume: release }
+        Self {
+            hook,
+            parked: waiting,
+            resume: release,
+        }
     }
 
     pub(crate) fn wait(&self) {
-        self.parked.recv_timeout(Duration::from_secs(10)).expect("the first real tag read parks");
+        self.parked
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the first real tag read parks");
     }
 
     pub(crate) fn release(&self) {
@@ -47,12 +58,20 @@ impl Hold {
 impl Drop for Hold {
     fn drop(&mut self) {
         self.release();
-        hooks().lock().unwrap().retain(|hook| !Arc::ptr_eq(hook, &self.hook));
+        hooks()
+            .lock()
+            .unwrap()
+            .retain(|hook| !Arc::ptr_eq(hook, &self.hook));
     }
 }
 
 pub(crate) fn observe(path: &Path) {
-    let hook = hooks().lock().unwrap().iter().find(|hook| path.starts_with(&hook.prefix)).cloned();
+    let hook = hooks()
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|hook| path.starts_with(&hook.prefix))
+        .cloned();
     if let Some(hook) = hook {
         if hook.reads.fetch_add(1, Ordering::SeqCst) == 0 {
             let _ = hook.parked.send(());

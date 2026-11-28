@@ -30,6 +30,12 @@ fn available(shell: &Entity<Shell>, cx: &mut VisualTestContext, expected: bool) 
         assert_eq!(chrome.inputs.sort, expected, "Sort availability");
         if shell.view == View::Grid {
             let frame = chrome.frame.borrow();
+            let search = GLYPHS.iter().position(|name| *name == "search").unwrap();
+            assert!(
+                frame.controls[search].visible,
+                "Grid keeps Search on the chrome"
+            );
+            assert!(frame.controls[search].enabled);
             for glyph in ["filter", "sort"] {
                 let index = GLYPHS.iter().position(|name| *name == glyph).unwrap();
                 assert!(frame.controls[index].visible);

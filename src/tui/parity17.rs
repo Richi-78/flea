@@ -1,10 +1,10 @@
 //! Follow-on yazi actions share the existing listing, operation and terminal lifecycles.
-use flea::bytename::ExactText as _;
 use super::{
     model::Model,
     wire::{count, flag, number, text, word, Wire},
 };
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::{io, path::PathBuf};
 
 #[derive(Default)]
@@ -244,7 +244,11 @@ pub fn copy_text(paths: &[String], form: &str, cwd: &std::path::Path) -> String 
                     .to_string_lossy()
                     .into_owned(),
                 // The window's Copy As forms: from the listed folder, and one shell word.
-                "relative" => copyas::one(&chosen.exact_text(), copyas::Format::Relative, &cwd.exact_text()),
+                "relative" => copyas::one(
+                    &chosen.exact_text(),
+                    copyas::Format::Relative,
+                    &cwd.exact_text(),
+                ),
                 "quoted" => copyas::one(&chosen.exact_text(), copyas::Format::Quoted, ""),
                 _ => chosen.to_string_lossy().into_owned(),
             }

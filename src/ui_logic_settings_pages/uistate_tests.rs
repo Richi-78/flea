@@ -20,7 +20,10 @@ fn say_error(text: &Text) -> String {
 }
 
 fn book_with_saved(saved: &str) -> Book {
-    Book { saved: saved.to_string(), ..Book::default() }
+    Book {
+        saved: saved.to_string(),
+        ..Book::default()
+    }
 }
 
 #[test]
@@ -80,7 +83,15 @@ fn a_second_change_queues_behind_the_running_writer() {
 
 #[test]
 fn from_file_reads_a_document_and_flags_what_cannot_be_read() {
-    assert_eq!(from_file(OLD).state.get("columns").and_then(Json::as_array).and_then(|c| c.get(2)).and_then(Json::as_str), Some("date"));
+    assert_eq!(
+        from_file(OLD)
+            .state
+            .get("columns")
+            .and_then(Json::as_array)
+            .and_then(|c| c.get(2))
+            .and_then(Json::as_str),
+        Some("date")
+    );
     assert!(!from_file(OLD).unreadable);
     assert_eq!(from_file("{\"columns\":[\"name\"],}").state, j("{}"));
     assert!(from_file("{\"columns\":[\"name\"],}").unreadable);
@@ -94,11 +105,25 @@ fn external_favourites_keep_invalid_and_duplicate_originals() {
     let text = r#"{"view":"grid","places":{"sidebarWidth":160,"favourites":[17,{"label":"New","path":"/new"},{"label":"New","path":"/new"}]}}"#;
     let refresh = refreshed_favourites(&draft, text);
     assert_eq!(
-        refresh.state.get("places").and_then(|p| p.get("favourites")),
-        Some(&j(r#"[17,{"label":"New","path":"/new"},{"label":"New","path":"/new"}]"#))
+        refresh
+            .state
+            .get("places")
+            .and_then(|p| p.get("favourites")),
+        Some(&j(
+            r#"[17,{"label":"New","path":"/new"},{"label":"New","path":"/new"}]"#
+        ))
     );
-    assert_eq!(refresh.state.get("view"), Some(&Json::Str("columns".to_string())));
-    assert_eq!(refresh.state.get("places").and_then(|p| p.get("sidebarWidth")), Some(&j("256")));
+    assert_eq!(
+        refresh.state.get("view"),
+        Some(&Json::Str("columns".to_string()))
+    );
+    assert_eq!(
+        refresh
+            .state
+            .get("places")
+            .and_then(|p| p.get("sidebarWidth")),
+        Some(&j("256"))
+    );
 }
 
 #[test]
@@ -124,15 +149,29 @@ fn malformed_or_empty_external_bytes_keep_visible_records_and_report() {
 #[test]
 fn nonarray_or_non_object_favourites_keep_visible_records() {
     let draft = j(DRAFT);
-    assert_eq!(refreshed_favourites(&draft, r#"{"places":{"favourites":17}}"#).state, draft);
-    assert_eq!(refreshed_favourites(&draft, r#"{"places":[]}"#).state, draft);
+    assert_eq!(
+        refreshed_favourites(&draft, r#"{"places":{"favourites":17}}"#).state,
+        draft
+    );
+    assert_eq!(
+        refreshed_favourites(&draft, r#"{"places":[]}"#).state,
+        draft
+    );
 }
 
 #[test]
 fn a_missing_favourites_group_is_the_empty_new_store() {
     let draft = j(DRAFT);
     let refresh = refreshed_favourites(&draft, "{}");
-    assert_eq!(refresh.state.get("places").and_then(|p| p.get("favourites")).and_then(Json::as_array).map(<[Json]>::len), Some(0));
+    assert_eq!(
+        refresh
+            .state
+            .get("places")
+            .and_then(|p| p.get("favourites"))
+            .and_then(Json::as_array)
+            .map(<[Json]>::len),
+        Some(0)
+    );
 }
 
 #[test]
@@ -157,10 +196,22 @@ fn favourites_after_predicts_move_remove_and_rename_and_never_mutates() {
     let a = j(r#"{"label":"A","path":"/a"}"#);
     let b = j(r#"{"label":"B","path":"/b"}"#);
     let before = vec![a.clone(), b.clone()];
-    assert_eq!(favourites_after(&before, &FavouriteOp::Move { index: 1, to: 0 }), vec![b.clone(), a.clone()]);
-    assert_eq!(favourites_after(&before, &FavouriteOp::Remove(0)), vec![b.clone()]);
-    let renamed = FavouriteOp::Rename { index: 1, label: "Renamed".to_string() };
-    assert_eq!(favourites_after(&before, &renamed), vec![a.clone(), j(r#"{"label":"Renamed","path":"/b"}"#)]);
+    assert_eq!(
+        favourites_after(&before, &FavouriteOp::Move { index: 1, to: 0 }),
+        vec![b.clone(), a.clone()]
+    );
+    assert_eq!(
+        favourites_after(&before, &FavouriteOp::Remove(0)),
+        vec![b.clone()]
+    );
+    let renamed = FavouriteOp::Rename {
+        index: 1,
+        label: "Renamed".to_string(),
+    };
+    assert_eq!(
+        favourites_after(&before, &renamed),
+        vec![a.clone(), j(r#"{"label":"Renamed","path":"/b"}"#)]
+    );
     assert_eq!(before, vec![a, b]);
 }
 
@@ -180,5 +231,8 @@ fn with_key_and_with_group_rebuild_the_document_without_mutating_it() {
         with_group(&j("{}"), "display", &j(r#"{"textSize":{"mode":16}}"#)),
         j(r#"{"display":{"textSize":{"mode":16}}}"#)
     );
-    assert_eq!(held, j(r#"{"columns":["name"],"display":{"textSize":{"mode":"system"}}}"#));
+    assert_eq!(
+        held,
+        j(r#"{"columns":["name"],"display":{"textSize":{"mode":"system"}}}"#)
+    );
 }

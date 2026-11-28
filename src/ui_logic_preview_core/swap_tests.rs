@@ -21,7 +21,11 @@ const _: () = assert!(CAPTURE_MS < settle::SETTLE_MS);
 #[test]
 fn moves_hold_join_or_burst() {
     let idle = MoveState::default();
-    let held = MoveState { capturing: false, holding: true, key: Some("/d\n3".into()) };
+    let held = MoveState {
+        capturing: false,
+        holding: true,
+        key: Some("/d\n3".into()),
+    };
     assert_eq!(on_move(&idle, "/d\n3", true), Move::Hold);
     // the second caller for the same row joins it
     assert_eq!(on_move(&held, "/d\n3", true), Move::Join);
@@ -30,7 +34,11 @@ fn moves_hold_join_or_burst() {
     // Quick Look keeps its picture through held j
     assert_eq!(on_move(&held, "/d/b.jpg", false), Move::Join);
     // a capture still in flight counts as a hold
-    let capturing = MoveState { capturing: true, holding: false, key: Some("/d\n3".into()) };
+    let capturing = MoveState {
+        capturing: true,
+        holding: false,
+        key: Some("/d\n3".into()),
+    };
     assert_eq!(on_move(&capturing, "/d\n4", true), Move::Burst);
 }
 
@@ -47,20 +55,35 @@ fn frame_kinds() {
 #[test]
 fn what_each_column_kind_waits_for() {
     assert!(!column(State::Loading, |_| {}));
-    assert!(!column(State::Image, |p| (p.thumb, p.frame) = (true, ImageStatus::Loading)));
-    assert!(column(State::Image, |p| (p.thumb, p.frame) = (true, ImageStatus::Ready)));
-    assert!(column(State::Image, |p| (p.thumb, p.frame) = (true, ImageStatus::Error)));
+    assert!(!column(State::Image, |p| (p.thumb, p.frame) =
+        (true, ImageStatus::Loading)));
+    assert!(column(State::Image, |p| (p.thumb, p.frame) =
+        (true, ImageStatus::Ready)));
+    assert!(column(State::Image, |p| (p.thumb, p.frame) =
+        (true, ImageStatus::Error)));
     // an image with no cache file yet but one coming waits for it
     assert!(!column(State::Image, |_| {}));
-    assert!(!column(State::Image, |p| (p.no_thumb_coming, p.frame) = (true, ImageStatus::Loading)));
-    assert!(column(State::Image, |p| (p.no_thumb_coming, p.frame) = (true, ImageStatus::Ready)));
+    assert!(!column(State::Image, |p| (p.no_thumb_coming, p.frame) =
+        (true, ImageStatus::Loading)));
+    assert!(column(State::Image, |p| (p.no_thumb_coming, p.frame) =
+        (true, ImageStatus::Ready)));
     assert!(column(State::Video, |p| p.no_thumb_coming = true));
-    assert!(!column(State::Video, |p| (p.thumb, p.frame) = (true, ImageStatus::Loading)));
-    assert!(!column(State::Pdf, |_| {}) && column(State::Pdf, |p| p.pdf_drawn = true) && column(State::Pdf, |p| p.pdf_failed = true));
+    assert!(!column(State::Video, |p| (p.thumb, p.frame) =
+        (true, ImageStatus::Loading)));
+    assert!(
+        !column(State::Pdf, |_| {})
+            && column(State::Pdf, |p| p.pdf_drawn = true)
+            && column(State::Pdf, |p| p.pdf_failed = true)
+    );
     assert!(!column(State::Text, |p| p.lines_loading = true) && column(State::Code, |_| {}));
     assert!(!column(State::Archive, |_| {}) && column(State::Archive, |p| p.meta = true));
     // a kind drawn only as its mark lands with its facts
-    for state in [State::Unsupported, State::Audio, State::Symlink, State::Multi] {
+    for state in [
+        State::Unsupported,
+        State::Audio,
+        State::Symlink,
+        State::Multi,
+    ] {
         assert!(column(state, |_| {}), "{state:?}");
     }
 }
@@ -81,7 +104,9 @@ fn what_quick_look_waits_for() {
 }
 
 fn rect(sw: f64, sh: f64, w: f64, h: f64, orient: u32) -> String {
-    interim_rect(sw, sh, w, h, orient).map_or("none".into(), |r| format!("{},{},{}x{}", r.x, r.y, r.w, r.h))
+    interim_rect(sw, sh, w, h, orient).map_or("none".into(), |r| {
+        format!("{},{},{}x{}", r.x, r.y, r.w, r.h)
+    })
 }
 
 #[test]
@@ -94,7 +119,12 @@ fn the_interim_rect_is_the_originals_upright_fit() {
     assert_eq!(rect(100.0, 100.0, 60.0, 40.0, 1), "20,30,60x40");
     // a small original is never enlarged
     assert_eq!(rect(754.0, 471.0, 120.0, 68.0, 1), "317,202,120x68");
-    assert_eq!(rect(754.0, 471.0, 0.0, 0.0, 1) + &rect(754.0, 471.0, 640.0, 0.0, 1) + &rect(754.0, 471.0, 0.0, 480.0, 6), "nonenonenone");
+    assert_eq!(
+        rect(754.0, 471.0, 0.0, 0.0, 1)
+            + &rect(754.0, 471.0, 640.0, 0.0, 1)
+            + &rect(754.0, 471.0, 0.0, 480.0, 6),
+        "nonenonenone"
+    );
 }
 
 #[test]
@@ -103,8 +133,22 @@ fn release_and_fallback_owe_the_loading_state_its_minimum() {
     assert_eq!(release_in(true, false, 0, 10), None);
     assert_eq!(release_in(true, true, 0, 10), Some(0));
     assert_eq!(release_in(true, true, 1000, 1040), Some(60));
-    assert_eq!(fall_back(true, 0, 1066), FallBack { shown_at: 1066, left: 100, keeps: true });
-    assert_eq!(fall_back(false, 1000, 1200), FallBack { shown_at: 1000, left: 0, keeps: false });
+    assert_eq!(
+        fall_back(true, 0, 1066),
+        FallBack {
+            shown_at: 1066,
+            left: 100,
+            keeps: true
+        }
+    );
+    assert_eq!(
+        fall_back(false, 1000, 1200),
+        FallBack {
+            shown_at: 1000,
+            left: 0,
+            keeps: false
+        }
+    );
     assert_eq!(show_left(0, 50), 0);
 }
 
@@ -130,7 +174,16 @@ fn the_settle() {
             (last_key, last_at, armed) = (key, at, decision == Plan::Later);
         }
     }
-    assert_eq!(seen, [Plan::Now, Plan::Later, Plan::Later, Plan::Later, Plan::Later]);
+    assert_eq!(
+        seen,
+        [
+            Plan::Now,
+            Plan::Later,
+            Plan::Later,
+            Plan::Later,
+            Plan::Later
+        ]
+    );
     assert_eq!(settle::plan(100, 90, 120, "e", "e", true), Plan::Same);
 }
 

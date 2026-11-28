@@ -1,10 +1,10 @@
 // Work descriptions stay beside their jobs so a retry retains the original arguments and selection.
-use flea::bytename::ExactText as _;
 use super::archive::Formats;
 use super::collide::Policy;
 use super::menu_actions::Selected;
 use super::opsreq::OpMsg;
 use super::undo::ItemIdentity;
+use flea::bytename::ExactText as _;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
@@ -166,9 +166,19 @@ impl Work {
 
     pub fn failed_line(&self, id: usize, total: usize, error: &str) -> String {
         match self {
-            Self::Transfer { .. } => {
-                super::opsreq::transferdone_line(id, crate::backend::opsreq::TransferCounts { ok: 0, failed: total, skipped: 0 }, false, &[], false, error, &[])
-            }
+            Self::Transfer { .. } => super::opsreq::transferdone_line(
+                id,
+                crate::backend::opsreq::TransferCounts {
+                    ok: 0,
+                    failed: total,
+                    skipped: 0,
+                },
+                false,
+                &[],
+                false,
+                error,
+                &[],
+            ),
             Self::Archive { .. } => super::archivereq::archivedone_line(id, false, true, error),
             _ => String::new(),
         }
@@ -180,9 +190,19 @@ impl Work {
                 r#"{{"t":"rclonesent","id":{},"requestId":{},"ok":false,"cancelled":true,"check":"none","receipt":"","note":"","error":""}}"#,
                 id, send.request
             ),
-            Self::Transfer { .. } => {
-                super::opsreq::transferdone_line(id, crate::backend::opsreq::TransferCounts { ok: 0, failed: 0, skipped: total }, true, &[], false, "", &[])
-            }
+            Self::Transfer { .. } => super::opsreq::transferdone_line(
+                id,
+                crate::backend::opsreq::TransferCounts {
+                    ok: 0,
+                    failed: 0,
+                    skipped: total,
+                },
+                true,
+                &[],
+                false,
+                "",
+                &[],
+            ),
             Self::Archive { compressing, .. } => super::archivereq::archivedone_line(
                 id,
                 false,
@@ -193,7 +213,11 @@ impl Work {
                     "cancelled"
                 },
             ),
-            Self::Send { request, airdrop: true, .. } => airdropsend::sent_line(*request, "cancelled", ""),
+            Self::Send {
+                request,
+                airdrop: true,
+                ..
+            } => airdropsend::sent_line(*request, "cancelled", ""),
             Self::Send { request, .. } => format!(
                 r#"{{"t":"localsendsent","id":{},"ok":false,"reason":"Send cancelled."}}"#,
                 request
@@ -227,7 +251,11 @@ impl Work {
                         dest,
                         cancel,
                         tx,
-                        crate::backend::opsreq::TransferChecks { selection, destination, collision: policy },
+                        crate::backend::opsreq::TransferChecks {
+                            selection,
+                            destination,
+                            collision: policy,
+                        },
                     )
                 });
             }
@@ -267,7 +295,13 @@ impl Work {
                     let line = super::archivereq::archive_line(
                         id,
                         super::archivereq::ArchiveRequest {
-                            compressing, paths, format, archive, dest, password, encrypt_names,
+                            compressing,
+                            paths,
+                            format,
+                            archive,
+                            dest,
+                            password,
+                            encrypt_names,
                         },
                         &formats,
                         Some(&items),

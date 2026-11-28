@@ -107,22 +107,38 @@ impl Scene {
             return Err("a coordinate past the parser's 1e9 mm");
         }
         let n = self.positions.len();
-        if !self.triangles.iter().all(|t| t.iter().all(|&i| (i as usize) < n)) {
+        if !self
+            .triangles
+            .iter()
+            .all(|t| t.iter().all(|&i| (i as usize) < n))
+        {
             return Err("an index past the positions");
         }
         if !self.colors.is_empty() && self.colors.len() != self.triangles.len() {
             return Err("colours unlike the triangles");
         }
-        if !self.plates.iter().all(|r| r.start <= r.end && r.end as usize <= self.triangles.len()) {
+        if !self
+            .plates
+            .iter()
+            .all(|r| r.start <= r.end && r.end as usize <= self.triangles.len())
+        {
             return Err("a plate past the triangles");
         }
         if !self.segments.iter().all(|s| near(&s.a) && near(&s.b)) {
             return Err("a move past the parser's 1e9 mm");
         }
-        if !self.layers.iter().all(|l| l.segments.start <= l.segments.end && l.segments.end as usize <= self.segments.len() && l.z.is_finite()) {
+        if !self.layers.iter().all(|l| {
+            l.segments.start <= l.segments.end
+                && l.segments.end as usize <= self.segments.len()
+                && l.z.is_finite()
+        }) {
             return Err("a layer past the moves");
         }
-        if !self.layers.windows(2).all(|w| w[0].segments.end <= w[1].segments.start) {
+        if !self
+            .layers
+            .windows(2)
+            .all(|w| w[0].segments.end <= w[1].segments.start)
+        {
             return Err("layers out of order");
         }
         match self.bed {
@@ -164,20 +180,35 @@ pub fn plate_rect(lo: V3, hi: V3, bed: Option<[f32; 2]>, offset: [f32; 2]) -> Pl
     match bed {
         Some([w, h]) => {
             let (x0, y0) = (-offset[0], -offset[1]);
-            let inside = lo[0] >= x0 - 0.5 && lo[1] >= y0 - 0.5 && hi[0] <= x0 + w + 0.5 && hi[1] <= y0 + h + 0.5;
+            let inside = lo[0] >= x0 - 0.5
+                && lo[1] >= y0 - 0.5
+                && hi[0] <= x0 + w + 0.5
+                && hi[1] <= y0 + h + 0.5;
             if inside {
                 PlateRect { x: x0, y: y0, w, h }
             } else {
                 let (cx, cy) = ((lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2.);
-                PlateRect { x: cx - w / 2., y: cy - h / 2., w, h }
+                PlateRect {
+                    x: cx - w / 2.,
+                    y: cy - h / 2.,
+                    w,
+                    h,
+                }
             }
         }
-        None => PlateRect { x: lo[0] - margin, y: lo[1] - margin, w: hi[0] - lo[0] + 2. * margin, h: hi[1] - lo[1] + 2. * margin },
+        None => PlateRect {
+            x: lo[0] - margin,
+            y: lo[1] - margin,
+            w: hi[0] - lo[0] + 2. * margin,
+            h: hi[1] - lo[1] + 2. * margin,
+        },
     }
 }
 
 /// The printer's plate from slicer metadata: PrusaSlicer `bed_shape`, Bambu and Orca `printable_area`, Cura's machine size, sample input ("bed_shape", "0x0,250x0,250x210,0x210") answers [250, 210]; a side past 10 m answers None.
-pub fn bed_from_metadata<'a>(metadata: impl IntoIterator<Item = (&'a str, &'a str)>) -> Option<[f32; 2]> {
+pub fn bed_from_metadata<'a>(
+    metadata: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Option<[f32; 2]> {
     let (mut width, mut depth) = (None, None);
     for (key, value) in metadata {
         match key {
@@ -192,7 +223,9 @@ pub fn bed_from_metadata<'a>(metadata: impl IntoIterator<Item = (&'a str, &'a st
         }
     }
     match (width, depth) {
-        (Some(w), Some(d)) if w > 0. && d > 0. && w <= MAX_BED_MM && d <= MAX_BED_MM => Some([w, d]),
+        (Some(w), Some(d)) if w > 0. && d > 0. && w <= MAX_BED_MM && d <= MAX_BED_MM => {
+            Some([w, d])
+        }
         _ => None,
     }
 }
@@ -260,7 +293,8 @@ pub fn edges(scene: &Scene, plate: usize) -> Vec<Edge> {
     let mut out: Vec<Edge> = faces
         .into_values()
         .map(|(i, j, f1, f2, count)| {
-            let feature = count != 2 || dot(scene.normal(f1 as usize), scene.normal(f2 as usize)) < limit;
+            let feature =
+                count != 2 || dot(scene.normal(f1 as usize), scene.normal(f2 as usize)) < limit;
             Edge {
                 a: scene.positions[i as usize],
                 b: scene.positions[j as usize],
@@ -286,12 +320,19 @@ pub fn decimate(scene: &Scene, plate: usize, target: usize) -> Scene {
     let Some((lo, hi)) = scene.bounds(plate) else {
         return plate_only(scene, plate);
     };
-    let span = (0..3).map(|i| hi[i] - lo[i]).fold(0f32, f32::max).max(f32::EPSILON);
+    let span = (0..3)
+        .map(|i| hi[i] - lo[i])
+        .fold(0f32, f32::max)
+        .max(f32::EPSILON);
     let mut cells = ((target as f32).sqrt() * 1.5).max(2.);
     loop {
         let out = cluster(scene, range.clone(), lo, span / cells);
         if out.triangles.len() <= target || cells <= 2. {
-            return Scene { bed: scene.bed, offset: scene.offset, ..out };
+            return Scene {
+                bed: scene.bed,
+                offset: scene.offset,
+                ..out
+            };
         }
         cells = (cells * 0.7).floor().max(2.);
     }
@@ -310,10 +351,12 @@ fn plate_only(scene: &Scene, plate: usize) -> Scene {
                 let i = i as usize;
                 if remap[i] == u32::MAX {
                     let p = scene.positions[i];
-                    remap[i] = *weld.entry(p.map(|c| if c == 0. { 0 } else { c.to_bits() })).or_insert_with(|| {
-                        positions.push(p);
-                        (positions.len() - 1) as u32
-                    });
+                    remap[i] = *weld
+                        .entry(p.map(|c| if c == 0. { 0 } else { c.to_bits() }))
+                        .or_insert_with(|| {
+                            positions.push(p);
+                            (positions.len() - 1) as u32
+                        });
                 }
                 remap[i]
             })
@@ -322,7 +365,11 @@ fn plate_only(scene: &Scene, plate: usize) -> Scene {
     Scene {
         positions,
         triangles,
-        colors: if scene.colors.is_empty() { Vec::new() } else { scene.colors[range].to_vec() },
+        colors: if scene.colors.is_empty() {
+            Vec::new()
+        } else {
+            scene.colors[range].to_vec()
+        },
         plates: Vec::new(),
         segments: Vec::new(),
         layers: Vec::new(),
@@ -365,5 +412,10 @@ fn cluster(scene: &Scene, range: Range<usize>, lo: V3, cell: f32) -> Scene {
             colors.push(scene.colors[t]);
         }
     }
-    Scene { positions, triangles, colors, ..Scene::default() }
+    Scene {
+        positions,
+        triangles,
+        colors,
+        ..Scene::default()
+    }
 }

@@ -3,6 +3,42 @@ use super::*;
 use crate::columns::peeks::{Lens, Peeked};
 
 #[gpui::test]
+fn uish_split_path_title_edits_the_path_belonging_to_that_pane(cx: &mut TestAppContext) {
+    for (side, expected) in [(0, "/files"), (1, "/right")] {
+        let handle = open(cx);
+        let path = edit(cx, handle, |shell, _, cx| {
+            shell.chrome.view.as_ref().unwrap().read(cx).path.clone()
+        });
+        edit(cx, handle, |shell, window, cx| {
+            shell.focus_pane(side, cx);
+            path.update(cx, |path, cx| path.open_at(side + 1, window, cx));
+        });
+        frame(cx, handle);
+        edit(cx, handle, |_, _, cx| {
+            path.read_with(cx, |path, _| {
+                assert!(
+                    path.entry.editing,
+                    "side={side}, slot={}, entry={:?}",
+                    path.editing_slot, path.entry.text
+                );
+                assert_eq!(path.editing_slot, side + 1);
+                assert_eq!(path.inputs.side, side);
+                assert_eq!(path.entry.text, format!("{expected}/"));
+                let field = path.paint.borrow().frame.expect("pane title field painted");
+                assert!(
+                    f32::from(field.origin.y) > 20.,
+                    "the active field must be painted in the pane title, not chrome: {field:?}"
+                );
+            });
+        });
+        edit(cx, handle, |_, _, cx| {
+            path.update(cx, |path, cx| path.close(cx))
+        });
+        frame(cx, handle);
+    }
+}
+
+#[gpui::test]
 fn uish_misc_mounted_address_field_commits_batched_text_and_enter(cx: &mut TestAppContext) {
     let handle = open(cx);
     let stroke = |cx: &mut TestAppContext, text: &str| {

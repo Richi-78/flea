@@ -19,20 +19,32 @@ const TEST_WAIT_MS: u32 = 5000;
 type StartEvents = Arc<Mutex<Vec<(&'static str, ThreadId)>>>;
 
 fn record_start_event(events: &StartEvents, event: &'static str) {
-    events.lock().unwrap().push((event, std::thread::current().id()));
+    events
+        .lock()
+        .unwrap()
+        .push((event, std::thread::current().id()));
 }
 
 fn assert_serial_starts(events: &StartEvents) -> ThreadId {
     let events = events.lock().unwrap();
     let names: Vec<_> = events.iter().map(|event| event.0).collect();
-    assert_eq!(names, ["first start", "first end", "second start", "second end"]);
+    assert_eq!(
+        names,
+        ["first start", "first end", "second start", "second end"]
+    );
     let worker = events.first().expect("a recorded start").1;
-    assert!(events.iter().all(|event| event.1 == worker), "one queue must run every start on one thread: {:?}", *events);
+    assert!(
+        events.iter().all(|event| event.1 == worker),
+        "one queue must run every start on one thread: {:?}",
+        *events
+    );
     worker
 }
 
 fn clip_line(message: OpMsg) -> String {
-    let OpMsg::Meta { line } = message else { panic!("a clip line") };
+    let OpMsg::Meta { line } = message else {
+        panic!("a clip line")
+    };
     line
 }
 
@@ -48,7 +60,10 @@ fn fake_compositor(tag: &str) -> (TestDir, PathBuf, Receiver<()>, Sender<()>, Jo
         let mut conn = Conn::over(OwnedFd::from(stream));
         // Both handshake requests are read, so closing later ends the stream cleanly, never with a reset.
         for opcode in [DISPLAY_GET_REGISTRY, DISPLAY_SYNC] {
-            let event = conn.next_raw(TEST_WAIT_MS).unwrap().expect("a handshake request");
+            let event = conn
+                .next_raw(TEST_WAIT_MS)
+                .unwrap()
+                .expect("a handshake request");
             assert_eq!((event.sender, event.opcode), (DISPLAY, opcode));
         }
         accepted_tx.send(()).unwrap();
@@ -71,33 +86,48 @@ fn a_request_runs_beside_the_loop_that_made_it() {
     // The work is parked until released here, so a call that ran it inline would never reach this line.
     running.recv_timeout(TEST_WATCHDOG).unwrap();
     release.send(()).unwrap();
-    assert_eq!(field_str(&clip_line(result.recv_timeout(TEST_WATCHDOG).unwrap()), "op").as_deref(), Some("clear"));
+    assert_eq!(
+        field_str(
+            &clip_line(result.recv_timeout(TEST_WATCHDOG).unwrap()),
+            "op"
+        )
+        .as_deref(),
+        Some("clear")
+    );
 }
 
 #[test]
 fn a_silent_set_owner_never_holds_the_request_loop_and_still_refuses() {
     let queue = SetQueue::new();
     let dir = TestDir::new("clip-set-silent");
-    let script = dir.script("owner", "#!/bin/sh\ncat >/dev/null\nprintf 'payload-read\\n'\nexec tail -f /dev/null\n");
+    let script = dir.script(
+        "owner",
+        "#!/bin/sh\ncat >/dev/null\nprintf 'payload-read\\n'\nexec tail -f /dev/null\n",
+    );
     let (replies, result) = channel();
     let (entered, running) = channel();
     let (release, proceed) = channel();
     let (returned, free) = channel();
     let caller = std::thread::spawn(move || {
-        queue.start(replies, move || own::spawn_owner_with(&script, "copy", &["/tmp/a".into()], |rx| {
-            let read = rx.recv_timeout(TEST_WATCHDOG).unwrap();
-            assert_eq!(read.1.trim_end(), "payload-read");
-            entered.send(()).unwrap();
-            proceed.recv_timeout(TEST_HOLD_WATCHDOG).unwrap();
-            Err(RecvTimeoutError::Timeout)
-        }));
+        queue.start(replies, move || {
+            own::spawn_owner_with(&script, "copy", &["/tmp/a".into()], |rx| {
+                let read = rx.recv_timeout(TEST_WATCHDOG).unwrap();
+                assert_eq!(read.1.trim_end(), "payload-read");
+                entered.send(()).unwrap();
+                proceed.recv_timeout(TEST_HOLD_WATCHDOG).unwrap();
+                Err(RecvTimeoutError::Timeout)
+            })
+        });
         returned.send(()).unwrap();
     });
     running.recv_timeout(TEST_WATCHDOG).unwrap();
     let request_returned = free.recv_timeout(TEST_WATCHDOG);
     release.send(()).ok();
     caller.join().unwrap();
-    assert!(request_returned.is_ok(), "request_set must return while the silent owner is still awaiting ready");
+    assert!(
+        request_returned.is_ok(),
+        "request_set must return while the silent owner is still awaiting ready"
+    );
     let line = clip_line(result.recv_timeout(TEST_WATCHDOG).unwrap());
     assert!(line.contains(r#""ok":false"#));
     assert!(line.contains("the clipboard owner did not answer"));
@@ -108,18 +138,27 @@ fn a_hung_compositor_gets_a_refusal_once_it_lets_go() {
     let (_dir, sock, accepted, release, compositor) = fake_compositor("clip-clear-hang");
     let queue = SetQueue::new();
     let (replies, result) = channel();
-    queue.clear(replies, move || clear_line("", &["/tmp/a.txt".to_string()], Some(&sock)));
+    queue.clear(replies, move || {
+        clear_line("", &["/tmp/a.txt".to_string()], Some(&sock))
+    });
     accepted.recv_timeout(TEST_WATCHDOG).unwrap();
     release.send(()).unwrap();
     let line = clip_line(result.recv_timeout(TEST_WATCHDOG).unwrap());
     compositor.join().unwrap();
     assert!(line.contains(r#""ok":false"#), "{}", line);
-    assert_eq!(field_str(&line, "error").as_deref(), Some("the compositor closed the connection"));
+    assert_eq!(
+        field_str(&line, "error").as_deref(),
+        Some("the compositor closed the connection")
+    );
 }
 
 #[test]
 fn a_watch_starts_once_and_the_second_is_silent() {
-    use crate::backend::{dirsizeworker::Worker, listing::Listing, state::{Held, State}};
+    use crate::backend::{
+        dirsizeworker::Worker,
+        listing::Listing,
+        state::{Held, State},
+    };
     // A socket nobody listens on, so the thread ends after one honest error line and the channel closes with it.
     let dir = TestDir::new("clip-watch-no-compositor");
     let missing = dir.join("no-compositor");
@@ -133,7 +172,8 @@ fn a_watch_starts_once_and_the_second_is_silent() {
         listing: Listing::new(),
         base: Default::default(),
         asked: Vec::new(),
-        thumb_mtimes: Default::default(), thumb_replies: Default::default(),
+        thumb_mtimes: Default::default(),
+        thumb_replies: Default::default(),
         trash_asked: Vec::new(),
         outstanding: 0,
         deferred: Default::default(),
@@ -158,7 +198,11 @@ fn a_watch_starts_once_and_the_second_is_silent() {
     for m in rx.iter() {
         let line = clip_line(m);
         assert!(line.contains(r#""op":"changed""#));
-        assert!(line.contains(&missing.display().to_string()), "the error names the socket the request passed: {}", line);
+        assert!(
+            line.contains(&missing.display().to_string()),
+            "the error names the socket the request passed: {}",
+            line
+        );
         lines += 1;
     }
     assert_eq!(lines, 1, "one watcher means one error line, never two");
@@ -192,7 +236,10 @@ fn sets_start_and_answer_in_request_order() {
         Ok("second".into())
     });
     release.send(()).unwrap();
-    let first = second_running.recv_timeout(TEST_WATCHDOG).unwrap().expect("the first set already answered before the second start");
+    let first = second_running
+        .recv_timeout(TEST_WATCHDOG)
+        .unwrap()
+        .expect("the first set already answered before the second start");
     assert_eq!(field_str(&first, "token").as_deref(), Some("first"));
     let second = clip_line(result.lock().unwrap().recv_timeout(TEST_WATCHDOG).unwrap());
     assert_eq!(field_str(&second, "token").as_deref(), Some("second"));
@@ -223,7 +270,9 @@ fn a_clear_waits_for_the_held_set_to_answer() {
     running.recv_timeout(TEST_WATCHDOG).unwrap();
     queue.clear(clear_replies, move || {
         record_start_event(&clear_events, "second start");
-        observed.send(set_result.lock().unwrap().try_recv().map(clip_line)).unwrap();
+        observed
+            .send(set_result.lock().unwrap().try_recv().map(clip_line))
+            .unwrap();
         let line = clear_line("", &[], None);
         record_start_event(&clear_events, "second end");
         line
@@ -232,7 +281,10 @@ fn a_clear_waits_for_the_held_set_to_answer() {
     finished.recv_timeout(TEST_WATCHDOG).unwrap();
     let clear = clip_line(clear_result.recv_timeout(TEST_WATCHDOG).unwrap());
     assert_serial_starts(&events);
-    let set = first_reply.recv_timeout(TEST_WATCHDOG).unwrap().expect("the set must answer before clear starts");
+    let set = first_reply
+        .recv_timeout(TEST_WATCHDOG)
+        .unwrap()
+        .expect("the set must answer before clear starts");
     assert_eq!(field_str(&set, "token").as_deref(), Some("held"));
     assert_eq!(field_str(&clear, "op").as_deref(), Some("clear"));
 }
@@ -242,12 +294,18 @@ fn a_silent_compositor_clear_reports_the_timeout() {
     let (_dir, sock, _accepted, release, compositor) = fake_compositor("clip-clear-timeout");
     let queue = SetQueue::new();
     let (replies, result) = channel();
-    queue.clear(replies, move || clear_line("", &["/tmp/a.txt".into()], Some(&sock)));
+    queue.clear(replies, move || {
+        clear_line("", &["/tmp/a.txt".into()], Some(&sock))
+    });
     let line = clip_line(result.recv_timeout(TEST_HOLD_WATCHDOG).unwrap());
     release.send(()).unwrap();
     compositor.join().unwrap();
     assert!(line.contains(r#""ok":false"#), "{}", line);
-    assert!(line.contains("the compositor timed out waiting for a message"), "{}", line);
+    assert!(
+        line.contains("the compositor timed out waiting for a message"),
+        "{}",
+        line
+    );
 }
 
 #[test]
@@ -300,13 +358,24 @@ fn independent_set_queues_do_not_block_each_other() {
     let independent = free_result.recv_timeout(TEST_WATCHDOG);
     let independent_second = free_result.recv_timeout(TEST_WATCHDOG);
     release.send(()).unwrap();
-    let line = clip_line(independent.expect("an independent queue must answer while another queue is held"));
+    let line = clip_line(
+        independent.expect("an independent queue must answer while another queue is held"),
+    );
     assert_eq!(field_str(&line, "token").as_deref(), Some("independent"));
-    let line = clip_line(independent_second.expect("both independent starts must finish before the held queue is released"));
-    assert_eq!(field_str(&line, "token").as_deref(), Some("independent-second"));
+    let line = clip_line(
+        independent_second
+            .expect("both independent starts must finish before the held queue is released"),
+    );
+    assert_eq!(
+        field_str(&line, "token").as_deref(),
+        Some("independent-second")
+    );
     held_result.recv_timeout(TEST_WATCHDOG).unwrap();
     held_result.recv_timeout(TEST_WATCHDOG).unwrap();
-    assert_ne!(assert_serial_starts(&held_events), assert_serial_starts(&free_events));
+    assert_ne!(
+        assert_serial_starts(&held_events),
+        assert_serial_starts(&free_events)
+    );
 }
 
 #[test]
@@ -316,14 +385,32 @@ fn a_panicking_start_is_refused_and_the_next_set_still_answers() {
     queue.start(replies.clone(), || panic!("test owner start failed"));
     queue.clear(replies.clone(), || panic!("test clear failed"));
     queue.start(replies, || Ok("second".into()));
-    let first = clip_line(result.recv_timeout(TEST_WATCHDOG).expect("a panicking start must still answer"));
+    let first = clip_line(
+        result
+            .recv_timeout(TEST_WATCHDOG)
+            .expect("a panicking start must still answer"),
+    );
     assert!(first.contains(r#""ok":false"#));
-    assert_eq!(field_str(&first, "error").as_deref(), Some("the clipboard owner start panicked"));
-    let clear = clip_line(result.recv_timeout(TEST_WATCHDOG).expect("a panicking clear must still answer"));
+    assert_eq!(
+        field_str(&first, "error").as_deref(),
+        Some("the clipboard owner start panicked")
+    );
+    let clear = clip_line(
+        result
+            .recv_timeout(TEST_WATCHDOG)
+            .expect("a panicking clear must still answer"),
+    );
     assert_eq!(field_str(&clear, "op").as_deref(), Some("clear"));
     assert!(clear.contains(r#""ok":false"#));
-    assert_eq!(field_str(&clear, "error").as_deref(), Some("the clipboard clear start panicked"));
-    let second = clip_line(result.recv_timeout(TEST_WATCHDOG).expect("the next set must still answer"));
+    assert_eq!(
+        field_str(&clear, "error").as_deref(),
+        Some("the clipboard clear start panicked")
+    );
+    let second = clip_line(
+        result
+            .recv_timeout(TEST_WATCHDOG)
+            .expect("the next set must still answer"),
+    );
     assert!(second.contains(r#""ok":true"#));
     assert_eq!(field_str(&second, "token").as_deref(), Some("second"));
 }
@@ -334,13 +421,21 @@ fn a_stopped_set_worker_keeps_its_refusal() {
     drop(worker);
     let queue = SetQueue { sets };
     let (replies, result) = channel();
-    queue.start(replies.clone(), || panic!("a stopped worker must not start an owner"));
+    queue.start(replies.clone(), || {
+        panic!("a stopped worker must not start an owner")
+    });
     queue.clear(replies, || panic!("a stopped worker must not clear"));
     let line = clip_line(result.recv_timeout(TEST_WATCHDOG).unwrap());
     assert!(line.contains(r#""ok":false"#));
-    assert_eq!(field_str(&line, "error").as_deref(), Some("the clipboard set worker stopped"));
+    assert_eq!(
+        field_str(&line, "error").as_deref(),
+        Some("the clipboard set worker stopped")
+    );
     let line = clip_line(result.recv_timeout(TEST_WATCHDOG).unwrap());
     assert_eq!(field_str(&line, "op").as_deref(), Some("clear"));
     assert!(line.contains(r#""ok":false"#));
-    assert_eq!(field_str(&line, "error").as_deref(), Some("the clipboard clear worker stopped"));
+    assert_eq!(
+        field_str(&line, "error").as_deref(),
+        Some("the clipboard clear worker stopped")
+    );
 }

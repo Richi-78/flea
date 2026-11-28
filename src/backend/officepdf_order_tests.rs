@@ -11,18 +11,30 @@ fn print_and_export_jobs_are_not_replaced_by_later_previews() {
     assert_eq!(r.ask(1, &gate), converting_line(1));
     let service = Arc::clone(&r.svc);
     let source = required.clone();
-    let fetch = std::thread::spawn(move || service.fetch(&source, Arc::new(AtomicBool::new(false))));
+    let fetch =
+        std::thread::spawn(move || service.fetch(&source, Arc::new(AtomicBool::new(false))));
     let end = Instant::now() + BOUND;
-    while r.svc.locked().required.is_empty() && Instant::now() < end { std::thread::sleep(Duration::from_millis(5)); }
+    while r.svc.locked().required.is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(r.svc.locked().required.len(), 1);
     assert_eq!(r.ask(2, &preview), converting_line(2));
-    within("the running office conversion is released", move || drop(std::fs::OpenOptions::new().write(true).open(&gate).unwrap()));
+    within("the running office conversion is released", move || {
+        drop(std::fs::OpenOptions::new().write(true).open(&gate).unwrap())
+    });
     let pdf = fetch.join().unwrap().unwrap();
     assert_eq!(pdf, r.svc.store.pdf_path(&Store::key(&required)));
     assert_eq!(std::fs::read(&pdf).unwrap(), b"%PDF-1.4 gated");
-    assert!([r.end(), r.end()].iter().all(|(_, line)| line.contains("ready")));
+    assert!([r.end(), r.end()]
+        .iter()
+        .all(|(_, line)| line.contains("ready")));
     assert_eq!(r.jobs(), 3);
-    assert_eq!(r.svc.fetch(&required, Arc::new(AtomicBool::new(false))).unwrap(), pdf);
+    assert_eq!(
+        r.svc
+            .fetch(&required, Arc::new(AtomicBool::new(false)))
+            .unwrap(),
+        pdf
+    );
     assert_eq!(r.jobs(), 3, "export reuses the preview cache");
 }
 
@@ -36,7 +48,9 @@ fn cancelling_a_required_office_job_does_not_cache_a_failure() {
     let service = Arc::clone(&r.svc);
     let fetch = std::thread::spawn(move || service.fetch(&source, stop));
     let end = Instant::now() + BOUND;
-    while r.jobs() == 0 && Instant::now() < end { std::thread::sleep(Duration::from_millis(5)); }
+    while r.jobs() == 0 && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(r.jobs(), 1);
     cancel.store(true, Ordering::Relaxed);
     assert_eq!(fetch.join().unwrap().unwrap_err(), "cancelled");
@@ -52,7 +66,10 @@ fn an_older_request_that_finishes_its_probe_last_is_replaced_and_the_newer_stays
     // The second probe to start is the older request's, and it waits here.
     Arc::get_mut(&mut r.svc).unwrap().resolve = Box::new(move || {
         if seen.fetch_add(1, Ordering::SeqCst) == 1 {
-            let _ = gate_rx.lock().unwrap().recv_timeout(Duration::from_secs(10));
+            let _ = gate_rx
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(10));
         }
         Some("/usr/bin/sh".to_string())
     });
@@ -65,16 +82,28 @@ fn an_older_request_that_finishes_its_probe_last_is_replaced_and_the_newer_stays
         std::thread::sleep(Duration::from_millis(5));
     }
     r.svc.start(3, 3, newer, false, None, r.tx.clone());
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(3)));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(3))
+    );
     open_tx.send(()).unwrap();
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(2)));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(2))
+    );
     let (reg, line) = r.end();
-    assert!(reg == 2 && line.contains(r#""state":"failed""#) && line.contains("replaced"), "the older request is the replaced one: {reg} {line}");
-    within("the gate opens", move || drop(std::fs::OpenOptions::new().write(true).open(&gate).unwrap()));
+    assert!(
+        reg == 2 && line.contains(r#""state":"failed""#) && line.contains("replaced"),
+        "the older request is the replaced one: {reg} {line}"
+    );
+    within("the gate opens", move || {
+        drop(std::fs::OpenOptions::new().write(true).open(&gate).unwrap())
+    });
     let mut ends = vec![r.end(), r.end()];
     ends.sort();
     assert_eq!(ends.iter().map(|e| e.0).collect::<Vec<_>>(), vec![1, 3]);
-    assert!(ends.iter().all(|e| e.1.contains(r#""state":"ready""#)), "{ends:?}");
+    assert!(
+        ends.iter().all(|e| e.1.contains(r#""state":"ready""#)),
+        "{ends:?}"
+    );
     assert_eq!(r.jobs(), 2, "the older request never ran");
 }
 
@@ -86,25 +115,52 @@ fn a_request_older_than_the_running_job_is_dropped_and_never_converts() {
     mkfifo(&gate);
     let (stale, fresh) = (d.file("stale.docx", "s"), d.file("fresh.docx", "f"));
     r.svc.request(1, 1, 2, &gate, false, None, &r.tx);
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(1)));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(1))
+    );
     while r.jobs() == 0 {
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert!(r.svc.locked().queued.is_none(), "the newer job left the queue and runs");
+    assert!(
+        r.svc.locked().queued.is_none(),
+        "the newer job left the queue and runs"
+    );
     r.svc.request(2, 2, 1, &stale, false, None, &r.tx);
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(2)));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(2))
+    );
     let (reg, line) = r.end();
-    assert!(reg == 2 && line.contains(r#""state":"failed""#) && line.contains("replaced"), "the older request is answered replaced: {reg} {line}");
-    assert!(r.svc.locked().queued.is_none(), "an older request is never queued");
+    assert!(
+        reg == 2 && line.contains(r#""state":"failed""#) && line.contains("replaced"),
+        "the older request is answered replaced: {reg} {line}"
+    );
+    assert!(
+        r.svc.locked().queued.is_none(),
+        "an older request is never queued"
+    );
     r.svc.request(3, 3, 3, &fresh, false, None, &r.tx);
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(3)));
-    within("the gate opens", move || drop(std::fs::OpenOptions::new().write(true).open(&gate).unwrap()));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(3))
+    );
+    within("the gate opens", move || {
+        drop(std::fs::OpenOptions::new().write(true).open(&gate).unwrap())
+    });
     let mut ends = vec![r.end(), r.end()];
     ends.sort();
     assert_eq!(ends.iter().map(|e| e.0).collect::<Vec<_>>(), vec![1, 3]);
-    assert!(ends.iter().all(|e| e.1.contains(r#""state":"ready""#)), "{ends:?}");
-    assert_eq!(r.jobs(), 2, "the older request never ran, the newer one did");
-    assert!(r.svc.locked().running.is_none(), "the running waiters are cleared when the work ends");
+    assert!(
+        ends.iter().all(|e| e.1.contains(r#""state":"ready""#)),
+        "{ends:?}"
+    );
+    assert_eq!(
+        r.jobs(),
+        2,
+        "the older request never ran, the newer one did"
+    );
+    assert!(
+        r.svc.locked().running.is_none(),
+        "the running waiters are cleared when the work ends"
+    );
 }
 
 #[test]
@@ -113,16 +169,26 @@ fn an_older_request_whose_probe_lands_after_the_newer_job_finished_starts_no_con
     let r = rig(&d, MAKE_PDF, CONVERT_TIMEOUT);
     let (late, fresh) = (d.file("late.docx", "l"), d.file("fresh.docx", "f"));
     r.svc.request(1, 1, 2, &fresh, false, None, &r.tx);
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(1)));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(1))
+    );
     let (reg, line) = r.end();
-    assert!(reg == 1 && line.contains(r#""state":"ready""#), "the newer job finished: {reg} {line}");
+    assert!(
+        reg == 1 && line.contains(r#""state":"ready""#),
+        "the newer job finished: {reg} {line}"
+    );
     while r.svc.locked().running.is_some() {
         std::thread::sleep(Duration::from_millis(5));
     }
     r.svc.request(2, 2, 1, &late, false, None, &r.tx);
-    assert!(matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(2)));
+    assert!(
+        matches!(r.rx.recv_timeout(BOUND), Ok(OpMsg::Meta { line }) if line == converting_line(2))
+    );
     let (reg, line) = r.end();
-    assert!(reg == 2 && line.contains(r#""state":"failed""#) && line.contains("replaced"), "the late older request is answered replaced: {reg} {line}");
+    assert!(
+        reg == 2 && line.contains(r#""state":"failed""#) && line.contains("replaced"),
+        "the late older request is answered replaced: {reg} {line}"
+    );
     assert_eq!(r.jobs(), 1, "the late older request started no conversion");
 }
 
@@ -136,12 +202,31 @@ fn the_conversion_takes_the_canonical_input_the_probe_resolved() {
     let seen = Arc::clone(&inputs);
     let build: Build = Box::new(move |_, _, input, out| {
         seen.lock().unwrap().push(input.to_path_buf());
-        ["/usr/bin/sh", "-c", MAKE_PDF, "sh", &input.to_string_lossy(), &out.to_string_lossy()].iter().map(|s| s.to_string()).collect()
+        [
+            "/usr/bin/sh",
+            "-c",
+            MAKE_PDF,
+            "sh",
+            &input.to_string_lossy(),
+            &out.to_string_lossy(),
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
     });
-    r.svc = Arc::new(Service::new(Store::new(&r.cache), Box::new(|| Some("/usr/bin/sh".to_string())), build, Box::new(unjailed), CONVERT_TIMEOUT));
+    r.svc = Arc::new(Service::new(
+        Store::new(&r.cache),
+        Box::new(|| Some("/usr/bin/sh".to_string())),
+        build,
+        Box::new(unjailed),
+        CONVERT_TIMEOUT,
+    ));
     r.ask(1, &link);
     r.end();
-    assert_eq!(*inputs.lock().unwrap(), vec![std::fs::canonicalize(&real).unwrap()]);
+    assert_eq!(
+        *inputs.lock().unwrap(),
+        vec![std::fs::canonicalize(&real).unwrap()]
+    );
 }
 
 #[test]
@@ -149,8 +234,22 @@ fn the_conversion_makes_no_path_call_of_its_own() {
     let d = TestDir::new("officepdf-no-path-call");
     let r = rig(&d, MAKE_PDF, CONVERT_TIMEOUT);
     let absent = d.join("resolved-by-the-probe.docx");
-    let job = Job { key: "k".repeat(KEY_HEX_CHARS), program: "/usr/bin/sh".into(), input: absent, mtime: SystemTime::UNIX_EPOCH, seq: 0, waiters: Vec::new(), required: false, sheets: false, head: None, cancel: None };
-    assert!(r.svc.convert(&job).is_ok(), "an input the job already carries needs no second resolve");
+    let job = Job {
+        key: "k".repeat(KEY_HEX_CHARS),
+        program: "/usr/bin/sh".into(),
+        input: absent,
+        mtime: SystemTime::UNIX_EPOCH,
+        seq: 0,
+        waiters: Vec::new(),
+        required: false,
+        sheets: false,
+        head: None,
+        cancel: None,
+    };
+    assert!(
+        r.svc.convert(&job).is_ok(),
+        "an input the job already carries needs no second resolve"
+    );
     assert_eq!(r.jobs(), 1);
 }
 

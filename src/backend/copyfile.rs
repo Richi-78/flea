@@ -16,14 +16,14 @@ const FOUR_GIB: u64 = 4 * 1024 * 1024 * 1024;
 const EXDEV: i32 = 18;
 // st_blocks counts 512-byte units whatever the filesystem block size.
 const BLOCK_BYTES: u64 = 512;
-use crate::oflags::{O_DIRECTORY, O_NOFOLLOW};
 use super::archivefree::format_size;
-use super::unheld::Kind;
-use super::copystage::{Folder, Stage};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::os::unix::io::AsRawFd;
 #[cfg(test)]
 use super::copyread::CHUNK;
+use super::copystage::{Folder, Stage};
+use super::unheld::Kind;
+use crate::oflags::{O_DIRECTORY, O_NOFOLLOW};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::io::AsRawFd;
 
 // What a copy reports as it runs; a directory has no total without a sweep, so it reports 0 and renders indeterminate.
 pub struct Progress<'a> {
@@ -69,7 +69,10 @@ pub struct At<'a> {
 }
 
 fn here(path: &Path) -> At<'_> {
-    At { at: path, named: path }
+    At {
+        at: path,
+        named: path,
+    }
 }
 
 // Copies one regular file, creating the destination exclusively so an existing file is never destroyed.
@@ -79,7 +82,13 @@ pub fn copy_file(src: &Path, dst: &Path, total: u64, p: &mut Progress) -> Result
     copy_file_at(here(src), here(dst), total, p, false)
 }
 
-fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) -> Result<(), FleaError> {
+fn copy_file_at(
+    src: At,
+    dst: At,
+    total: u64,
+    p: &mut Progress,
+    inside: bool,
+) -> Result<(), FleaError> {
     // Anything reaching here that is not a regular file was swapped in after copy_any's stat:
     // O_NOFOLLOW refuses a symlink, and regfile's non-blocking open and fstat refuse every other kind.
     let (r, src_meta) = crate::backend::regfile::open_if_regular_with_meta(src.at, O_NOFOLLOW)
@@ -88,7 +97,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
     let dest_magic = match precheck(dst, src_meta.len()) {
         Ok(magic) => magic,
         // The size limit belongs to this one file, the free room to the whole drive.
-        Err(refusal) => return Err(if refusal == TOO_BIG { super::unheld::marked(dst.named, refusal) } else { copy_err(dst.named, &refusal) }),
+        Err(refusal) => {
+            return Err(if refusal == TOO_BIG {
+                super::unheld::marked(dst.named, refusal)
+            } else {
+                copy_err(dst.named, &refusal)
+            })
+        }
     };
     // Issue 109: a create takes the umask, so a 0600 source landed 0644 and the copy published what
     // the original kept private. The source's own bits are carried by the create itself, so there is
@@ -100,7 +115,9 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
     // The bytes go to a hidden sibling, which takes the name only once they are whole; see copystage.rs.
     let (stage, mut w) = super::unheld::fault(dst.named, Kind::Entry)
         .and_then(|()| Stage::create(dst.at, dest_magic, mode, inside))
-        .map_err(|e| super::unheld::refused(Kind::Entry, &e, dst, p.tree.is_some().then_some(src.at)))?;
+        .map_err(|e| {
+            super::unheld::refused(Kind::Entry, &e, dst, p.tree.is_some().then_some(src.at))
+        })?;
     #[cfg(test)]
     super::durable::test_log("open-dest");
     // From here the file exists: a cancel discards it, and every other failure goes through left_half_written or publish.
@@ -113,7 +130,9 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
     let mut inflight: Option<(u64, u64)> = None;
     // A file with fewer blocks than its length has holes, which the copy seeks over; a FUSE daemon, or a drive statfs cannot name, may refuse a write past its end, so it takes zeros.
     let holes_kept = dest_magic.is_some_and(|m| m != super::copyread::FUSE_MAGIC);
-    let sparse = holes_kept && std::os::unix::fs::MetadataExt::blocks(&src_meta).saturating_mul(BLOCK_BYTES) < src_meta.len();
+    let sparse = holes_kept
+        && std::os::unix::fs::MetadataExt::blocks(&src_meta).saturating_mul(BLOCK_BYTES)
+            < src_meta.len();
     // The end of the data extent the copy is in; a dense file is one extent and never asks.
     let mut extent_end = if sparse { 0 } else { u64::MAX };
     loop {
@@ -128,14 +147,28 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
                 Ok(Some((start, end))) => {
                     if start > done {
                         if let Err(e) = w.seek(SeekFrom::Start(start)) {
-                            return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+                            return Err(left_half_written(
+                                p,
+                                dst,
+                                &stage,
+                                &w,
+                                from_io("copy", &dst.named.to_string_lossy(), &e),
+                            ));
                         }
                         done = start;
                     }
                     extent_end = end;
                 }
                 Ok(None) => break,
-                Err(e) => return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &src.named.to_string_lossy(), &e))),
+                Err(e) => {
+                    return Err(left_half_written(
+                        p,
+                        dst,
+                        &stage,
+                        &w,
+                        from_io("copy", &src.named.to_string_lossy(), &e),
+                    ))
+                }
             }
         }
         let read = r.read_upto(p.cancel, extent_end - done);
@@ -144,13 +177,27 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
         }
         let n = match read {
             Ok(n) => n,
-            Err(e) => return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &src.named.to_string_lossy(), &e))),
+            Err(e) => {
+                return Err(left_half_written(
+                    p,
+                    dst,
+                    &stage,
+                    &w,
+                    from_io("copy", &src.named.to_string_lossy(), &e),
+                ))
+            }
         };
         if n == 0 {
             break;
         }
         if let Err(e) = write_chunk(&mut w, &r.buffer[..n]) {
-            return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+            return Err(left_half_written(
+                p,
+                dst,
+                &stage,
+                &w,
+                from_io("copy", &dst.named.to_string_lossy(), &e),
+            ));
         }
         #[cfg(test)]
         super::durable::test_log("write-dest");
@@ -182,7 +229,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
                     if let Some(durability) = p.durability.as_mut() {
                         durability.note_file_failed();
                     }
-                    return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+                    return Err(left_half_written(
+                        p,
+                        dst,
+                        &stage,
+                        &w,
+                        from_io("copy", &dst.named.to_string_lossy(), &e),
+                    ));
                 }
                 if let Some((prev_off, prev_len)) = inflight {
                     if let Err(e) = crate::backend::durable::sync_range(&w, prev_off, prev_len) {
@@ -194,7 +247,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
                         if let Some(durability) = p.durability.as_mut() {
                             durability.note_file_failed();
                         }
-                        return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+                        return Err(left_half_written(
+                            p,
+                            dst,
+                            &stage,
+                            &w,
+                            from_io("copy", &dst.named.to_string_lossy(), &e),
+                        ));
                     }
                     confirmed = prev_off + prev_len;
                     let (reported, against) = match p.tree {
@@ -210,7 +269,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
     // A hole at the end has no data to write, so the copy takes the source's length instead.
     if sparse && done < src_meta.len() {
         if let Err(e) = w.set_len(src_meta.len()) {
-            return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+            return Err(left_half_written(
+                p,
+                dst,
+                &stage,
+                &w,
+                from_io("copy", &dst.named.to_string_lossy(), &e),
+            ));
         }
         done = src_meta.len();
         if !durable {
@@ -218,7 +283,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
         }
     }
     if let Err(e) = w.flush() {
-        return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+        return Err(left_half_written(
+            p,
+            dst,
+            &stage,
+            &w,
+            from_io("copy", &dst.named.to_string_lossy(), &e),
+        ));
     }
     // A source another program cut short or rewrote while it was read gives a torn copy, so the copy goes and the item fails.
     if r.changed(&src_meta, src.at) {
@@ -238,7 +309,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
                     if let Some(durability) = p.durability.as_mut() {
                         durability.note_file_failed();
                     }
-                    return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+                    return Err(left_half_written(
+                        p,
+                        dst,
+                        &stage,
+                        &w,
+                        from_io("copy", &dst.named.to_string_lossy(), &e),
+                    ));
                 }
             }
             publish(p, src, dst, &stage)?;
@@ -266,7 +343,13 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
             if let Some(durability) = p.durability.as_mut() {
                 durability.note_file_failed();
             }
-            return Err(left_half_written(p, dst, &stage, &w, from_io("copy", &dst.named.to_string_lossy(), &e)));
+            return Err(left_half_written(
+                p,
+                dst,
+                &stage,
+                &w,
+                from_io("copy", &dst.named.to_string_lossy(), &e),
+            ));
         }
         publish(p, src, dst, &stage)?;
         report_landed(p, dst, done, total);
@@ -281,7 +364,9 @@ fn copy_file_at(src: At, dst: At, total: u64, p: &mut Progress, inside: bool) ->
 
 // gvfs answers fsync and close before a WebDAV upload ends, so the file counts once close succeeds and a fresh stat shows all of it.
 fn land(p: &mut Progress, len: u64, dst: At, w: std::fs::File) -> Result<(), FleaError> {
-    let landed = landed::close_file(w).map_err(landed::Unlanded::Failed).and_then(|()| landed::await_landed(dst.at, len, p.cancel));
+    let landed = landed::close_file(w)
+        .map_err(landed::Unlanded::Failed)
+        .and_then(|()| landed::await_landed(dst.at, len, p.cancel));
     landed.map_err(|e| left_partial(p, dst.named, e.error("copy", dst.named)))
 }
 
@@ -318,14 +403,20 @@ fn write_chunk(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
         let mut fault = v.borrow_mut();
         match fault.as_mut() {
             Some((remaining, errno)) if *remaining == 0 => Some(*errno),
-            Some((remaining, _)) => { *remaining -= 1; None }
+            Some((remaining, _)) => {
+                *remaining -= 1;
+                None
+            }
             None => None,
         }
     }) {
         const PARTIAL_DIVISOR: usize = 2;
         file.write_all(&bytes[..bytes.len() / PARTIAL_DIVISOR])?;
-        return Err(if errno == 0 { std::io::ErrorKind::WriteZero.into() }
-            else { std::io::Error::from_raw_os_error(errno) });
+        return Err(if errno == 0 {
+            std::io::ErrorKind::WriteZero.into()
+        } else {
+            std::io::Error::from_raw_os_error(errno)
+        });
     }
     file.write_all(bytes)
 }
@@ -354,7 +445,11 @@ pub(crate) fn test_fail_write(fault: Option<(usize, i32)>) {
 
 // A file the destination cannot hold is refused before a byte is written; otherwise the magic decides the staging.
 fn precheck(dst: At, size: u64) -> Result<Option<i64>, String> {
-    let name = dst.named.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = dst
+        .named
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_default();
     #[cfg(test)]
     if let Some((free, blocks, magic)) = TEST_PRECHECK.with(|v| *v.borrow()) {
         return refuse_for_size(&name, magic, free, blocks, size).map_or(Ok(magic), Err);
@@ -381,7 +476,13 @@ pub fn test_set_precheck(free: Option<u64>, blocks: Option<u64>, magic: Option<i
 const TOO_BIG: &str = "a file of 4 GiB or more does not fit on a FAT32 drive";
 
 // Sample input: ("a.iso", Some(0x4D44), free, 1, 4 GiB) refuses, ("a.iso", Some(ext4), free, 1, 4 GiB) passes.
-fn refuse_for_size(name: &str, magic: Option<i64>, free: u64, blocks: u64, size: u64) -> Option<String> {
+fn refuse_for_size(
+    name: &str,
+    magic: Option<i64>,
+    free: u64,
+    blocks: u64,
+    size: u64,
+) -> Option<String> {
     if magic == Some(VFAT_MAGIC) && size >= FOUR_GIB {
         return Some(TOO_BIG.to_string());
     }
@@ -390,13 +491,21 @@ fn refuse_for_size(name: &str, magic: Option<i64>, free: u64, blocks: u64, size:
         return None;
     }
     if size > free {
-        return Some(format!("{name} needs {}, and the drive has {} free.", format_size(size), format_size(free)));
+        return Some(format!(
+            "{name} needs {}, and the drive has {} free.",
+            format_size(size),
+            format_size(free)
+        ));
     }
     None
 }
 
 fn copy_err(path: &Path, msg: &str) -> FleaError {
-    FleaError { where_: "copy".to_string(), path: path.to_string_lossy().to_string(), msg: msg.to_string() }
+    FleaError {
+        where_: "copy".to_string(),
+        path: path.to_string_lossy().to_string(),
+        msg: msg.to_string(),
+    }
 }
 
 // The permission bits a copy carries: the source's own, minus anything the umask withholds, and never
@@ -427,7 +536,10 @@ fn keep_mtime(w: &std::fs::File, src_meta: &std::fs::Metadata) {
     use std::os::unix::fs::MetadataExt;
     use std::time::{Duration, UNIX_EPOCH};
     let time = if src_meta.mtime() >= 0 {
-        UNIX_EPOCH.checked_add(Duration::new(src_meta.mtime() as u64, src_meta.mtime_nsec() as u32))
+        UNIX_EPOCH.checked_add(Duration::new(
+            src_meta.mtime() as u64,
+            src_meta.mtime_nsec() as u32,
+        ))
     } else {
         UNIX_EPOCH.checked_sub(Duration::new(src_meta.mtime().unsigned_abs(), 0))
     };
@@ -462,7 +574,13 @@ fn left_partial(p: &mut Progress, dst: &Path, e: FleaError) -> FleaError {
 }
 
 // A hidden sibling goes as a cancel's does; an in-place file or a sibling that would not go stays for the journal.
-fn left_half_written(p: &mut Progress, dst: At, stage: &Stage, w: &std::fs::File, e: FleaError) -> FleaError {
+fn left_half_written(
+    p: &mut Progress,
+    dst: At,
+    stage: &Stage,
+    w: &std::fs::File,
+    e: FleaError,
+) -> FleaError {
     if stage.staged() && stage.discard().is_ok() {
         return e;
     }
@@ -476,14 +594,23 @@ fn left_half_written(p: &mut Progress, dst: At, stage: &Stage, w: &std::fs::File
 
 // A staged folder that failed goes whole, so its name never holds part of a tree; one that will not go is journaled.
 fn drop_folder(p: &mut Progress, dst: At, folder: &Folder, e: FleaError) -> FleaError {
-    let leaf = folder.at().file_name().map(|leaf| dst.named.with_file_name(leaf));
+    let leaf = folder
+        .at()
+        .file_name()
+        .map(|leaf| dst.named.with_file_name(leaf));
     #[cfg(test)]
-    let removed = if STUCK_FOLDER.with(|v| v.replace(false)) { Err(()) } else { remove_tree(folder.at()) };
+    let removed = if STUCK_FOLDER.with(|v| v.replace(false)) {
+        Err(())
+    } else {
+        remove_tree(folder.at())
+    };
     #[cfg(not(test))]
     let removed = remove_tree(folder.at());
     p.partial = removed.err().and(leaf);
     // This folder's own manifest names paths that never existed, so undo judges the sibling whole; a merge keeps its records.
-    if p.partial.is_some() && p.manifest.as_ref().is_some_and(|m| m.root() == dst.named) { p.manifest = None; }
+    if p.partial.is_some() && p.manifest.as_ref().is_some_and(|m| m.root() == dst.named) {
+        p.manifest = None;
+    }
     if let Some(durability) = p.durability.as_mut() {
         durability.forget_tree(dst.named);
     }
@@ -492,7 +619,15 @@ fn drop_folder(p: &mut Progress, dst: At, folder: &Folder, e: FleaError) -> Flea
 
 // Inside a tree the torn file is named and skipped like a refusal; at the top it is the item's own failure.
 fn torn(p: &mut Progress, dst: At, stage: &Stage, w: std::fs::File) -> FleaError {
-    let e = super::unheld::marked(dst.named, if p.for_move { "changed during the move" } else { "changed during the copy" }.to_string());
+    let e = super::unheld::marked(
+        dst.named,
+        if p.for_move {
+            "changed during the move"
+        } else {
+            "changed during the copy"
+        }
+        .to_string(),
+    );
     if stage.discard().is_ok() {
         return e;
     }
@@ -519,10 +654,13 @@ fn record_open(p: &mut Progress, named: &Path, w: &std::fs::File) {
 
 // A symlink is copied as a symlink and never followed, matching cp -a and every file manager in the parity audit.
 fn copy_symlink_at(src: At, dst: At, p: &mut Progress) -> Result<(), FleaError> {
-    let target = std::fs::read_link(src.at).map_err(|e| from_io("copy", &src.named.to_string_lossy(), &e))?;
+    let target = std::fs::read_link(src.at)
+        .map_err(|e| from_io("copy", &src.named.to_string_lossy(), &e))?;
     super::unheld::fault(dst.named, Kind::Link)
         .and_then(|()| std::os::unix::fs::symlink(&target, dst.at))
-        .map_err(|e| super::unheld::refused(Kind::Link, &e, dst, p.tree.is_some().then_some(src.at)))?;
+        .map_err(|e| {
+            super::unheld::refused(Kind::Link, &e, dst, p.tree.is_some().then_some(src.at))
+        })?;
     super::tags::copy_tags(src.at, dst.at);
     if let Some(writer) = p.manifest.as_mut() {
         writer.record_stat(dst.at, dst.named);
@@ -643,7 +781,9 @@ pub fn move_any(src: &Path, dst: &Path, p: &mut Progress) -> Result<(), FleaErro
         }
         Err(e) if e.raw_os_error() == Some(EXDEV) => move_cross_device(src, dst, p),
         // A FUSE mount that refuses RENAME_NOREPLACE (fuse.rclone, issue 282) moves like another device.
-        Err(e) if crate::backend::renamecompat::needs_copy_fallback(src, &e) => move_cross_device(src, dst, p),
+        Err(e) if crate::backend::renamecompat::needs_copy_fallback(src, &e) => {
+            move_cross_device(src, dst, p)
+        }
         Err(e) => Err(from_io("rename", &dst.to_string_lossy(), &e)),
     }
 }
@@ -681,29 +821,45 @@ pub(crate) struct Unmoved {
 }
 
 // A source wholly kept takes its copy back; one removed partway leaves the copy as the only whole one.
-pub(crate) fn finish_move(src: &Path, dst: &Path, durability: Option<&mut super::durable::Durability>) -> Result<(), Unmoved> {
+pub(crate) fn finish_move(
+    src: &Path,
+    dst: &Path,
+    durability: Option<&mut super::durable::Durability>,
+) -> Result<(), Unmoved> {
     // The source goes only while the destination shows the same kind and, for a file, every byte.
     if let Err(e) = landed::same_as_source(src, dst) {
-        return Err(Unmoved { error: e.error("move", dst), copy_to_undo: true });
+        return Err(Unmoved {
+            error: e.error("move", dst),
+            copy_to_undo: true,
+        });
     }
     match remove_moved(src) {
         Ok(()) => Ok(()),
-        Err(Unremoved::Part(error)) => Err(Unmoved { error, copy_to_undo: false }),
+        Err(Unremoved::Part(error)) => Err(Unmoved {
+            error,
+            copy_to_undo: false,
+        }),
         Err(Unremoved::Whole(error)) => {
             let copy_to_undo = deep::remove_deep(dst, true).is_err();
             if let (false, Some(durability)) = (copy_to_undo, durability) {
                 durability.forget_tree(dst);
             }
-            Err(Unmoved { error, copy_to_undo })
+            Err(Unmoved {
+                error,
+                copy_to_undo,
+            })
         }
     }
 }
 
 // The folder must let this process take the item out; a sticky folder only lets the item's owner or its own.
 pub(crate) fn movable(src: &Path) -> Result<(), FleaError> {
-    let meta = src.symlink_metadata().map_err(|e| from_io("move", &src.to_string_lossy(), &e))?;
+    let meta = src
+        .symlink_metadata()
+        .map_err(|e| from_io("move", &src.to_string_lossy(), &e))?;
     match src.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-        Some(parent) => deep::removable_from(parent, &meta).map_err(|e| from_io("move", &src.to_string_lossy(), &e)),
+        Some(parent) => deep::removable_from(parent, &meta)
+            .map_err(|e| from_io("move", &src.to_string_lossy(), &e)),
         None => Ok(()),
     }
 }
@@ -712,14 +868,26 @@ pub(crate) fn movable(src: &Path) -> Result<(), FleaError> {
 pub(crate) fn remove_moved(src: &Path) -> Result<(), Unremoved> {
     let mut gone = 0;
     let removed = movable(src).and_then(|()| {
-        let meta = src.symlink_metadata().map_err(|e| from_io("move", &src.to_string_lossy(), &e))?;
-        let r = if meta.is_dir() { deep::remove_counting(src, false, &mut gone) } else { std::fs::remove_file(src) };
+        let meta = src
+            .symlink_metadata()
+            .map_err(|e| from_io("move", &src.to_string_lossy(), &e))?;
+        let r = if meta.is_dir() {
+            deep::remove_counting(src, false, &mut gone)
+        } else {
+            std::fs::remove_file(src)
+        };
         r.map_err(|e| from_io("move", &src.to_string_lossy(), &e))
     });
     removed.map_err(|e| match (gone, src.symlink_metadata().is_ok()) {
         (0, true) => Unremoved::Whole(e),
         (0, false) => Unremoved::Part(e),
-        _ => Unremoved::Part(FleaError { msg: format!("{}; part of it was removed, and the copy holds all of it", e.msg), ..e }),
+        _ => Unremoved::Part(FleaError {
+            msg: format!(
+                "{}; part of it was removed, and the copy holds all of it",
+                e.msg
+            ),
+            ..e
+        }),
     })
 }
 
@@ -756,28 +924,28 @@ fn cancel_err(path: &Path) -> FleaError {
     }
 }
 
-#[path = "copytree.rs"]
-mod tree;
-#[path = "landed.rs"]
-pub(crate) mod landed;
 #[path = "deeptree.rs"]
 pub(crate) mod deep;
+#[path = "landed.rs"]
+pub(crate) mod landed;
+#[path = "copytree.rs"]
+mod tree;
 
-#[cfg(test)]
-#[path = "copyfile_tests.rs"]
-mod tests;
-#[cfg(test)]
-#[path = "copyfile_read_tests.rs"]
-mod read_tests;
 #[cfg(test)]
 #[path = "copydeep_tests.rs"]
 mod deep_tests;
 #[cfg(test)]
+#[path = "landed_tests.rs"]
+mod landed_tests;
+#[cfg(test)]
 #[path = "copymove_tests.rs"]
 mod move_tests;
 #[cfg(test)]
-#[path = "landed_tests.rs"]
-mod landed_tests;
+#[path = "copyfile_read_tests.rs"]
+mod read_tests;
+#[cfg(test)]
+#[path = "copyfile_tests.rs"]
+mod tests;
 #[cfg(test)]
 #[path = "copywire_tests.rs"]
 mod wire_tests;

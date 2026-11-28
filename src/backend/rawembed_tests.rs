@@ -45,7 +45,10 @@ fn winner_after_five_mediums(d: &TestDir, segs: usize) -> Option<(u32, u32)> {
     let huge = jpeg(640, 480);
     let blobs: [&[u8]; 6] = [&med, &med, &med, &med, &med, &huge];
     let p = write(d, "budget.cr2", &tiff_chain(&blobs).0);
-    inspect(&p).expect("inspects").0.map(|v| (v.width, v.height))
+    inspect(&p)
+        .expect("inspects")
+        .0
+        .map(|v| (v.width, v.height))
 }
 
 #[test]
@@ -59,10 +62,26 @@ fn sof_validation_stops_when_the_mib_is_spent() {
 
 #[test]
 fn extensions_match_case_insensitively_on_the_basename() {
-    for good in ["a.cr2", "A.CR3", "x.nef", "x.NRW", "x.arw", "x.sr2", "x.srf", "x.dng", "x.raf", "x.orf", "x.rw2", "x.pef", "/tmp/dir/a.DNG"] {
+    for good in [
+        "a.cr2",
+        "A.CR3",
+        "x.nef",
+        "x.NRW",
+        "x.arw",
+        "x.sr2",
+        "x.srf",
+        "x.dng",
+        "x.raf",
+        "x.orf",
+        "x.rw2",
+        "x.pef",
+        "/tmp/dir/a.DNG",
+    ] {
         assert!(is_raw_name(good), "{}", good);
     }
-    for bad in ["a.jpg", "a.tif", "a.cr2x", "noext", "", "a.", ".cr2.bak", "cr2"] {
+    for bad in [
+        "a.jpg", "a.tif", "a.cr2x", "noext", "", "a.", ".cr2.bak", "cr2",
+    ] {
         assert!(!is_raw_name(bad), "{}", bad);
     }
 }
@@ -77,13 +96,24 @@ fn the_largest_valid_preview_wins_and_length_breaks_ties() {
     long.extend_from_slice(&[0u8; 64]);
     let junk = vec![7u8; 200];
     // The longer one rides both before and after the shorter, so neither a first-wins nor a last-wins chooser passes.
-    let cases: [([&[u8]; 4], usize); 2] = [([&small, &long, &short, &junk], 1), ([&small, &short, &long, &junk], 2)];
+    let cases: [([&[u8]; 4], usize); 2] = [
+        ([&small, &long, &short, &junk], 1),
+        ([&small, &short, &long, &junk], 2),
+    ];
     for (n, (blobs, winner)) in cases.iter().enumerate() {
         let (f, offs) = tiff_chain(blobs);
         let p = write(&d, &format!("choice{}.cr2", n), &f);
-        let pv = inspect(&p).expect("inspects").0.expect("a valid candidate exists");
+        let pv = inspect(&p)
+            .expect("inspects")
+            .0
+            .expect("a valid candidate exists");
         assert_eq!((pv.width, pv.height), (640, 480), "case {}", n);
-        assert_eq!(pv.length, long.len() as u64, "case {}: equal pixels break the tie by length", n);
+        assert_eq!(
+            pv.length,
+            long.len() as u64,
+            "case {}: equal pixels break the tie by length",
+            n
+        );
         assert_eq!(pv.offset, offs[*winner] as u64, "case {}", n);
     }
 }
@@ -111,10 +141,17 @@ fn a_length_past_the_end_of_the_file_is_no_preview_and_a_u64_overflow_is_not_rea
         f
     };
     let exact = write(&d, "exact.cr2", &with_len(pic.len() as u32));
-    assert!(inspect(&exact).expect("inspects").0.is_some(), "the exact length is a preview");
+    assert!(
+        inspect(&exact).expect("inspects").0.is_some(),
+        "the exact length is a preview"
+    );
     for len in [pic.len() as u32 + 1, u32::MAX] {
         let p = write(&d, "past.cr2", &with_len(len));
-        assert!(inspect(&p).expect("inspects").0.is_none(), "length {} runs past the end", len);
+        assert!(
+            inspect(&p).expect("inspects").0.is_none(),
+            "length {} runs past the end",
+            len
+        );
     }
     // TIFF fields are u32, so only a direct call reaches a sum past u64.
     let mut ctx = Ctx::open(&exact).expect("opens");
@@ -127,18 +164,36 @@ fn header_reads_are_counted_and_stop_at_one_mib() {
     let p = write(&d, "big.cr2", &vec![0u8; 2 * 1024 * 1024]);
     let mut ctx = Ctx::open(&p).expect("opens");
     assert!(ctx.read_at(0, 600 * 1024).is_some());
-    assert!(ctx.read_at(0, 424 * 1024).is_some(), "exactly at the budget still reads");
-    assert!(ctx.read_at(0, 1).is_none(), "past it nothing reads, and nothing panics");
+    assert!(
+        ctx.read_at(0, 424 * 1024).is_some(),
+        "exactly at the budget still reads"
+    );
+    assert!(
+        ctx.read_at(0, 1).is_none(),
+        "past it nothing reads, and nothing panics"
+    );
     // Blobs ride outside the budget but inside their own cap and the file.
     assert!(ctx.read_blob(0, 262_144).is_some());
-    assert!(ctx.read_blob(0, 2 * 1024 * 1024).is_none(), "over the blob cap");
-    assert!(ctx.read_blob(u64::MAX - 10, 100).is_none(), "overflow is not a read");
+    assert!(
+        ctx.read_blob(0, 2 * 1024 * 1024).is_none(),
+        "over the blob cap"
+    );
+    assert!(
+        ctx.read_blob(u64::MAX - 10, 100).is_none(),
+        "overflow is not a read"
+    );
 }
 
 #[test]
 fn unknown_bytes_empty_and_directories_inspect_to_none() {
     let d = TestDir::new("rawdispatch");
-    let png = write(&d, "a.png", &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 1, 2, 3, 4, 5]);
+    let png = write(
+        &d,
+        "a.png",
+        &[
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0, 1, 2, 3, 4, 5,
+        ],
+    );
     assert!(inspect(&png).is_none(), "a PNG is not a RAW");
     let txt = d.file("a.txt", "plain text, sixteen+ bytes of it here");
     assert!(inspect(&txt).is_none());
@@ -188,7 +243,10 @@ fn a_dng_shaped_file_prefers_the_reduced_subifd_over_sof3_raw() {
     let a = t.ifd(sub_a, 0);
     let b = t.ifd(sub_b, 0);
     let mut head = strip(fo, flat.len(), 1);
-    head.push((ex::SUB_IFD, Ev::B(4, [a.to_le_bytes(), b.to_le_bytes()].concat())));
+    head.push((
+        ex::SUB_IFD,
+        Ev::B(4, [a.to_le_bytes(), b.to_le_bytes()].concat()),
+    ));
     let ifd0 = t.ifd(head, 0);
     t.set_ifd0(ifd0);
     let p = write(&d, "a.dng", &t.b);
@@ -201,10 +259,19 @@ fn a_panasonic_jpgfromraw_over_64_kib_is_a_candidate() {
     let d = TestDir::new("rawrw2big");
     let pic = fat_jpeg(1920, 1080, 2);
     assert!(pic.len() > 65_536, "the fixture is past the value cap");
-    let mut t = Tb { b: b"IIU\x00\x08\x00\x00\x00".to_vec(), le: true };
+    let mut t = Tb {
+        b: b"IIU\x00\x08\x00\x00\x00".to_vec(),
+        le: true,
+    };
     let i0 = t.ifd(vec![(ex::RW2_JPGFROMRAW, Ev::B(7, pic.clone()))], 0);
     t.set_ifd0(i0);
     let p = write(&d, "big.rw2", &t.b);
-    let pv = inspect(&p).expect("inspects").0.expect("a JPEG past the value cap is still the preview");
-    assert_eq!((pv.width, pv.height, pv.length), (1920, 1080, pic.len() as u64));
+    let pv = inspect(&p)
+        .expect("inspects")
+        .0
+        .expect("a JPEG past the value cap is still the preview");
+    assert_eq!(
+        (pv.width, pv.height, pv.length),
+        (1920, 1080, pic.len() as u64)
+    );
 }

@@ -65,7 +65,13 @@ impl Report {
             State::Failed(_) => "failed",
             State::Unchecked => "unchecked",
         };
-        format!("{} {} {} {}", state, self.kind.word(), shown(&self.installed), shown(&self.latest))
+        format!(
+            "{} {} {} {}",
+            state,
+            self.kind.word(),
+            shown(&self.installed),
+            shown(&self.latest)
+        )
     }
 
     pub fn status(&self) -> i32 {
@@ -103,8 +109,13 @@ fn investigate() -> Report {
     let Some(owner) = owner() else {
         return unchecked(Kind::Unowned, None);
     };
-    let Some(described) = run("pacman", &["-Qi", owner.as_str()]).filter(|ran| ran.code == 0) else {
-        return failed(kind_for(&owner, false), None, "pacman could not find the package that installed Flea");
+    let Some(described) = run("pacman", &["-Qi", owner.as_str()]).filter(|ran| ran.code == 0)
+    else {
+        return failed(
+            kind_for(&owner, false),
+            None,
+            "pacman could not find the package that installed Flea",
+        );
     };
     let (installed, signed) = package_info(&described.stdout);
     let installed = installed.filter(|v| valid_version(v));
@@ -125,21 +136,40 @@ fn owner() -> Option<String> {
 }
 
 // Ok(None) is a source that answered with nothing newer; Err is a source that could not be asked.
-fn from_source(kind: Kind, installed: Option<String>, latest: Result<Option<String>, &'static str>) -> Report {
+fn from_source(
+    kind: Kind,
+    installed: Option<String>,
+    latest: Result<Option<String>, &'static str>,
+) -> Report {
     let latest = match latest {
         Ok(latest) => latest,
         Err(why) => return failed(kind, installed, why),
     };
     let Some(have) = installed.clone() else {
-        return failed(kind, None, "the installed Flea reports a version this check cannot compare");
+        return failed(
+            kind,
+            None,
+            "the installed Flea reports a version this check cannot compare",
+        );
     };
     let Some(offer) = latest else {
-        return Report { state: State::Current, kind, installed, latest: None };
+        return Report {
+            state: State::Current,
+            kind,
+            installed,
+            latest: None,
+        };
     };
     if !valid_version(&offer) {
-        return failed(kind, installed, "the package source answered with a version this check cannot compare");
+        return failed(
+            kind,
+            installed,
+            "the package source answered with a version this check cannot compare",
+        );
     }
-    let order = run("vercmp", &[offer.as_str(), have.as_str()]).filter(|ran| ran.code == 0).and_then(|ran| vercmp_order(&ran.stdout));
+    let order = run("vercmp", &[offer.as_str(), have.as_str()])
+        .filter(|ran| ran.code == 0)
+        .and_then(|ran| vercmp_order(&ran.stdout));
     decide(kind, installed, offer, order)
 }
 
@@ -150,15 +180,30 @@ fn decide(kind: Kind, installed: Option<String>, offer: String, order: Option<Or
         Some(_) => State::Current,
         None => State::Failed("the two versions could not be compared"),
     };
-    Report { state, kind, installed, latest: Some(offer) }
+    Report {
+        state,
+        kind,
+        installed,
+        latest: Some(offer),
+    }
 }
 
 fn unchecked(kind: Kind, installed: Option<String>) -> Report {
-    Report { state: State::Unchecked, kind, installed, latest: None }
+    Report {
+        state: State::Unchecked,
+        kind,
+        installed,
+        latest: None,
+    }
 }
 
 fn failed(kind: Kind, installed: Option<String>, why: &'static str) -> Report {
-    Report { state: State::Failed(why), kind, installed, latest: None }
+    Report {
+        state: State::Failed(why),
+        kind,
+        installed,
+        latest: None,
+    }
 }
 
 // checkupdates exits 0 with updates, 2 with none and 1 on an error, and syncs its own database copy.
@@ -189,7 +234,10 @@ fn run(program: &str, args: &[&str]) -> Option<Ran> {
         .ok()?;
     // A child killed by a signal has no exit code, which reads as a failure like any other.
     let code = output.status.code().unwrap_or(-1);
-    Some(Ran { code, stdout: String::from_utf8_lossy(&output.stdout).into_owned() })
+    Some(Ran {
+        code,
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+    })
 }
 
 // Sample input: "flea\n"

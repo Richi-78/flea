@@ -1,10 +1,10 @@
 // The session walk: bounded parallel threads over a shared queue locally, one bounded worker per directory remotely.
 use super::searchindex::{index_bytes, is_hidden, Index, WALK_THREADS};
 use super::searchreq::Cancelled;
-use super::searchsession::Session;
-use super::searchwalkread::Class;
 #[cfg(test)]
 use super::searchsession::Counters;
+use super::searchsession::Session;
+use super::searchwalkread::Class;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -16,7 +16,6 @@ mod probes;
 #[path = "searchwalk_queue.rs"]
 mod queue;
 use queue::next_dir;
-
 
 // How many directories the walk has opened; tests read it beside the cancel flag.
 pub(crate) struct WalkProbes {
@@ -50,7 +49,11 @@ pub(crate) fn walk(
 ) -> (Index, usize) {
     let out = Mutex::new(Index::new());
     let dirs = fill(&out, root, hidden, remote, body, probes);
-    (out.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()), dirs)
+    (
+        out.into_inner()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        dirs,
+    )
 }
 
 // Fills a shared index, so a background walk publishes while queries score the partial one.
@@ -69,23 +72,45 @@ pub(crate) fn fill(
         walk_local(out, root, hidden, body, &reader, probes)
     };
     let mut index = out.lock().unwrap();
-    if probes.cancel.load(Ordering::Relaxed) { index.mark_partial("cancelled"); }
+    if probes.cancel.load(Ordering::Relaxed) {
+        index.mark_partial("cancelled");
+    }
     index.finish();
     dirs
 }
 
 // Local scopes walk with bounded worker threads over a shared directory queue.
-fn walk_local(out: &Mutex<Index>, root: &Path, hidden: bool, body: &str, reader: &super::searchwalkread::Reader<'_>, probes: &WalkProbes) -> usize {
-    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, WALK_THREADS);
+fn walk_local(
+    out: &Mutex<Index>,
+    root: &Path,
+    hidden: bool,
+    body: &str,
+    reader: &super::searchwalkread::Reader<'_>,
+    probes: &WalkProbes,
+) -> usize {
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, WALK_THREADS);
     // The queue beside how many threads hold a popped directory; a thread ends only when both are empty.
-    let work: Mutex<(VecDeque<Queued>, usize)> = Mutex::new((VecDeque::from([(root.to_path_buf(), None)]), 0));
+    let work: Mutex<(VecDeque<Queued>, usize)> =
+        Mutex::new((VecDeque::from([(root.to_path_buf(), None)]), 0));
     let ready = Condvar::new();
     let dirs = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         for _ in 0..threads {
             scope.spawn(|| {
                 while let Some((dir, parent)) = next_dir(&work, &ready, &probes.cancel) {
-                    let subdirs = open_directory(out, root, &dir, parent.as_ref(), hidden, Some(body), reader, probes);
+                    let subdirs = open_directory(
+                        out,
+                        root,
+                        &dir,
+                        parent.as_ref(),
+                        hidden,
+                        Some(body),
+                        reader,
+                        probes,
+                    );
                     if subdirs.is_some() {
                         dirs.fetch_add(1, Ordering::Relaxed);
                     }
@@ -107,17 +132,32 @@ type Queued = (PathBuf, Option<Class>);
 
 // Opens one directory, pushes its rows, and returns its subdirectories; None once the walk is cancelled.
 #[allow(clippy::too_many_arguments)]
-fn open_directory(out: &Mutex<Index>, root: &Path, dir: &Path, parent: Option<&Class>, hidden: bool, watch_body: Option<&str>, reader: &super::searchwalkread::Reader<'_>, probes: &WalkProbes) -> Option<Vec<Queued>> {
+fn open_directory(
+    out: &Mutex<Index>,
+    root: &Path,
+    dir: &Path,
+    parent: Option<&Class>,
+    hidden: bool,
+    watch_body: Option<&str>,
+    reader: &super::searchwalkread::Reader<'_>,
+    probes: &WalkProbes,
+) -> Option<Vec<Queued>> {
     // A close cancels the walk at once: no directory opens after close.
     if probes.cancel.load(Ordering::Relaxed) {
         return None;
     }
     let rel = rel_of(root, dir);
     let class = reader.class(dir, parent);
-    let watch_failed = if let (Some(body), Some(watch)) = (watch_body, probes.watch.lock().unwrap().as_ref()) {
-        if class.is_some() { !watch.arm_local(&rel, body) }
-        else { !watch.arm(&rel) }
-    } else { false };
+    let watch_failed =
+        if let (Some(body), Some(watch)) = (watch_body, probes.watch.lock().unwrap().as_ref()) {
+            if class.is_some() {
+                !watch.arm_local(&rel, body)
+            } else {
+                !watch.arm(&rel)
+            }
+        } else {
+            false
+        };
     probes.opened.fetch_add(1, Ordering::Relaxed);
     #[cfg(test)]
     probes.hold_if_due(probes.opened.load(Ordering::Relaxed), dir, false);
@@ -127,9 +167,19 @@ fn open_directory(out: &Mutex<Index>, root: &Path, dir: &Path, parent: Option<&C
     let mut rows = Vec::new();
     let mut subdirs = Vec::new();
     let remote = class.is_some();
-    let read = match reader.read_classed(dir, class.clone(), dir == root, watch_body.is_none(), probes) {
+    let read = match reader.read_classed(
+        dir,
+        class.clone(),
+        dir == root,
+        watch_body.is_none(),
+        probes,
+    ) {
         Ok(read) => read,
-        Err(error) if dir != root && !remote && matches!(error.raw_os_error(), Some(2 | 20 | 40)) => return None,
+        Err(error)
+            if dir != root && !remote && matches!(error.raw_os_error(), Some(2 | 20 | 40)) =>
+        {
+            return None
+        }
         Err(_) => {
             out.lock().unwrap().mark_partial("unreadable");
             return None;
@@ -155,14 +205,26 @@ fn open_directory(out: &Mutex<Index>, root: &Path, dir: &Path, parent: Option<&C
     if probes.cancel.load(Ordering::Relaxed) {
         return None;
     }
-    if let Some(reason) = partial { index.mark_partial(reason); }
-    if watch_failed { index.mark_partial("watch_failed"); }
-    if !index.push_directory(rel.as_os_str(), &rows) { return None; }
+    if let Some(reason) = partial {
+        index.mark_partial(reason);
+    }
+    if watch_failed {
+        index.mark_partial("watch_failed");
+    }
+    if !index.push_directory(rel.as_os_str(), &rows) {
+        return None;
+    }
     Some(subdirs)
 }
 
 // A remote scope keeps today's single bounded worker, so one dead server costs one deadline, never the walk.
-fn walk_remote(out: &Mutex<Index>, root: &Path, hidden: bool, reader: &super::searchwalkread::Reader<'_>, probes: &WalkProbes) -> usize {
+fn walk_remote(
+    out: &Mutex<Index>,
+    root: &Path,
+    hidden: bool,
+    reader: &super::searchwalkread::Reader<'_>,
+    probes: &WalkProbes,
+) -> usize {
     let mut pending: Vec<Queued> = vec![(root.to_path_buf(), None)];
     let mut dirs = 0;
     while let Some((dir, parent)) = pending.pop() {
@@ -170,7 +232,16 @@ fn walk_remote(out: &Mutex<Index>, root: &Path, hidden: bool, reader: &super::se
         if probes.cancel.load(Ordering::Relaxed) {
             break;
         }
-        if let Some(subdirs) = open_directory(out, root, &dir, parent.as_ref(), hidden, None, reader, probes) {
+        if let Some(subdirs) = open_directory(
+            out,
+            root,
+            &dir,
+            parent.as_ref(),
+            hidden,
+            None,
+            reader,
+            probes,
+        ) {
             pending.extend(subdirs);
             dirs += 1;
         }
@@ -180,7 +251,9 @@ fn walk_remote(out: &Mutex<Index>, root: &Path, hidden: bool, reader: &super::se
 
 // The path relative to the scope; the empty path is the scope itself.
 fn rel_of(root: &Path, dir: &Path) -> PathBuf {
-    dir.strip_prefix(root).map(Path::to_path_buf).unwrap_or_default()
+    dir.strip_prefix(root)
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
 }
 
 // The walk-thread lifecycle of a session: spawn, landing poll, stop and close; the query side is searchsession.rs.
@@ -193,16 +266,26 @@ impl Session {
         probes: Arc<WalkProbes>,
     ) -> Session {
         #[cfg(test)]
-        let body = probes.body.lock().unwrap().take().unwrap_or_else(crate::backend::mountinfo::read_body);
+        let body = probes
+            .body
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or_else(crate::backend::mountinfo::read_body);
         #[cfg(not(test))]
         let body = crate::backend::mountinfo::read_body();
         let scope_buf = flea::bytename::exact(scope);
         let remote = crate::backend::iomount::is_remote(&scope_buf, &body);
         // The root's figures go through the bound, so a dead server answers 0 and read-only instead of hanging the loop.
         let root = scope_buf.clone();
-        let (dev, writable) = crate::backend::iomount::call(&scope_buf, &body, "search", move || {
-            (crate::backend::fsinfo::dev_of(&root), crate::backend::ops::dir_writable(&root))
-        }).unwrap_or((0, false));
+        let (dev, writable) =
+            crate::backend::iomount::call(&scope_buf, &body, "search", move || {
+                (
+                    crate::backend::fsinfo::dev_of(&root),
+                    crate::backend::ops::dir_writable(&root),
+                )
+            })
+            .unwrap_or((0, false));
         let index = Arc::new(Mutex::new(Index::new()));
         let walk_done = Arc::new(AtomicBool::new(false));
         let thread_index = Arc::clone(&index);
@@ -211,7 +294,8 @@ impl Session {
         let thread_scope = scope_buf.clone();
         let thread_body = body.clone();
         let opened_at = Instant::now();
-        let watch = (!remote).then(|| super::searchwatch::Watch::new(&scope_buf, hidden, walked.clone()));
+        let watch =
+            (!remote).then(|| super::searchwatch::Watch::new(&scope_buf, hidden, walked.clone()));
         *probes.watch.lock().unwrap() = watch.as_ref().map(|watch| Arc::clone(&watch.core));
         let tags = crate::backend::searchtags::Tags::new(walked.clone());
         let progress_stop = Arc::new((Mutex::new(false), Condvar::new()));
@@ -222,13 +306,29 @@ impl Session {
             let (lock, ready) = &*progress_wait;
             let mut stop = lock.lock().unwrap();
             while !*stop && !progress_cancel.cancel.load(Ordering::Relaxed) {
-                let waited = ready.wait_timeout(stop, Duration::from_millis(super::searchsession::BATCH_MS)).unwrap();
+                let waited = ready
+                    .wait_timeout(stop, Duration::from_millis(super::searchsession::BATCH_MS))
+                    .unwrap();
                 stop = waited.0;
-                if !*stop && waited.1.timed_out() && progress_events.send(crate::backend::events::Event::SearchWalked).is_err() { break; }
+                if !*stop
+                    && waited.1.timed_out()
+                    && progress_events
+                        .send(crate::backend::events::Event::SearchWalked)
+                        .is_err()
+                {
+                    break;
+                }
             }
         });
         let handle = std::thread::spawn(move || {
-            let dirs = fill(&thread_index, &thread_scope, hidden, remote, &thread_body, &thread_probes);
+            let dirs = fill(
+                &thread_index,
+                &thread_scope,
+                hidden,
+                remote,
+                &thread_body,
+                &thread_probes,
+            );
             *progress_stop.0.lock().unwrap() = true;
             progress_stop.1.notify_all();
             let _ = progress.join();
@@ -239,11 +339,18 @@ impl Session {
             dirs
         });
         #[cfg(test)]
-        let counters = Counters { walks_started: 1, ..Counters::default() };
+        let counters = Counters {
+            walks_started: 1,
+            ..Counters::default()
+        };
         // A search before any listing starts the priors load; this open ranks without them.
         crate::backend::searchprior::start();
         #[cfg(test)]
-        let priors = probes.prior_load.lock().unwrap().map_or_else(crate::backend::searchprior::loaded, |load| load.loaded());
+        let priors = probes
+            .prior_load
+            .lock()
+            .unwrap()
+            .map_or_else(crate::backend::searchprior::loaded, |load| load.loaded());
         #[cfg(not(test))]
         let priors = crate::backend::searchprior::loaded();
         Session {
@@ -305,10 +412,14 @@ impl Session {
             return true;
         }
         if !self.walk_done.load(Ordering::Relaxed) {
-            return self.standing_while_walking && self.held.is_none() && self.batch_due()
+            return self.standing_while_walking
+                && self.held.is_none()
+                && self.batch_due()
                 && self.index.lock().unwrap().len() != self.matched_index_len;
         }
-        if self.announced { return false; }
+        if self.announced {
+            return false;
+        }
         self.announced = true;
         if let Some(handle) = self.handle.take() {
             // The event arrived, so the walker already sent and joining ends at once.
@@ -322,7 +433,12 @@ impl Session {
     // A standing answer given once the walk finished predates what the landing applies, so a change re-runs it like one given while walking.
     fn land_changes(&mut self) {
         let changed = self.apply_watch_deltas() | self.flush_patches();
-        if changed && self.standing.as_ref().is_some_and(|(_, query, _)| !query.is_empty()) {
+        if changed
+            && self
+                .standing
+                .as_ref()
+                .is_some_and(|(_, query, _)| !query.is_empty())
+        {
             self.standing_while_walking = true;
         }
     }
@@ -343,7 +459,11 @@ impl Session {
         self.standing_while_walking = false;
         // A landed join is quick, a running walk detaches like close: the loop never waits on it.
         drop(self.handle.take());
-        let gen = self.standing.as_ref().map(|standing| standing.0).unwrap_or(self.last_answered_gen);
+        let gen = self
+            .standing
+            .as_ref()
+            .map(|standing| standing.0)
+            .unwrap_or(self.last_answered_gen);
         let indexed = self.index.lock().unwrap().len();
         let answer = match self.standing.clone() {
             Some((_, query, count)) if !query.is_empty() => {
@@ -358,7 +478,11 @@ impl Session {
             }
             _ => None,
         };
-        Some(Cancelled { answer, gen, indexed })
+        Some(Cancelled {
+            answer,
+            gen,
+            indexed,
+        })
     }
 
     // Close cancels a running walk at once; a landed walk frees its arena bytes, a running one detaches and frees none yet.

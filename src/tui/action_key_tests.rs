@@ -1,5 +1,11 @@
+use super::{
+    actions,
+    input::Key,
+    keymap::Map,
+    model::Model,
+    wire::{self, text},
+};
 use crate::jsondoc::{self, Json};
-use super::{actions, input::Key, keymap::Map, model::Model, wire::{self, text}};
 use std::path::PathBuf;
 
 #[path = "action_regression_tests.rs"]
@@ -9,8 +15,14 @@ pub(super) fn drain(wire: &mut wire::Wire) -> Vec<Json> {
     wire.send(vec![("c", wire::word("fence"))]).unwrap();
     let mut values = Vec::new();
     loop {
-        let value = wire.events.recv_timeout(std::time::Duration::from_secs(10)).unwrap().unwrap();
-        if text(&value, "c") == "fence" { return values; }
+        let value = wire
+            .events
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
+        if text(&value, "c") == "fence" {
+            return values;
+        }
         values.push(value);
     }
 }
@@ -23,13 +35,25 @@ pub(super) fn listing(wire: &mut wire::Wire, preset: &str) -> Model {
     model.preset = preset.into();
     model.open(model.path.clone(), wire).unwrap();
     drain(wire);
-    model.receive(jsondoc::parse(r#"{"t":"listed","n":2}"#).unwrap(), wire).unwrap();
+    model
+        .receive(jsondoc::parse(r#"{"t":"listed","n":2}"#).unwrap(), wire)
+        .unwrap();
     drain(wire);
-    model.receive(jsondoc::parse(r#"{"t":"rows","start":0,"rows":[{"n":"folder","d":true},{"n":"file"}]}"#).unwrap(), wire).unwrap();
+    model
+        .receive(
+            jsondoc::parse(
+                r#"{"t":"rows","start":0,"rows":[{"n":"folder","d":true},{"n":"file"}]}"#,
+            )
+            .unwrap(),
+            wire,
+        )
+        .unwrap();
     drain(wire);
     model
 }
-fn press(m: &mut Model, w: &mut wire::Wire, key: Key) { actions::key(m, &key, &Map::load(), w).unwrap(); }
+fn press(m: &mut Model, w: &mut wire::Wire, key: Key) {
+    actions::key(m, &key, &Map::load(), w).unwrap();
+}
 
 #[test]
 fn action_pairs_reach_the_same_handlers_and_tab_focus_returns_to_listing() {
@@ -39,7 +63,10 @@ fn action_pairs_reach_the_same_handlers_and_tab_focus_returns_to_listing() {
             let mut m = listing(&mut wire, preset);
             press(&mut m, &mut wire, key);
             assert_eq!(m.tabs.len(), 2);
-            assert_eq!(m.pending.as_deref(), Some(std::path::Path::new("/listing/folder")));
+            assert_eq!(
+                m.pending.as_deref(),
+                Some(std::path::Path::new("/listing/folder"))
+            );
             assert_eq!(requests(&drain(&mut wire), "list").len(), 1);
             wire::finish(wire, reader);
         }
@@ -48,25 +75,37 @@ fn action_pairs_reach_the_same_handlers_and_tab_focus_returns_to_listing() {
         press(&mut m, &mut wire, Key::named("Tab", ""));
         assert!(m.preview_focus);
         press(&mut m, &mut wire, Key::named("Tab", ""));
-        assert!(m.preview_focus, "text preview keeps its shipped Tab behavior");
+        assert!(
+            m.preview_focus,
+            "text preview keeps its shipped Tab behavior"
+        );
         press(&mut m, &mut wire, Key::named("Tab", "ctrl"));
         assert!(!m.preview_focus);
         press(&mut m, &mut wire, Key::named("Tab", "ctrl"));
         assert!(m.preview_focus);
         press(&mut m, &mut wire, Key::named("Tab", "ctrl"));
         assert!(!m.preview_focus);
-        for key in [Key::character('Y', "ctrl"), Key::character('Z', "ctrlshift")] {
+        for key in [
+            Key::character('Y', "ctrl"),
+            Key::character('Z', "ctrlshift"),
+        ] {
             press(&mut m, &mut wire, key);
             assert_eq!(requests(&drain(&mut wire), "redo").len(), 1);
         }
         press(&mut m, &mut wire, Key::character('N', ""));
         assert_eq!(m.editor.as_ref().unwrap().kind, "mkdir");
         press(&mut m, &mut wire, Key::character('E', ""));
-        assert!(m.edit_file.is_none(), "uppercase E is text inside an editor");
+        assert!(
+            m.edit_file.is_none(),
+            "uppercase E is text inside an editor"
+        );
         press(&mut m, &mut wire, Key::named("Escape", ""));
         m.cursor = 1;
         press(&mut m, &mut wire, Key::character('E', "shift"));
-        assert_eq!(m.edit_file.as_deref(), Some(std::path::Path::new("/listing/file")));
+        assert_eq!(
+            m.edit_file.as_deref(),
+            Some(std::path::Path::new("/listing/file"))
+        );
         m.edit_file = None;
         press(&mut m, &mut wire, Key::character('X', ""));
         assert!(m.deletion.is_none());
@@ -181,7 +220,14 @@ fn mac_move_and_duplicate_have_plain_keys_and_windows_ctrl_d_still_trashes() {
     press(&mut m, &mut wire, Key::character('M', ""));
     // Paste asks the destination for collisions first; with none the move goes ahead.
     let id = wire::count(requests(&drain(&mut wire), "collisions")[0], "id");
-    m.receive(jsondoc::parse(&format!(r#"{{"t":"collisions","id":{id},"total":0,"names":[],"mergeable":false}}"#)).unwrap(), &mut wire).unwrap();
+    m.receive(
+        jsondoc::parse(&format!(
+            r#"{{"t":"collisions","id":{id},"total":0,"names":[],"mergeable":false}}"#
+        ))
+        .unwrap(),
+        &mut wire,
+    )
+    .unwrap();
     let sent = drain(&mut wire);
     assert_eq!(text(requests(&sent, "transfer")[0], "op"), "move");
     press(&mut m, &mut wire, Key::character('U', ""));
@@ -198,7 +244,8 @@ fn unsupported_actions_say_why_and_sequences_do_not_leak_into_another_context() 
 }
 
 fn check_unsupported_actions_and_sequences(map: &Map) {
-    let press = |m: &mut Model, w: &mut wire::Wire, key: Key| actions::key(m, &key, map, w).unwrap();
+    let press =
+        |m: &mut Model, w: &mut wire::Wire, key: Key| actions::key(m, &key, map, w).unwrap();
     let (mut wire, reader) = wire::echo_wire();
     let mut m = listing(&mut wire, "default");
     press(&mut m, &mut wire, Key::named("F5", ""));
@@ -209,7 +256,11 @@ fn check_unsupported_actions_and_sequences(map: &Map) {
     press(&mut m, &mut wire, Key::named("Escape", ""));
     m.preset = "yazi".into();
     m.total = 3;
-    m.receive(jsondoc::parse(r#"{"t":"rows","start":2,"rows":[{"n":"last-file"}]}"#).unwrap(), &mut wire).unwrap();
+    m.receive(
+        jsondoc::parse(r#"{"t":"rows","start":2,"rows":[{"n":"last-file"}]}"#).unwrap(),
+        &mut wire,
+    )
+    .unwrap();
     drain(&mut wire);
     m.cursor = 2;
     press(&mut m, &mut wire, Key::character('g', ""));
@@ -243,10 +294,18 @@ fn sequence_checker_rejects_inert_navigation() {
     check_unsupported_actions_and_sequences(&Map::load());
     let text = include_str!("../../keys.toml");
     for action in ["clearSelection", "cursorUp"] {
-        let wrong = text.replace("key = \"g\"\naction = \"cursorFirst\"", &format!("key = \"g\"\naction = \"{action}\""));
+        let wrong = text.replace(
+            "key = \"g\"\naction = \"cursorFirst\"",
+            &format!("key = \"g\"\naction = \"{action}\""),
+        );
         assert_ne!(wrong, text);
-        let result = std::panic::catch_unwind(|| check_unsupported_actions_and_sequences(&Map::parse(&wrong)));
-        assert!(result.is_err(), "the sequence check accepted {action} instead of first-row navigation");
+        let result = std::panic::catch_unwind(|| {
+            check_unsupported_actions_and_sequences(&Map::parse(&wrong))
+        });
+        assert!(
+            result.is_err(),
+            "the sequence check accepted {action} instead of first-row navigation"
+        );
     }
 }
 
@@ -254,15 +313,28 @@ fn sequence_checker_rejects_inert_navigation() {
 #[test]
 fn enter_right_and_l_on_a_link_to_a_folder_browse_into_it() {
     let link = r#"{"t":"rows","start":0,"rows":[{"n":"todir","d":false,"p":41471,"i":"folder","l":"../one"},{"n":"tofile","d":false,"p":41471,"i":"text-x-generic","l":"note.txt"}]}"#;
-    for (preset, key) in [("default", Key::named("Return", "")), ("default", Key::named("Right", "")), ("vim", Key::character('l', "")), ("yazi", Key::character('l', ""))] {
+    for (preset, key) in [
+        ("default", Key::named("Return", "")),
+        ("default", Key::named("Right", "")),
+        ("vim", Key::character('l', "")),
+        ("yazi", Key::character('l', "")),
+    ] {
         let (mut wire, reader) = wire::echo_wire();
         let mut m = listing(&mut wire, preset);
         m.receive(jsondoc::parse(link).unwrap(), &mut wire).unwrap();
         drain(&mut wire);
         m.cursor = 0;
-        assert!(m.rows[&0].folder() && !m.rows[&1].folder(), "only the link to a folder is one");
+        assert!(
+            m.rows[&0].folder() && !m.rows[&1].folder(),
+            "only the link to a folder is one"
+        );
         actions::key(&mut m, &key, &Map::load(), &mut wire).unwrap();
-        assert_eq!(m.pending.as_deref(), Some(std::path::Path::new("/listing/todir")), "{preset} {}: the link path is listed", key.name);
+        assert_eq!(
+            m.pending.as_deref(),
+            Some(std::path::Path::new("/listing/todir")),
+            "{preset} {}: the link path is listed",
+            key.name
+        );
         assert_eq!(requests(&drain(&mut wire), "list").len(), 1);
         assert!(m.error.is_empty(), "{preset}: {}", m.error);
         wire::finish(wire, reader);
@@ -277,12 +349,28 @@ fn enter_right_and_l_on_a_link_to_a_folder_browse_into_it() {
     super::preview::load(&mut m, true);
     super::preview::request(&mut m, &mut wire).unwrap();
     let sent = drain(&mut wire);
-    assert_eq!(requests(&sent, "peek").len(), 1, "the link's preview peeks its folder");
+    assert_eq!(
+        requests(&sent, "peek").len(),
+        1,
+        "the link's preview peeks its folder"
+    );
     assert!(requests(&sent, "meta").is_empty());
-    assert_eq!(super::pane_state::kind(&m.rows[&0]), super::pane_state::Kind::Folder);
+    assert_eq!(
+        super::pane_state::kind(&m.rows[&0]),
+        super::pane_state::Kind::Folder
+    );
     // Its facts say Folder and link, as the window's size column does, never the link's own bytes.
-    let facts = super::pane::preview(&m, 1, 60, 20, &super::theme::Theme::with_depth("", super::theme::Depth::Mono));
-    assert!(facts.contains("Folder · link") && !facts.contains(" B"), "{facts:?}");
+    let facts = super::pane::preview(
+        &m,
+        1,
+        60,
+        20,
+        &super::theme::Theme::with_depth("", super::theme::Depth::Mono),
+    );
+    assert!(
+        facts.contains("Folder · link") && !facts.contains(" B"),
+        "{facts:?}"
+    );
     wire::finish(wire, reader);
 }
 

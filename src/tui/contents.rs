@@ -1,9 +1,9 @@
-use flea::bytename::ExactText as _;
 use super::{
     model::{Model, Row},
     wire::{count, text, Wire},
 };
 use crate::jsondoc::{self, Json};
+use flea::bytename::ExactText as _;
 use flea::ui_logic_file_search::{parse_line, ContentsMatch, Line, Request, Scope, Session};
 use std::{collections::BTreeMap, io, path::PathBuf};
 

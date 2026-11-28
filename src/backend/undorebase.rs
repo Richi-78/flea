@@ -11,11 +11,15 @@ pub(crate) fn rebase_step(step: &mut Step, change: &mut impl FnMut(&mut ItemIden
             change(before);
             change(after);
         }
-        Step::Copied { source, created, .. } => {
+        Step::Copied {
+            source, created, ..
+        } => {
             change(source);
             change(created);
         }
-        Step::MadeFile { identity, .. } | Step::MadeDir { identity, .. } | Step::Linked { identity, .. } => change(identity),
+        Step::MadeFile { identity, .. }
+        | Step::MadeDir { identity, .. }
+        | Step::Linked { identity, .. } => change(identity),
         _ => {}
     }
 }
@@ -28,8 +32,13 @@ pub(crate) struct RebaseMap {
 }
 
 impl RebaseMap {
-    pub(crate) fn new<'a>(pairs: impl IntoIterator<Item = (&'a ItemIdentity, &'a ItemIdentity)>) -> RebaseMap {
-        let pairs: Vec<_> = pairs.into_iter().map(|(old, new)| (old.clone(), new.clone())).collect();
+    pub(crate) fn new<'a>(
+        pairs: impl IntoIterator<Item = (&'a ItemIdentity, &'a ItemIdentity)>,
+    ) -> RebaseMap {
+        let pairs: Vec<_> = pairs
+            .into_iter()
+            .map(|(old, new)| (old.clone(), new.clone()))
+            .collect();
         let mut by_item: HashMap<(u64, u64, u32), Vec<usize>> = HashMap::new();
         for (index, (old, _)) in pairs.iter().enumerate() {
             by_item.entry(old.parts()).or_default().push(index);
@@ -52,10 +61,19 @@ impl RebaseMap {
     }
 
     // A rewritten identity meets only the later pairs, exactly as the next rebase of a loop would.
-    fn chase(&self, identity: &mut ItemIdentity, matches: fn(&ItemIdentity, &ItemIdentity) -> bool) {
+    fn chase(
+        &self,
+        identity: &mut ItemIdentity,
+        matches: fn(&ItemIdentity, &ItemIdentity) -> bool,
+    ) {
         let mut next = 0;
         while let Some(candidates) = self.by_item.get(&identity.parts()) {
-            let Some(&found) = candidates.iter().find(|&&index| index >= next && matches(identity, &self.pairs[index].0)) else { return };
+            let Some(&found) = candidates
+                .iter()
+                .find(|&&index| index >= next && matches(identity, &self.pairs[index].0))
+            else {
+                return;
+            };
             *identity = self.pairs[found].1.clone();
             next = found + 1;
         }

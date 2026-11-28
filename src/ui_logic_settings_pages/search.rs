@@ -43,7 +43,10 @@ pub fn run_of(label: &str, query: &str) -> Option<Run> {
                 at += 1;
             }
             if at == needle.len() {
-                return Some(Run { start, length: offset + 1 });
+                return Some(Run {
+                    start,
+                    length: offset + 1,
+                });
             }
         }
     }
@@ -68,7 +71,10 @@ pub fn search(sections: &[(usize, Vec<Row>)], query: &str, i18n: &I18n) -> Vec<G
         let mut group: Option<Group> = None;
         let mut heading_hit = false;
         let flush = |group: &mut Option<Group>, out: &mut Vec<Group>| {
-            if let Some(found) = group.take().filter(|g| g.heading_run.is_some() || !g.hits.is_empty()) {
+            if let Some(found) = group
+                .take()
+                .filter(|g| g.heading_run.is_some() || !g.hits.is_empty())
+            {
                 out.push(found);
             }
         };
@@ -78,14 +84,23 @@ pub fn search(sections: &[(usize, Vec<Row>)], query: &str, i18n: &I18n) -> Vec<G
                 let heading = (row.kind == Kind::Group).then_some(index);
                 let heading_run = heading.and_then(|_| run_of(&row.label.resolve(i18n), query));
                 heading_hit = heading_run.is_some();
-                group = Some(Group { section: *section, heading, heading_run, hits: Vec::new() });
+                group = Some(Group {
+                    section: *section,
+                    heading,
+                    heading_run,
+                    hits: Vec::new(),
+                });
                 if heading.is_some() {
                     continue;
                 }
             }
             let run = run_of(&searched(row, i18n), query);
             if heading_hit || run.is_some() {
-                group.as_mut().expect("group is open").hits.push(Hit { row: index, run });
+                group
+                    .as_mut()
+                    .expect("group is open")
+                    .hits
+                    .push(Hit { row: index, run });
             }
         }
         flush(&mut group, &mut out);
@@ -96,8 +111,15 @@ pub fn search(sections: &[(usize, Vec<Row>)], query: &str, i18n: &I18n) -> Vec<G
 // Enter opens the first result's section at its row; a heading with no rows opens at the heading itself.
 pub fn first_target(groups: &[Group], sections: &[(usize, Vec<Row>)]) -> Option<(usize, usize)> {
     let group = groups.first()?;
-    let rows = &sections.iter().find(|(section, _)| *section == group.section)?.1;
-    let row = group.hits.iter().map(|hit| hit.row).find(|row| focusable(&rows[*row]))
+    let rows = &sections
+        .iter()
+        .find(|(section, _)| *section == group.section)?
+        .1;
+    let row = group
+        .hits
+        .iter()
+        .map(|hit| hit.row)
+        .find(|row| focusable(&rows[*row]))
         .or_else(|| group.hits.first().map(|hit| hit.row))
         .or(group.heading)?;
     Some((group.section, row))

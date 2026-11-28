@@ -90,7 +90,11 @@ pub fn read_with_magic(path: &Path) -> (Option<Info>, Option<i64>) {
     if unsafe { statfs(c.as_ptr(), &mut buf) } != 0 {
         return (None, None);
     }
-    let info = Info { name: name_for(buf.f_type), free: buf.f_bavail.saturating_mul(buf.f_bsize.max(0) as u64), blocks: buf.f_blocks };
+    let info = Info {
+        name: name_for(buf.f_type),
+        free: buf.f_bavail.saturating_mul(buf.f_bsize.max(0) as u64),
+        blocks: buf.f_blocks,
+    };
     (Some(info), Some(buf.f_type))
 }
 
@@ -128,15 +132,37 @@ pub fn name_for(f_type: i64) -> String {
 
 // Sample output: {"t":"fsinfo","fs":"btrfs","free":442000000000,"path":"/home/gm","class":"","tagable":true}; path names the dir, class its extclass word, tagable the xattr probe.
 // A system mountpoint holding the dir adds "system":true, sent only then so every other line reads as it always did.
-pub fn fsinfo_line(info: &Option<Info>, path: &str, class: &str, tagable: bool, system: bool) -> String {
+pub fn fsinfo_line(
+    info: &Option<Info>,
+    path: &str,
+    class: &str,
+    tagable: bool,
+    system: bool,
+) -> String {
     let mut line = match info {
         // A zero-block statfs, as gvfsd-fuse answers for a share with no size, sends free -1: unknown room, never a full drive.
         Some(i) => {
-            let free = if i.blocks == 0 { "-1".to_string() } else { i.free.to_string() };
-            format!(r#"{{"t":"fsinfo","fs":"{}","free":{},"path":"{}","class":"{}","tagable":{}}}"#, escape(&i.name), free, escape(path), escape(class), tagable)
+            let free = if i.blocks == 0 {
+                "-1".to_string()
+            } else {
+                i.free.to_string()
+            };
+            format!(
+                r#"{{"t":"fsinfo","fs":"{}","free":{},"path":"{}","class":"{}","tagable":{}}}"#,
+                escape(&i.name),
+                free,
+                escape(path),
+                escape(class),
+                tagable
+            )
         }
         // An unreadable path answers an empty name, so the client draws nothing rather than a wrong number.
-        None => format!(r#"{{"t":"fsinfo","fs":"","free":0,"path":"{}","class":"{}","tagable":{}}}"#, escape(path), escape(class), tagable),
+        None => format!(
+            r#"{{"t":"fsinfo","fs":"","free":0,"path":"{}","class":"{}","tagable":{}}}"#,
+            escape(path),
+            escape(class),
+            tagable
+        ),
     };
     if system {
         line.pop();
@@ -155,7 +181,11 @@ mod tests {
         assert_eq!(name_for(0x9123683E), "btrfs");
         assert_eq!(name_for(0xEF53), "ext4");
         assert_eq!(name_for(0x01021994), "tmpfs");
-        assert_eq!(name_for(0x1234), "0x1234", "a wrong name would be worse than the number");
+        assert_eq!(
+            name_for(0x1234),
+            "0x1234",
+            "a wrong name would be worse than the number"
+        );
     }
 
     #[test]
@@ -180,42 +210,103 @@ mod tests {
         let d = TestDir::new("fsinfo");
         let info = read(d.path()).expect("a temp directory is on a mounted filesystem");
         assert!(!info.name.is_empty());
-        assert!(info.free > 0, "a filesystem with no room left could not have held this sandbox");
+        assert!(
+            info.free > 0,
+            "a filesystem with no room left could not have held this sandbox"
+        );
     }
 
     #[test]
     fn a_path_that_does_not_exist_is_none_rather_than_a_wrong_number() {
         let d = TestDir::new("fsinfomissing");
         assert!(read(&d.join("never-existed")).is_none());
-        assert_eq!(fsinfo_line(&None, "/gone", "", true, false), r#"{"t":"fsinfo","fs":"","free":0,"path":"/gone","class":"","tagable":true}"#);
+        assert_eq!(
+            fsinfo_line(&None, "/gone", "", true, false),
+            r#"{"t":"fsinfo","fs":"","free":0,"path":"/gone","class":"","tagable":true}"#
+        );
     }
 
     #[test]
     fn the_line_carries_the_name_the_free_bytes_and_the_directory_they_are_of() {
-        let line = fsinfo_line(&Some(Info { name: "btrfs".to_string(), free: 442_000_000_000, blocks: 100 }), "/home/gm", "", true, false);
-        assert_eq!(line, r#"{"t":"fsinfo","fs":"btrfs","free":442000000000,"path":"/home/gm","class":"","tagable":true}"#);
+        let line = fsinfo_line(
+            &Some(Info {
+                name: "btrfs".to_string(),
+                free: 442_000_000_000,
+                blocks: 100,
+            }),
+            "/home/gm",
+            "",
+            true,
+            false,
+        );
+        assert_eq!(
+            line,
+            r#"{"t":"fsinfo","fs":"btrfs","free":442000000000,"path":"/home/gm","class":"","tagable":true}"#
+        );
     }
 
     #[test]
     fn a_filesystem_with_no_blocks_sends_unknown_room_rather_than_zero() {
-        let line = fsinfo_line(&Some(Info { name: "fuse".to_string(), free: 0, blocks: 0 }), "/run/user/1000/gvfs/dav:host=h", "network", false, false);
-        assert_eq!(line, r#"{"t":"fsinfo","fs":"fuse","free":-1,"path":"/run/user/1000/gvfs/dav:host=h","class":"network","tagable":false}"#);
+        let line = fsinfo_line(
+            &Some(Info {
+                name: "fuse".to_string(),
+                free: 0,
+                blocks: 0,
+            }),
+            "/run/user/1000/gvfs/dav:host=h",
+            "network",
+            false,
+            false,
+        );
+        assert_eq!(
+            line,
+            r#"{"t":"fsinfo","fs":"fuse","free":-1,"path":"/run/user/1000/gvfs/dav:host=h","class":"network","tagable":false}"#
+        );
     }
 
     #[test]
     fn the_line_names_the_directory_class_beside_its_figures() {
-        let line = fsinfo_line(&Some(Info { name: "cifs".to_string(), free: 7, blocks: 100 }), "/media/nas", "network", false, false);
-        assert_eq!(line, r#"{"t":"fsinfo","fs":"cifs","free":7,"path":"/media/nas","class":"network","tagable":false}"#);
+        let line = fsinfo_line(
+            &Some(Info {
+                name: "cifs".to_string(),
+                free: 7,
+                blocks: 100,
+            }),
+            "/media/nas",
+            "network",
+            false,
+            false,
+        );
+        assert_eq!(
+            line,
+            r#"{"t":"fsinfo","fs":"cifs","free":7,"path":"/media/nas","class":"network","tagable":false}"#
+        );
         let line = fsinfo_line(&None, "/gone", "usb", true, false);
-        assert_eq!(line, r#"{"t":"fsinfo","fs":"","free":0,"path":"/gone","class":"usb","tagable":true}"#);
+        assert_eq!(
+            line,
+            r#"{"t":"fsinfo","fs":"","free":0,"path":"/gone","class":"usb","tagable":true}"#
+        );
     }
 
     #[test]
     fn a_system_mountpoint_adds_its_flag_and_no_other_line_does() {
-        let info = Some(Info { name: "btrfs".to_string(), free: 7, blocks: 100 });
-        assert_eq!(fsinfo_line(&info, "/home/gm", "", false, true), r#"{"t":"fsinfo","fs":"btrfs","free":7,"path":"/home/gm","class":"","tagable":false,"system":true}"#);
-        assert_eq!(fsinfo_line(&None, "/gone", "", false, true), r#"{"t":"fsinfo","fs":"","free":0,"path":"/gone","class":"","tagable":false,"system":true}"#);
-        assert!(!fsinfo_line(&info, "/mnt/data", "", false, false).contains("system"), "the flag rides only when true");
+        let info = Some(Info {
+            name: "btrfs".to_string(),
+            free: 7,
+            blocks: 100,
+        });
+        assert_eq!(
+            fsinfo_line(&info, "/home/gm", "", false, true),
+            r#"{"t":"fsinfo","fs":"btrfs","free":7,"path":"/home/gm","class":"","tagable":false,"system":true}"#
+        );
+        assert_eq!(
+            fsinfo_line(&None, "/gone", "", false, true),
+            r#"{"t":"fsinfo","fs":"","free":0,"path":"/gone","class":"","tagable":false,"system":true}"#
+        );
+        assert!(
+            !fsinfo_line(&info, "/mnt/data", "", false, false).contains("system"),
+            "the flag rides only when true"
+        );
     }
 
     // The base is a real path, so a quote or a backslash in it has to leave as JSON and not as a
@@ -223,7 +314,10 @@ mod tests {
     #[test]
     fn a_path_with_a_quote_in_it_leaves_as_one_escaped_string() {
         let line = fsinfo_line(&None, "/tmp/a\"b", "", true, false);
-        assert_eq!(line, r#"{"t":"fsinfo","fs":"","free":0,"path":"/tmp/a\"b","class":"","tagable":true}"#);
+        assert_eq!(
+            line,
+            r#"{"t":"fsinfo","fs":"","free":0,"path":"/tmp/a\"b","class":"","tagable":true}"#
+        );
     }
 
     #[test]
@@ -231,9 +325,16 @@ mod tests {
         let d = TestDir::new("fsinfoonestatfs");
         test_reset_statfs();
         let (info, magic) = read_with_magic(d.path());
-        assert!(info.is_some_and(|i| i.free > 0), "a temp directory is on a mounted filesystem");
+        assert!(
+            info.is_some_and(|i| i.free > 0),
+            "a temp directory is on a mounted filesystem"
+        );
         assert!(magic.is_some(), "the same call carries f_type");
-        assert_eq!(statfs_calls(), 1, "figures and magic share one statfs, not two");
+        assert_eq!(
+            statfs_calls(),
+            1,
+            "figures and magic share one statfs, not two"
+        );
         test_reset_statfs();
         assert_eq!(read_with_magic(&d.join("never-existed")), (None, None));
         assert_eq!(statfs_calls(), 1, "even a failure is one call");

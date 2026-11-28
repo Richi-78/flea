@@ -10,27 +10,48 @@ fn counted<T>(work: impl FnOnce() -> T) -> (T, u64) {
 }
 
 fn rows(names: &[String]) -> impl Iterator<Item = (usize, &str)> + Clone + '_ {
-    names.iter().enumerate().map(|(row, name)| (row, name.as_str()))
+    names
+        .iter()
+        .enumerate()
+        .map(|(row, name)| (row, name.as_str()))
 }
 
 fn folded(name: &str) -> Vec<char> {
-    name.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()
+    name.chars()
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
+        .collect()
 }
 
 #[test]
 fn a_pattern_is_tested_once_per_name_from_its_start() {
     for len in [20usize, 80, 255] {
-        let names: Vec<String> = (0..1_000).map(|row| format!("{row:05}{}", "x".repeat(len - 5))).collect();
+        let names: Vec<String> = (0..1_000)
+            .map(|row| format!("{row:05}{}", "x".repeat(len - 5)))
+            .collect();
         for query in ["*.pdf", "*q*z", "IMG_*_14"] {
             let (found, cost) = counted(|| narrow(query, rows(&names)).unwrap());
-            assert!(found.exact.is_empty() && found.close.is_empty(), "{query} matches no name");
+            assert!(
+                found.exact.is_empty() && found.close.is_empty(),
+                "{query} matches no name"
+            );
             let bound = 1_000 * (2 * len + 2 * query.len() + 4) as u64;
-            assert!(cost <= bound, "{query} over {len}-char names took {cost} steps, linear allows {bound}");
+            assert!(
+                cost <= bound,
+                "{query} over {len}-char names took {cost} steps, linear allows {bound}"
+            );
         }
     }
     let names = ["Report 2025.pdf", "notes.txt", "draft.PDF.bak", "pdf"].map(String::from);
-    assert_eq!(narrow("*.pdf", rows(&names)).unwrap().exact, vec![0, 2], "a pattern still matches anywhere in the name");
-    assert_eq!(narrow("rep*5", rows(&names)).unwrap().exact, vec![0], "and spans the stretch a star takes");
+    assert_eq!(
+        narrow("*.pdf", rows(&names)).unwrap().exact,
+        vec![0, 2],
+        "a pattern still matches anywhere in the name"
+    );
+    assert_eq!(
+        narrow("rep*5", rows(&names)).unwrap().exact,
+        vec![0],
+        "and spans the stretch a star takes"
+    );
 }
 
 // Unit-cost optimal string alignment as an approximate substring: replace, insert, delete and swap neighbours all cost one.
@@ -42,7 +63,9 @@ fn unit_distance(needle: &[char], hay: &[char]) -> usize {
     }
     for i in 1..=m {
         for j in 1..=n {
-            let mut best = (d[i - 1][j] + 1).min(d[i][j - 1] + 1).min(d[i - 1][j - 1] + usize::from(needle[i - 1] != hay[j - 1]));
+            let mut best = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + usize::from(needle[i - 1] != hay[j - 1]));
             if i > 1 && j > 1 && needle[i - 1] == hay[j - 2] && needle[i - 2] == hay[j - 1] {
                 best = best.min(d[i - 2][j - 2] + 1);
             }
@@ -55,21 +78,44 @@ fn unit_distance(needle: &[char], hay: &[char]) -> usize {
 #[test]
 fn a_zero_exact_key_walks_the_names_once_and_bands_only_what_the_unit_cost_bound_admits() {
     let names = &realistic_names()[..20_000];
-    for (query, budget) in [("kubere", 1), ("kuberent", 2), ("quartelr", 2), ("meeting nots", 2), ("zqxj", 1)] {
+    for (query, budget) in [
+        ("kubere", 1),
+        ("kuberent", 2),
+        ("quartelr", 2),
+        ("meeting nots", 2),
+        ("zqxj", 1),
+    ] {
         let walks = Cell::new(0usize);
         let counted = names.iter().enumerate().map(|(row, name)| {
             walks.set(walks.get() + 1);
             (row, name.as_str())
         });
         let found = narrow(query, counted).unwrap();
-        assert!(found.exact.is_empty(), "{query} has no exact match in the fixture");
-        assert_eq!(walks.get(), names.len(), "{query} read each name once, exact and close together");
+        assert!(
+            found.exact.is_empty(),
+            "{query} has no exact match in the fixture"
+        );
+        assert_eq!(
+            walks.get(),
+            names.len(),
+            "{query} read each name once, exact and close together"
+        );
         let mut matcher = Matcher::new(query).unwrap();
-        let close = names.iter().filter(|name| matcher.close(name).is_some()).count();
+        let close = names
+            .iter()
+            .filter(|name| matcher.close(name).is_some())
+            .count();
         assert_eq!(close, found.close.len());
         let needle: Vec<char> = query.chars().collect();
-        let admitted = names.iter().filter(|name| unit_distance(&needle, &folded(name)) <= budget).count() as u64;
-        assert!(matcher.typos() <= admitted, "{query}: {} names reached the band, {admitted} are within {budget} unit edits", matcher.typos());
+        let admitted = names
+            .iter()
+            .filter(|name| unit_distance(&needle, &folded(name)) <= budget)
+            .count() as u64;
+        assert!(
+            matcher.typos() <= admitted,
+            "{query}: {} names reached the band, {admitted} are within {budget} unit edits",
+            matcher.typos()
+        );
     }
 }
 
@@ -86,7 +132,11 @@ fn the_piece_search_compares_linear_in_the_name_at_4_19_43_and_200_letters() {
         assert_eq!(close, 10, "{len} letters: one substitution fits");
         // At most two compares per char read: the whole name for the piece that never occurs, up to 16 usable starts past its end for each other.
         let bound = 10 * 2 * (name.len() + (pieces - 1) * (len + 16)) as u64;
-        assert!(matcher.scans() <= bound, "{len} letters compared {} chars, linear allows {bound}", matcher.scans());
+        assert!(
+            matcher.scans() <= bound,
+            "{len} letters compared {} chars, linear allows {bound}",
+            matcher.scans()
+        );
     }
 }
 
@@ -103,10 +153,23 @@ fn full_typo(needle: &[char], hay: &[char], budget: u16) -> Option<u16> {
             let mut best = d[i - 1][j].saturating_add(if letter(q) { 1 } else { NEVER });
             if j > 0 {
                 let h = hay[j - 1];
-                let same = if q == h { 0 } else if letter(q) && letter(h) { 1 } else { NEVER };
+                let same = if q == h {
+                    0
+                } else if letter(q) && letter(h) {
+                    1
+                } else {
+                    NEVER
+                };
                 best = best.min(d[i - 1][j - 1].saturating_add(same));
                 best = best.min(d[i][j - 1].saturating_add(if letter(h) { 1 } else { NEVER }));
-                if i > 1 && j > 1 && q != h && q == hay[j - 2] && needle[i - 2] == h && letter(q) && letter(h) {
+                if i > 1
+                    && j > 1
+                    && q != h
+                    && q == hay[j - 2]
+                    && needle[i - 2] == h
+                    && letter(q)
+                    && letter(h)
+                {
                     best = best.min(d[i - 2][j - 2].saturating_add(1));
                 }
             }
@@ -120,12 +183,23 @@ fn full_typo(needle: &[char], hay: &[char], budget: u16) -> Option<u16> {
 #[test]
 fn every_piece_keeps_its_own_starts_so_the_intact_one_is_banded() {
     let name = format!("{} item.txt", "i".repeat(20));
-    assert_eq!(Matcher::new("itme").unwrap().close(&name).map(|close| close.edits), Some(1), "twenty i's before item still leave its swap");
+    assert_eq!(
+        Matcher::new("itme")
+            .unwrap()
+            .close(&name)
+            .map(|close| close.edits),
+        Some(1),
+        "twenty i's before item still leave its swap"
+    );
     let mut rng = Rng(0x1234_5678_9abc_def1);
     let (mut tried, mut differ) = (0usize, Vec::new());
     for _ in 0..30_000 {
-        let hay: String = (0..5 + rng.below(40)).map(|_| ['a', 'b', 'c', 'd', 'e', ' ', '-'][rng.below(7)]).collect();
-        let query: String = (0..4 + rng.below(8)).map(|_| ['a', 'b', 'c', 'd', 'e'][rng.below(5)]).collect();
+        let hay: String = (0..5 + rng.below(40))
+            .map(|_| ['a', 'b', 'c', 'd', 'e', ' ', '-'][rng.below(7)])
+            .collect();
+        let query: String = (0..4 + rng.below(8))
+            .map(|_| ['a', 'b', 'c', 'd', 'e'][rng.below(5)])
+            .collect();
         let mut probe = Matcher::new(&query).unwrap();
         probe.load(Name::of(&hay));
         if probe.align().is_some() {
@@ -133,24 +207,54 @@ fn every_piece_keeps_its_own_starts_so_the_intact_one_is_banded() {
         }
         tried += 1;
         let budget = if query.len() >= 8 { 2 } else { 1 };
-        let want = full_typo(&query.chars().collect::<Vec<_>>(), &hay.chars().collect::<Vec<_>>(), budget);
-        let got = Matcher::new(&query).unwrap().close(&hay).map(|close| u16::from(close.edits));
+        let want = full_typo(
+            &query.chars().collect::<Vec<_>>(),
+            &hay.chars().collect::<Vec<_>>(),
+            budget,
+        );
+        let got = Matcher::new(&query)
+            .unwrap()
+            .close(&hay)
+            .map(|close| u16::from(close.edits));
         if want != got {
             differ.push((hay, query, want, got));
         }
     }
-    assert!(tried > 10_000, "the subsequence pass leaves most cases to the typo match");
-    assert!(differ.is_empty(), "{} of {tried} differ from the full table, first {:?}", differ.len(), differ.first());
+    assert!(
+        tried > 10_000,
+        "the subsequence pass leaves most cases to the typo match"
+    );
+    assert!(
+        differ.is_empty(),
+        "{} of {tried} differ from the full table, first {:?}",
+        differ.len(),
+        differ.first()
+    );
 }
 
 #[test]
 fn ranking_close_rows_records_no_positions() {
-    let names: Vec<String> = (0..2_000).map(|row| format!("Screenshot {row:04}.png")).collect();
+    let names: Vec<String> = (0..2_000)
+        .map(|row| format!("Screenshot {row:04}.png"))
+        .collect();
     RECORDED.with(|recorded| recorded.set(0));
     let found = narrow("scrnsht", rows(&names)).unwrap();
-    assert_eq!((found.exact.len(), found.close.len()), (0, 2_000), "every name holds scrnsht as a subsequence");
-    assert_eq!(RECORDED.with(Cell::get), 0, "narrow ranks by edits and score, so no row records its positions");
+    assert_eq!(
+        (found.exact.len(), found.close.len()),
+        (0, 2_000),
+        "every name holds scrnsht as a subsequence"
+    );
+    assert_eq!(
+        RECORDED.with(Cell::get),
+        0,
+        "narrow ranks by edits and score, so no row records its positions"
+    );
     let mut matcher = Matcher::new("scrnsht").unwrap();
-    assert!(names[..10].iter().all(|name| matcher.close(name).is_some_and(|close| !close.runs.is_empty())), "a drawn row still gets its runs");
+    assert!(
+        names[..10].iter().all(|name| matcher
+            .close(name)
+            .is_some_and(|close| !close.runs.is_empty())),
+        "a drawn row still gets its runs"
+    );
     assert_eq!(RECORDED.with(Cell::get), 10);
 }

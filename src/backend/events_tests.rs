@@ -17,7 +17,10 @@ fn a_cancel_line_reaches_the_operation_before_the_loop_reads_it() {
     let (live, flag) = claimed(4);
     let line = "{\"c\":\"transfercancel\",\"id\":4}";
     let event = read_line(line.into(), &live);
-    assert!(flag.load(Ordering::Relaxed), "the reader thread sets the flag itself");
+    assert!(
+        flag.load(Ordering::Relaxed),
+        "the reader thread sets the flag itself"
+    );
     match event {
         Event::Request(l) => assert_eq!(l, line, "and the line still reaches the loop, unchanged"),
         _ => panic!("a request line is forwarded as a request"),
@@ -31,22 +34,45 @@ fn the_input_path_cancels_on_the_reading_thread_and_forwards_every_line() {
     let (tx, rx) = channel();
     let lines = b"{\"c\":\"list\",\"path\":\"/tmp\"}\n{\"c\":\"transfercancel\",\"id\":4}\n";
     let mut tail = Vec::new();
-    assert!(feed(&mut tail, lines, false, &tx, &live), "whole lines keep input open");
-    assert!(flag.load(Ordering::Relaxed), "the reading thread acted on the cancel rather than only forwarding it");
-    assert!(!feed(&mut tail, &[], true, &tx, &live), "the end of input closes it");
+    assert!(
+        feed(&mut tail, lines, false, &tx, &live),
+        "whole lines keep input open"
+    );
+    assert!(
+        flag.load(Ordering::Relaxed),
+        "the reading thread acted on the cancel rather than only forwarding it"
+    );
+    assert!(
+        !feed(&mut tail, &[], true, &tx, &live),
+        "the end of input closes it"
+    );
     // The sender outlives the input here, so the receiver is read to the end rather than waited on.
     drop(tx);
     let seen: Vec<Event> = rx.iter().collect();
-    assert_eq!(seen.len(), 3, "both lines and the close reach the event loop");
-    assert!(matches!(seen[2], Event::Closed), "and the input reports the stream ending");
+    assert_eq!(
+        seen.len(),
+        3,
+        "both lines and the close reach the event loop"
+    );
+    assert!(
+        matches!(seen[2], Event::Closed),
+        "and the input reports the stream ending"
+    );
 }
 
 #[test]
 fn a_cancel_names_the_operation_it_stops_and_leaves_the_other_running() {
     let (live, flag) = claimed(4);
     read_line("{\"c\":\"transfercancel\",\"id\":5}".into(), &live);
-    assert!(!flag.load(Ordering::Relaxed), "a cancel aimed at another operation reaches nothing");
-    assert_eq!(live.running(), Some(4), "and the one that is running is still running");
+    assert!(
+        !flag.load(Ordering::Relaxed),
+        "a cancel aimed at another operation reaches nothing"
+    );
+    assert_eq!(
+        live.running(),
+        Some(4),
+        "and the one that is running is still running"
+    );
 }
 
 // The token can arrive as data rather than as the command, which is the one thing the substring
@@ -54,8 +80,14 @@ fn a_cancel_names_the_operation_it_stops_and_leaves_the_other_running() {
 #[test]
 fn a_path_that_carries_the_token_is_not_a_cancel() {
     let (live, flag) = claimed(4);
-    read_line("{\"c\":\"list\",\"path\":\"/tmp/transfercancel\",\"id\":4}".into(), &live);
-    assert!(!flag.load(Ordering::Relaxed), "the command decides, not the spelling anywhere on the line");
+    read_line(
+        "{\"c\":\"list\",\"path\":\"/tmp/transfercancel\",\"id\":4}".into(),
+        &live,
+    );
+    assert!(
+        !flag.load(Ordering::Relaxed),
+        "the command decides, not the spelling anywhere on the line"
+    );
     assert_eq!(live.running(), Some(4));
 }
 
@@ -65,12 +97,25 @@ fn a_line_that_does_not_decode_stops_input_where_it_failed() {
     let (live, flag) = claimed(4);
     let (tx, rx) = channel();
     let lines: &[u8] = b"{\"c\":\"list\"}\n\xff\n{\"c\":\"transfercancel\",\"id\":4}\n";
-    assert!(!feed(&mut Vec::new(), lines, false, &tx, &live), "a bad line closes input");
+    assert!(
+        !feed(&mut Vec::new(), lines, false, &tx, &live),
+        "a bad line closes input"
+    );
     drop(tx);
     let seen: Vec<Event> = rx.iter().collect();
-    assert_eq!(seen.len(), 2, "the good line and the failure, and nothing read past it");
-    assert!(matches!(seen[1], Event::ReadError(_)), "the decode failure is what the loop is handed");
-    assert!(!flag.load(Ordering::Relaxed), "a cancel past the failure is never acted on");
+    assert_eq!(
+        seen.len(),
+        2,
+        "the good line and the failure, and nothing read past it"
+    );
+    assert!(
+        matches!(seen[1], Event::ReadError(_)),
+        "the decode failure is what the loop is handed"
+    );
+    assert!(
+        !flag.load(Ordering::Relaxed),
+        "a cancel past the failure is never acted on"
+    );
 }
 
 // BufRead::lines joins split reads, strips CR LF and preserves a final unterminated line's CR.
@@ -84,18 +129,27 @@ fn input_framing_matches_the_line_reader_it_replaced() {
     }
     assert!(!feed(&mut tail, &[], true, &tx, &live));
     drop(tx);
-    let seen: Vec<String> = rx.iter().map(|event| match event {
-        Event::Request(line) => line,
-        Event::Closed => "closed".into(),
-        _ => panic!("only requests and the close are sent"),
-    }).collect();
-    assert_eq!(seen, ["{\"c\":\"ping\"}", "", "{\"c\":\"quit\"}\r", "closed"]);
+    let seen: Vec<String> = rx
+        .iter()
+        .map(|event| match event {
+            Event::Request(line) => line,
+            Event::Closed => "closed".into(),
+            _ => panic!("only requests and the close are sent"),
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        ["{\"c\":\"ping\"}", "", "{\"c\":\"quit\"}\r", "closed"]
+    );
 }
 
 #[test]
 fn an_ordinary_request_cancels_nothing_on_its_way_through() {
     let (live, flag) = claimed(4);
     let event = read_line("{\"c\":\"list\",\"path\":\"/tmp\"}".into(), &live);
-    assert!(!flag.load(Ordering::Relaxed), "only the one request this thread acts on is acted on");
+    assert!(
+        !flag.load(Ordering::Relaxed),
+        "only the one request this thread acts on is acted on"
+    );
     assert!(matches!(event, Event::Request(_)));
 }

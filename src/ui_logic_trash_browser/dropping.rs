@@ -26,9 +26,16 @@ pub enum Request {
 impl Request {
     pub fn line(&self) -> String {
         match self {
-            Self::Paths(paths) => format!(r#"{{"c":"trash","paths":{}}}"#, crate::json::string_array(paths)),
+            Self::Paths(paths) => format!(
+                r#"{{"c":"trash","paths":{}}}"#,
+                crate::json::string_array(paths)
+            ),
             Self::Rows { rows, listing } => {
-                let rows = rows.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+                let rows = rows
+                    .iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
                 format!(r#"{{"c":"trash","rows":[{rows}],"listing":{listing}}}"#)
             }
         }
@@ -55,9 +62,18 @@ pub fn marker_rows(marker: &str) -> Vec<usize> {
 }
 
 /// The request or None: a foreign drag, an untrashable source, or rows that are not this listing's.
-pub fn request(marker: Option<Marker>, paths: &[String], pane_path: &str, trashable: impl Fn(&str) -> bool) -> Option<Request> {
+pub fn request(
+    marker: Option<Marker>,
+    paths: &[String],
+    pane_path: &str,
+    trashable: impl Fn(&str) -> bool,
+) -> Option<Request> {
     let marker = marker?;
-    let source = if marker.source.is_empty() { pane_path } else { marker.source };
+    let source = if marker.source.is_empty() {
+        pane_path
+    } else {
+        marker.source
+    };
     if !trashable(source) {
         return None;
     }
@@ -68,7 +84,10 @@ pub fn request(marker: Option<Marker>, paths: &[String], pane_path: &str, trasha
     if rows.is_empty() || marker.listing == 0 || marker.source != pane_path || !marker.lifted_here {
         return None;
     }
-    Some(Request::Rows { rows, listing: marker.listing })
+    Some(Request::Rows {
+        rows,
+        listing: marker.listing,
+    })
 }
 
 /// Where the cursor lands once the rows are gone: the lowest lifted row, only for a drag from this listing.
@@ -79,7 +98,9 @@ pub fn trashed_first(marker: Option<Marker>, pane_path: &str) -> Option<usize> {
 
 /// The status line while a drag rests on Trash, counting the marker's rows before its paths; a refused drag says nothing.
 pub fn line(i18n: &I18n, request: Option<&Request>, marker: &str) -> String {
-    let Some(request) = request else { return String::new() };
+    let Some(request) = request else {
+        return String::new();
+    };
     let rows = marker_rows(marker).len();
     let count = match request {
         _ if rows > 0 => rows,

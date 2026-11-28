@@ -32,7 +32,11 @@ fn test_trash_root(trash: &Path) -> TestTrashRoot {
 }
 
 fn exited(code: i32, stdout: String, stderr: &[u8]) -> Output {
-    Output { status: ExitStatus::from_raw(code << 8), stdout: stdout.into_bytes(), stderr: stderr.to_vec() }
+    Output {
+        status: ExitStatus::from_raw(code << 8),
+        stdout: stdout.into_bytes(),
+        stderr: stderr.to_vec(),
+    }
 }
 
 // gio, played faithfully: a GVFS mount path is refused as the daemon refuses it, anything else is trashed.
@@ -44,7 +48,12 @@ pub(crate) fn gio_like(can: &Path, xdg: &Path, args: &[&str]) -> Output {
                 for item in items.flatten() {
                     let name = item.file_name().to_string_lossy().to_string();
                     if let Some(n) = name.strip_suffix(ORIGINAL) {
-                        listed.push_str(&format!("{}{}\t{}\n", URI, n, std::fs::read_to_string(item.path()).unwrap()));
+                        listed.push_str(&format!(
+                            "{}{}\t{}\n",
+                            URI,
+                            n,
+                            std::fs::read_to_string(item.path()).unwrap()
+                        ));
                     }
                 }
             }
@@ -53,8 +62,12 @@ pub(crate) fn gio_like(can: &Path, xdg: &Path, args: &[&str]) -> Output {
             if let Ok(items) = std::fs::read_dir(&files) {
                 for item in items.flatten() {
                     let name = item.file_name().to_string_lossy().to_string();
-                    let body = std::fs::read_to_string(info.join(format!("{name}.trashinfo"))).unwrap_or_default();
-                    let original = body.lines().find_map(|l| l.strip_prefix("Path=")).unwrap_or("");
+                    let body = std::fs::read_to_string(info.join(format!("{name}.trashinfo")))
+                        .unwrap_or_default();
+                    let original = body
+                        .lines()
+                        .find_map(|l| l.strip_prefix("Path="))
+                        .unwrap_or("");
                     listed.push_str(&format!("{URI}{}\t{}\n", encode(&name), decode(original)));
                 }
             }
@@ -78,7 +91,11 @@ pub(crate) fn gio_like(can: &Path, xdg: &Path, args: &[&str]) -> Output {
                 return exited(1, String::new(), b"gio: restore failed");
             }
             let body = std::fs::read_to_string(&info).unwrap();
-            let original = PathBuf::from(decode(body.lines().find_map(|l| l.strip_prefix("Path=")).unwrap_or("")));
+            let original = PathBuf::from(decode(
+                body.lines()
+                    .find_map(|l| l.strip_prefix("Path="))
+                    .unwrap_or(""),
+            ));
             if original.symlink_metadata().is_ok() {
                 return exited(1, String::new(), b"gio: restore failed");
             }
@@ -122,7 +139,11 @@ fn encode(s: &str) -> String {
 fn gvfs_trash(d: &TestDir, xdg: &Path) -> StandIn {
     let can = d.dir("can");
     let held = xdg.to_path_buf();
-    trash::STAND_IN.with(|slot| *slot.borrow_mut() = Some(Rc::new(move |args: &[&str]| Some(gio_like(&can, &held, args)))));
+    trash::STAND_IN.with(|slot| {
+        *slot.borrow_mut() = Some(Rc::new(move |args: &[&str]| {
+            Some(gio_like(&can, &held, args))
+        }))
+    });
     StandIn
 }
 
@@ -143,7 +164,13 @@ fn every_gvfs_mount_refuses_and_every_ordinary_folder_keeps_its_trash() {
     ] {
         assert!(!trashable(Path::new(refused)), "{refused} has no Trash");
     }
-    for kept in ["/home/gm/Downloads", "/home/gm/src/gvfs/daemon", "/run/user/1000/gvfs", "/", "/run/user/1000/GVFS/dav:host=slot,ssl=true/notes"] {
+    for kept in [
+        "/home/gm/Downloads",
+        "/home/gm/src/gvfs/daemon",
+        "/run/user/1000/gvfs",
+        "/",
+        "/run/user/1000/GVFS/dav:host=slot,ssl=true/notes",
+    ] {
         assert!(trashable(Path::new(kept)), "{kept} keeps its Trash");
     }
 }
@@ -151,25 +178,43 @@ fn every_gvfs_mount_refuses_and_every_ordinary_folder_keeps_its_trash() {
 // A plain folder named gvfs, even one holding a scheme-shaped folder, is no mount: only the root under /run/user/<uid> is.
 #[test]
 fn a_folder_named_gvfs_outside_the_run_root_keeps_its_trash() {
-    for kept in ["/home/u/mirror/gvfs/proj/a.txt", "/home/u/mirror/gvfs/smb-share:server=n,share=x/a.txt", "/home/u/gvfs/sftp:host=box/f",
-        "/run/user/1000/home/gvfs/mtp:host=X/DCIM", "/run/user/gvfs/mtp:host=X"] {
+    for kept in [
+        "/home/u/mirror/gvfs/proj/a.txt",
+        "/home/u/mirror/gvfs/smb-share:server=n,share=x/a.txt",
+        "/home/u/gvfs/sftp:host=box/f",
+        "/run/user/1000/home/gvfs/mtp:host=X/DCIM",
+        "/run/user/gvfs/mtp:host=X",
+    ] {
         assert!(trashable(Path::new(kept)), "{kept} keeps its Trash");
     }
     let d = TestDir::new("gvfs-fake-root");
     crate::backend::gvfsroot::set_test_run_user(Some(&d.dir("run")));
-    assert!(!trashable(&d.dir("run/1000/gvfs/smb-share:server=n,share=x/a")), "the seam's run root holds a real gvfs root");
-    assert!(trashable(&d.dir("mirror/gvfs/smb-share:server=n,share=x/a")), "the same shape off the run root is a plain folder");
+    assert!(
+        !trashable(&d.dir("run/1000/gvfs/smb-share:server=n,share=x/a")),
+        "the seam's run root holds a real gvfs root"
+    );
+    assert!(
+        trashable(&d.dir("mirror/gvfs/smb-share:server=n,share=x/a")),
+        "the same shape off the run root is a plain folder"
+    );
     crate::backend::gvfsroot::set_test_run_user(None);
 }
 
 // A colon alone never names a mount: only letters, digits and hyphens may stand before it.
 #[test]
 fn a_colon_without_a_mount_name_keeps_its_trash() {
-    for kept in ["/run/user/1000/gvfs/plain", "/run/user/1000/gvfs/:empty", "/run/user/1000/gvfs/smb share:server=n",
-        "/run/user/1000/gvfs/smb_share:server=n"] {
+    for kept in [
+        "/run/user/1000/gvfs/plain",
+        "/run/user/1000/gvfs/:empty",
+        "/run/user/1000/gvfs/smb share:server=n",
+        "/run/user/1000/gvfs/smb_share:server=n",
+    ] {
         assert!(trashable(Path::new(kept)), "{kept} keeps its Trash");
     }
-    assert!(!trashable(Path::new("/run/user/1000/gvfs/1:2")), "digits name a mount");
+    assert!(
+        !trashable(Path::new("/run/user/1000/gvfs/1:2")),
+        "digits name a mount"
+    );
 }
 
 #[test]
@@ -178,25 +223,63 @@ fn replace_on_a_location_with_no_trash_keeps_the_old_item_in_the_home_trash() {
     let xdg = d.dir("xdg");
     let dest = gvfs_dest(&d);
     d.dir("from");
-    assert!(!trashable(&dest), "the GVFS-shaped destination has no Trash");
+    assert!(
+        !trashable(&dest),
+        "the GVFS-shaped destination has no Trash"
+    );
     let photo = d.file("from/my photo.png", "yours");
-    let there = d.file("run/1000/gvfs/sftp:host=slot.test/home/gm/my photo.png", "there");
+    let there = d.file(
+        "run/1000/gvfs/sftp:host=slot.test/home/gm/my photo.png",
+        "there",
+    );
     let _root = test_trash_root(&xdg.join("Trash"));
     let _trash = gvfs_trash(&d, &xdg);
-    let (ok, failed, _, errors, entry) = transfer(false, &[&photo], &dest, chosen("replace", asked(1, &[&photo], &dest), &dest));
-    assert!(errors.is_empty(), "a Replace on a location with no Trash succeeds: {errors:?}");
+    let (ok, failed, _, errors, entry) = transfer(
+        false,
+        &[&photo],
+        &dest,
+        chosen("replace", asked(1, &[&photo], &dest), &dest),
+    );
+    assert!(
+        errors.is_empty(),
+        "a Replace on a location with no Trash succeeds: {errors:?}"
+    );
     assert_eq!((ok, failed), (1, 0));
-    assert_eq!(text(&there), "yours", "the new item landed on the GVFS-shaped path");
+    assert_eq!(
+        text(&there),
+        "yours",
+        "the new item landed on the GVFS-shaped path"
+    );
     let kept = xdg.join("Trash/files/my photo.png");
-    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "there", "the old item sits in the home Trash");
+    assert_eq!(
+        std::fs::read_to_string(&kept).unwrap(),
+        "there",
+        "the old item sits in the home Trash"
+    );
     let info = std::fs::read_to_string(xdg.join("Trash/info/my photo.png.trashinfo")).unwrap();
-    assert!(info.starts_with("[Trash Info]\n"), "the info file opens with the section header: {info}");
-    let path_line = info.lines().find_map(|l| l.strip_prefix("Path=")).expect("the info file names the original path");
-    assert_eq!(decode(path_line), there.to_string_lossy(), "the info Path decodes to the original GVFS path");
-    assert!(info.lines().any(|l| l.starts_with("DeletionDate=")), "the info file stamps the deletion date: {info}");
+    assert!(
+        info.starts_with("[Trash Info]\n"),
+        "the info file opens with the section header: {info}"
+    );
+    let path_line = info
+        .lines()
+        .find_map(|l| l.strip_prefix("Path="))
+        .expect("the info file names the original path");
+    assert_eq!(
+        decode(path_line),
+        there.to_string_lossy(),
+        "the info Path decodes to the original GVFS path"
+    );
+    assert!(
+        info.lines().any(|l| l.starts_with("DeletionDate=")),
+        "the info file stamps the deletion date: {info}"
+    );
     use crate::backend::undo::Step;
-    assert!(matches!(&entry.steps[..], [Step::Trashed(old), Step::Copied { .. }] if old.original == there && old.uri == "trash:///my%20photo.png"),
-        "the journal carries the home Trash URI, so undo restores it: {:?}", entry.steps);
+    assert!(
+        matches!(&entry.steps[..], [Step::Trashed(old), Step::Copied { .. }] if old.original == there && old.uri == "trash:///my%20photo.png"),
+        "the journal carries the home Trash URI, so undo restores it: {:?}",
+        entry.steps
+    );
 }
 
 #[test]
@@ -207,15 +290,32 @@ fn a_replaced_folder_on_a_location_with_no_trash_lands_whole_in_the_home_trash()
     d.dir("from/album");
     d.file("from/album/new.txt", "new");
     d.dir("run/1000/gvfs/sftp:host=slot.test/home/gm/album");
-    d.file("run/1000/gvfs/sftp:host=slot.test/home/gm/album/old.txt", "old");
+    d.file(
+        "run/1000/gvfs/sftp:host=slot.test/home/gm/album/old.txt",
+        "old",
+    );
     let album = d.path().join("from/album");
     let _root = test_trash_root(&xdg.join("Trash"));
     let _trash = gvfs_trash(&d, &xdg);
-    let (ok, failed, _, errors, _) = transfer(false, &[&album], &dest, chosen("replace", asked(1, &[&album], &dest), &dest));
-    assert!(errors.is_empty(), "a folder Replace on a location with no Trash succeeds: {errors:?}");
+    let (ok, failed, _, errors, _) = transfer(
+        false,
+        &[&album],
+        &dest,
+        chosen("replace", asked(1, &[&album], &dest), &dest),
+    );
+    assert!(
+        errors.is_empty(),
+        "a folder Replace on a location with no Trash succeeds: {errors:?}"
+    );
     assert_eq!((ok, failed), (1, 0));
-    assert_eq!(std::fs::read_to_string(dest.join("album/new.txt")).unwrap(), "new");
-    assert_eq!(std::fs::read_to_string(xdg.join("Trash/files/album/old.txt")).unwrap(), "old");
+    assert_eq!(
+        std::fs::read_to_string(dest.join("album/new.txt")).unwrap(),
+        "new"
+    );
+    assert_eq!(
+        std::fs::read_to_string(xdg.join("Trash/files/album/old.txt")).unwrap(),
+        "old"
+    );
 }
 
 #[test]
@@ -230,11 +330,23 @@ fn a_replaced_symlink_on_a_location_with_no_trash_stays_a_link_in_the_home_trash
     let photo = d.file("from/photo.png", "yours");
     let _root = test_trash_root(&xdg.join("Trash"));
     let _trash = gvfs_trash(&d, &xdg);
-    let (ok, failed, _, errors, _) = transfer(false, &[&photo], &dest, chosen("replace", asked(1, &[&photo], &dest), &dest));
-    assert!(errors.is_empty(), "a symlink Replace on a location with no Trash succeeds: {errors:?}");
+    let (ok, failed, _, errors, _) = transfer(
+        false,
+        &[&photo],
+        &dest,
+        chosen("replace", asked(1, &[&photo], &dest), &dest),
+    );
+    assert!(
+        errors.is_empty(),
+        "a symlink Replace on a location with no Trash succeeds: {errors:?}"
+    );
     assert_eq!((ok, failed), (1, 0));
     let kept = xdg.join("Trash/files/photo.png");
-    assert_eq!(std::fs::read_link(&kept).unwrap(), target, "the trashed link still points at its target");
+    assert_eq!(
+        std::fs::read_link(&kept).unwrap(),
+        target,
+        "the trashed link still points at its target"
+    );
     assert_eq!(text(&there), "yours");
 }
 
@@ -245,19 +357,45 @@ fn a_failed_home_trash_copy_leaves_no_partial_and_the_original_in_place() {
     let dest = gvfs_dest(&d);
     d.dir("from");
     let photo = d.file("from/photo.png", "yours");
-    let there = d.file("run/1000/gvfs/sftp:host=slot.test/home/gm/photo.png", "there");
+    let there = d.file(
+        "run/1000/gvfs/sftp:host=slot.test/home/gm/photo.png",
+        "there",
+    );
     std::fs::set_permissions(&there, std::fs::Permissions::from_mode(0o000)).unwrap();
     let _root = test_trash_root(&xdg.join("Trash"));
     let _trash = gvfs_trash(&d, &xdg);
-    let (ok, failed, _, errors, entry) = transfer(false, &[&photo], &dest, chosen("replace", asked(1, &[&photo], &dest), &dest));
-    assert!(entry.steps.is_empty(), "a failed home Trash copy journals nothing: {:?}", entry.steps);
+    let (ok, failed, _, errors, entry) = transfer(
+        false,
+        &[&photo],
+        &dest,
+        chosen("replace", asked(1, &[&photo], &dest), &dest),
+    );
+    assert!(
+        entry.steps.is_empty(),
+        "a failed home Trash copy journals nothing: {:?}",
+        entry.steps
+    );
     std::fs::set_permissions(&there, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!((ok, failed), (0, 1));
-    assert_eq!(errors, vec![crate::backend::hometrash::HOME_TRASH_FAILED.to_string()], "the refusal names the home Trash move: {errors:?}");
+    assert_eq!(
+        errors,
+        vec![crate::backend::hometrash::HOME_TRASH_FAILED.to_string()],
+        "the refusal names the home Trash move: {errors:?}"
+    );
     assert_eq!(text(&there), "there", "the original never moved");
     assert_eq!(text(&photo), "yours");
-    assert!(std::fs::read_dir(xdg.join("Trash/files")).map(|mut i| i.next().is_none()).unwrap_or(true), "no partial copy stays behind");
-    assert!(std::fs::read_dir(xdg.join("Trash/info")).map(|mut i| i.next().is_none()).unwrap_or(true), "no orphan info file stays behind");
+    assert!(
+        std::fs::read_dir(xdg.join("Trash/files"))
+            .map(|mut i| i.next().is_none())
+            .unwrap_or(true),
+        "no partial copy stays behind"
+    );
+    assert!(
+        std::fs::read_dir(xdg.join("Trash/info"))
+            .map(|mut i| i.next().is_none())
+            .unwrap_or(true),
+        "no orphan info file stays behind"
+    );
 }
 
 #[test]
@@ -267,27 +405,54 @@ fn a_home_trash_name_collision_gets_a_unique_name() {
     let dest = gvfs_dest(&d);
     d.dir("from");
     let photo = d.file("from/photo.png", "yours");
-    let there = d.file("run/1000/gvfs/sftp:host=slot.test/home/gm/photo.png", "there");
+    let there = d.file(
+        "run/1000/gvfs/sftp:host=slot.test/home/gm/photo.png",
+        "there",
+    );
     std::fs::create_dir_all(xdg.join("Trash/files")).unwrap();
     std::fs::create_dir_all(xdg.join("Trash/info")).unwrap();
     std::fs::write(xdg.join("Trash/files/photo.png"), "earlier").unwrap();
-    std::fs::write(xdg.join("Trash/info/photo.png.trashinfo"), "[Trash Info]\nPath=/earlier\nDeletionDate=2026-01-01T00:00:00\n").unwrap();
+    std::fs::write(
+        xdg.join("Trash/info/photo.png.trashinfo"),
+        "[Trash Info]\nPath=/earlier\nDeletionDate=2026-01-01T00:00:00\n",
+    )
+    .unwrap();
     let _root = test_trash_root(&xdg.join("Trash"));
     let _trash = gvfs_trash(&d, &xdg);
-    let (ok, failed, _, errors, entry) = transfer(false, &[&photo], &dest, chosen("replace", asked(1, &[&photo], &dest), &dest));
+    let (ok, failed, _, errors, entry) = transfer(
+        false,
+        &[&photo],
+        &dest,
+        chosen("replace", asked(1, &[&photo], &dest), &dest),
+    );
     assert!(errors.is_empty(), "a collision still replaces: {errors:?}");
     assert_eq!((ok, failed), (1, 0));
     assert_eq!(text(&there), "yours");
-    assert_eq!(std::fs::read_to_string(xdg.join("Trash/files/photo.png")).unwrap(), "earlier", "the earlier entry is untouched");
+    assert_eq!(
+        std::fs::read_to_string(xdg.join("Trash/files/photo.png")).unwrap(),
+        "earlier",
+        "the earlier entry is untouched"
+    );
     use crate::backend::undo::Step;
     let uri = match &entry.steps[..] {
         [Step::Trashed(old), Step::Copied { .. }] => old.uri.clone(),
         other => panic!("the journal carries the colliding entry under its own URI: {other:?}"),
     };
-    assert_ne!(uri, "trash:///photo.png", "the colliding entry takes a unique name");
+    assert_ne!(
+        uri, "trash:///photo.png",
+        "the colliding entry takes a unique name"
+    );
     let name = decode(uri.strip_prefix(URI).expect("a trash URI names its file"));
-    assert_eq!(std::fs::read_to_string(xdg.join("Trash/files").join(&name)).unwrap(), "there");
-    assert!(xdg.join("Trash/info").join(format!("{name}.trashinfo")).is_file(), "the info file matches the unique name");
+    assert_eq!(
+        std::fs::read_to_string(xdg.join("Trash/files").join(&name)).unwrap(),
+        "there"
+    );
+    assert!(
+        xdg.join("Trash/info")
+            .join(format!("{name}.trashinfo"))
+            .is_file(),
+        "the info file matches the unique name"
+    );
 }
 
 #[test]
@@ -297,17 +462,29 @@ fn undo_restores_a_home_trashed_replace_to_its_gvfs_path() {
     let dest = gvfs_dest(&d);
     d.dir("from");
     let photo = d.file("from/photo.png", "yours");
-    let there = d.file("run/1000/gvfs/sftp:host=slot.test/home/gm/photo.png", "there");
+    let there = d.file(
+        "run/1000/gvfs/sftp:host=slot.test/home/gm/photo.png",
+        "there",
+    );
     let _root = test_trash_root(&xdg.join("Trash"));
     let _trash = gvfs_trash(&d, &xdg);
-    let (ok, _, _, errors, entry) = transfer(false, &[&photo], &dest, chosen("replace", asked(1, &[&photo], &dest), &dest));
+    let (ok, _, _, errors, entry) = transfer(
+        false,
+        &[&photo],
+        &dest,
+        chosen("replace", asked(1, &[&photo], &dest), &dest),
+    );
     assert!(errors.is_empty(), "the Replace lands first: {errors:?}");
     assert_eq!(ok, 1);
     let mut journal = Journal::new();
     journal.push(entry);
     d.assert_contains(&there);
     assert_eq!(journal.undo().unwrap(), "copy");
-    assert_eq!(text(&there), "there", "one undo takes the new item away and restores the old one");
+    assert_eq!(
+        text(&there),
+        "there",
+        "one undo takes the new item away and restores the old one"
+    );
     assert_eq!(text(&photo), "yours");
 }
 
@@ -325,23 +502,46 @@ fn an_ordinary_destination_on_the_home_trash_filesystem_uses_the_home_trash() {
     let flag = Rc::clone(&seen);
     let can = d.dir("can");
     let held = xdg.clone();
-    trash::STAND_IN.with(|slot| *slot.borrow_mut() = Some(Rc::new(move |args: &[&str]| {
-        if matches!(args, ["trash", "--", ..]) {
-            flag.set(true);
-        }
-        Some(gio_like(&can, &held, args))
-    })));
+    trash::STAND_IN.with(|slot| {
+        *slot.borrow_mut() = Some(Rc::new(move |args: &[&str]| {
+            if matches!(args, ["trash", "--", ..]) {
+                flag.set(true);
+            }
+            Some(gio_like(&can, &held, args))
+        }))
+    });
     let _trash = StandIn;
-    let (ok, failed, _, errors, entry) = transfer(false, &[&photo], &to, chosen("replace", asked(1, &[&photo], &to), &to));
-    assert!(errors.is_empty(), "the ordinary Replace succeeds: {errors:?}");
+    let (ok, failed, _, errors, entry) = transfer(
+        false,
+        &[&photo],
+        &to,
+        chosen("replace", asked(1, &[&photo], &to), &to),
+    );
+    assert!(
+        errors.is_empty(),
+        "the ordinary Replace succeeds: {errors:?}"
+    );
     assert_eq!((ok, failed), (1, 0));
     assert_eq!(text(&there), "yours");
     use crate::backend::undo::Step;
-    assert!(matches!(&entry.steps[..], [Step::Trashed(old), Step::Copied { .. }] if old.uri.starts_with(URI)),
-        "the journal carries the home Trash entry: {:?}", entry.steps);
-    assert!(!seen.get(), "the home Trash handles the ordinary destination, never gio");
-    assert_eq!(text(&xdg.join("Trash/files/photo.png")), "there", "the replaced item waits in the home Trash");
-    assert!(xdg.join("Trash/info/photo.png.trashinfo").is_file(), "with its record beside it");
+    assert!(
+        matches!(&entry.steps[..], [Step::Trashed(old), Step::Copied { .. }] if old.uri.starts_with(URI)),
+        "the journal carries the home Trash entry: {:?}",
+        entry.steps
+    );
+    assert!(
+        !seen.get(),
+        "the home Trash handles the ordinary destination, never gio"
+    );
+    assert_eq!(
+        text(&xdg.join("Trash/files/photo.png")),
+        "there",
+        "the replaced item waits in the home Trash"
+    );
+    assert!(
+        xdg.join("Trash/info/photo.png.trashinfo").is_file(),
+        "with its record beside it"
+    );
 }
 
 // A refusal for any other reason keeps today's message: gio refusing on an ordinary path still refuses.
@@ -353,20 +553,36 @@ fn a_gio_refusal_on_an_ordinary_destination_keeps_todays_message() {
     let photo = d.file("from/photo.png", "yours");
     let there = d.file("to/photo.png", "there");
     let _trash = refusing_trash();
-    let (ok, failed, _, errors, entry) = transfer(false, &[&photo], &to, chosen("replace", asked(1, &[&photo], &to), &to));
+    let (ok, failed, _, errors, entry) = transfer(
+        false,
+        &[&photo],
+        &to,
+        chosen("replace", asked(1, &[&photo], &to), &to),
+    );
     assert_eq!((ok, failed), (0, 1));
     assert_eq!(errors, vec![TRASH_REFUSED.to_string()]);
-    assert_eq!((text(&there), text(&photo)), ("there".to_string(), "yours".to_string()));
+    assert_eq!(
+        (text(&there), text(&photo)),
+        ("there".to_string(), "yours".to_string())
+    );
     assert!(entry.steps.is_empty());
 }
 
 #[test]
 fn a_full_home_trash_filesystem_has_its_own_refusal_sentence() {
-    use crate::backend::hometrash::{sentence_after_copy, sentence_for_io, HOME_TRASH_FAILED, HOME_TRASH_FULL};
+    use crate::backend::hometrash::{
+        sentence_after_copy, sentence_for_io, HOME_TRASH_FAILED, HOME_TRASH_FULL,
+    };
     assert_eq!(sentence_after_copy(0), HOME_TRASH_FULL);
     assert_eq!(sentence_after_copy(1 << 30), HOME_TRASH_FAILED);
-    assert_eq!(sentence_for_io(&std::io::Error::from_raw_os_error(28)), HOME_TRASH_FULL);
-    assert_eq!(sentence_for_io(&std::io::Error::from_raw_os_error(13)), HOME_TRASH_FAILED);
+    assert_eq!(
+        sentence_for_io(&std::io::Error::from_raw_os_error(28)),
+        HOME_TRASH_FULL
+    );
+    assert_eq!(
+        sentence_for_io(&std::io::Error::from_raw_os_error(13)),
+        HOME_TRASH_FAILED
+    );
 }
 
 #[test]
@@ -374,8 +590,14 @@ fn trash_file_names_encode_every_byte_outside_the_unreserved_set() {
     use crate::backend::hometrash::percent_encode;
     assert_eq!(percent_encode("photo.png".as_bytes()), "photo.png");
     assert_eq!(percent_encode("my photo.png".as_bytes()), "my%20photo.png");
-    assert_eq!(percent_encode("sftp:host=x/y".as_bytes()), "sftp%3Ahost%3Dx/y");
-    assert_eq!(decode(&percent_encode("café / 100%.txt".as_bytes())), "café / 100%.txt");
+    assert_eq!(
+        percent_encode("sftp:host=x/y".as_bytes()),
+        "sftp%3Ahost%3Dx/y"
+    );
+    assert_eq!(
+        decode(&percent_encode("café / 100%.txt".as_bytes())),
+        "café / 100%.txt"
+    );
 }
 
 #[test]
@@ -384,9 +606,16 @@ fn without_an_override_a_test_never_names_a_real_trash() {
     set_test_trash_root(None);
     let d = TestDir::new("replace261-no-override");
     let there = d.file("photo.png", "there");
-    assert_eq!(trash_to_home(&there, &std::sync::atomic::AtomicBool::new(false)).expect_err("no override names no Trash"), HOME_TRASH_FAILED);
+    assert_eq!(
+        trash_to_home(&there, &std::sync::atomic::AtomicBool::new(false))
+            .expect_err("no override names no Trash"),
+        HOME_TRASH_FAILED
+    );
     assert_eq!(text(&there), "there", "the original never moved");
-    assert!(!d.path().join("Trash").exists(), "no Trash directory was created in the sandbox");
+    assert!(
+        !d.path().join("Trash").exists(),
+        "no Trash directory was created in the sandbox"
+    );
 }
 
 #[path = "hometrashfix_tests.rs"]

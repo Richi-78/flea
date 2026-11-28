@@ -17,7 +17,14 @@ pub fn due(now: i64, last: i64, interval: i64) -> bool {
 }
 
 // Sample input: plan(50, 0, 120, "b", "b", true) keeps the pending timer.
-pub fn plan(now: i64, last: i64, interval: i64, key: &str, last_key: &str, armed_for_key: bool) -> Plan {
+pub fn plan(
+    now: i64,
+    last: i64,
+    interval: i64,
+    key: &str,
+    last_key: &str,
+    armed_for_key: bool,
+) -> Plan {
     if key == last_key && armed_for_key {
         return Plan::Same;
     }

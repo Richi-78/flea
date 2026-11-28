@@ -34,7 +34,11 @@ pub fn header(path: &Path) -> Option<Header> {
         // Buffered, because the walk resyncs a byte at a time and a raw File makes that a syscall each.
         return jpeg_header(&mut BufReader::new(&mut f));
     }
-    from_header(&buf).map(|(width, height)| Header { width, height, orientation: NO_TURN })
+    from_header(&buf).map(|(width, height)| Header {
+        width,
+        height,
+        orientation: NO_TURN,
+    })
 }
 
 #[cfg(test)]
@@ -130,14 +134,19 @@ fn jpeg_header<R: Read + Seek>(r: &mut R) -> Option<Header> {
             return None;
         }
         // A frame header, except the four that are not: DHT, JPG, DAC and the restart markers.
-        let is_frame = (0xC0..=0xCF).contains(&marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
+        let is_frame =
+            (0xC0..=0xCF).contains(&marker) && marker != 0xC4 && marker != 0xC8 && marker != 0xCC;
         if is_frame {
             // Sample input, a frame header after its length: precision(1) | height(2) | width(2), big endian.
             let mut head = [0u8; 5];
             r.read_exact(&mut head).ok()?;
             let height = u16::from_be_bytes([head[1], head[2]]) as u32;
             let width = u16::from_be_bytes([head[3], head[4]]) as u32;
-            return Some(Header { width, height, orientation: orientation.unwrap_or(NO_TURN) });
+            return Some(Header {
+                width,
+                height,
+                orientation: orientation.unwrap_or(NO_TURN),
+            });
         }
         let mut body = u64::from(len) - 2;
         // The first APP1 named Exif carries the orientation near its start, so only its head is read, in this same walk.
@@ -184,11 +193,19 @@ fn exif_orientation(tiff: &[u8]) -> Option<u8> {
     };
     let u16_at = |at: usize| -> Option<u16> {
         let s = tiff.get(at..at + 2)?;
-        Some(if little { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) })
+        Some(if little {
+            u16::from_le_bytes([s[0], s[1]])
+        } else {
+            u16::from_be_bytes([s[0], s[1]])
+        })
     };
     let u32_at = |at: usize| -> Option<u32> {
         let s = tiff.get(at..at + 4)?;
-        Some(if little { u32::from_le_bytes([s[0], s[1], s[2], s[3]]) } else { u32::from_be_bytes([s[0], s[1], s[2], s[3]]) })
+        Some(if little {
+            u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+        } else {
+            u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+        })
     };
     if u16_at(2)? != TIFF_MAGIC {
         return None;
@@ -215,8 +232,12 @@ const GIF_WALK: u64 = 16 * 1024 * 1024;
 
 // Frames in a GIF (0 if not a GIF, malformed, truncated or past GIF_WALK), counted by skipping sub-blocks, no pixel decoded.
 pub fn gif_frames(path: &Path) -> u32 {
-    let Some(f) = open_regular(path) else { return 0 };
-    let Ok(size) = f.metadata().map(|m| m.len()) else { return 0 };
+    let Some(f) = open_regular(path) else {
+        return 0;
+    };
+    let Ok(size) = f.metadata().map(|m| m.len()) else {
+        return 0;
+    };
     gif_frame_count(&mut BufReader::new(f), size).unwrap_or(0)
 }
 
@@ -308,8 +329,10 @@ fn webp(b: &[u8]) -> Option<(u32, u32)> {
         }
         b"VP8X" => {
             // The extended header stores each dimension minus one as three little-endian bytes.
-            let w = u32::from(*b.get(24)?) | u32::from(*b.get(25)?) << 8 | u32::from(*b.get(26)?) << 16;
-            let h = u32::from(*b.get(27)?) | u32::from(*b.get(28)?) << 8 | u32::from(*b.get(29)?) << 16;
+            let w =
+                u32::from(*b.get(24)?) | u32::from(*b.get(25)?) << 8 | u32::from(*b.get(26)?) << 16;
+            let h =
+                u32::from(*b.get(27)?) | u32::from(*b.get(28)?) << 8 | u32::from(*b.get(29)?) << 16;
             Some((w + 1, h + 1))
         }
         _ => None,
@@ -336,8 +359,20 @@ mod tests {
     // FFD8, an APP1 "Exif\0\0" whose IFD0 holds one entry, then SOF0 carrying 4000 x 3000; tag and value in the named byte order.
     fn exif_jpeg(order: &[u8; 2], tag: u16, value: u16) -> Vec<u8> {
         let big = order == b"MM";
-        let u16b = |v: u16| if big { v.to_be_bytes() } else { v.to_le_bytes() };
-        let u32b = |v: u32| if big { v.to_be_bytes() } else { v.to_le_bytes() };
+        let u16b = |v: u16| {
+            if big {
+                v.to_be_bytes()
+            } else {
+                v.to_le_bytes()
+            }
+        };
+        let u32b = |v: u32| {
+            if big {
+                v.to_be_bytes()
+            } else {
+                v.to_le_bytes()
+            }
+        };
         let mut tiff = order.to_vec();
         tiff.extend_from_slice(&u16b(42));
         tiff.extend_from_slice(&u32b(8));
@@ -364,16 +399,51 @@ mod tests {
 
     #[test]
     fn the_exif_orientation_comes_from_the_same_walk_in_either_byte_order() {
-        assert_eq!(walk(&exif_jpeg(b"II", 0x0112, 6)), Some(Header { width: 4000, height: 3000, orientation: 6 }));
-        assert_eq!(walk(&exif_jpeg(b"MM", 0x0112, 8)), Some(Header { width: 4000, height: 3000, orientation: 8 }));
+        assert_eq!(
+            walk(&exif_jpeg(b"II", 0x0112, 6)),
+            Some(Header {
+                width: 4000,
+                height: 3000,
+                orientation: 6
+            })
+        );
+        assert_eq!(
+            walk(&exif_jpeg(b"MM", 0x0112, 8)),
+            Some(Header {
+                width: 4000,
+                height: 3000,
+                orientation: 8
+            })
+        );
         // No orientation tag, a value outside 1 to 8, and a TIFF block that is not one all read as stored.
-        assert_eq!(walk(&exif_jpeg(b"II", 0x010F, 6)).map(|h| h.orientation), Some(1));
-        assert_eq!(walk(&exif_jpeg(b"II", 0x0112, 9)).map(|h| h.orientation), Some(1));
-        assert_eq!(walk(&exif_jpeg(b"XX", 0x0112, 6)), Some(Header { width: 4000, height: 3000, orientation: 1 }));
+        assert_eq!(
+            walk(&exif_jpeg(b"II", 0x010F, 6)).map(|h| h.orientation),
+            Some(1)
+        );
+        assert_eq!(
+            walk(&exif_jpeg(b"II", 0x0112, 9)).map(|h| h.orientation),
+            Some(1)
+        );
+        assert_eq!(
+            walk(&exif_jpeg(b"XX", 0x0112, 6)),
+            Some(Header {
+                width: 4000,
+                height: 3000,
+                orientation: 1
+            })
+        );
         let d = TestDir::new("imagesizeorient");
         let path = d.join("phone.jpg");
         std::fs::write(&path, exif_jpeg(b"II", 0x0112, 6)).unwrap();
-        assert_eq!(header(&path), Some(Header { width: 4000, height: 3000, orientation: 6 }), "a file is read by the same walk");
+        assert_eq!(
+            header(&path),
+            Some(Header {
+                width: 4000,
+                height: 3000,
+                orientation: 6
+            }),
+            "a file is read by the same walk"
+        );
         assert_eq!(header(&d.file("plain.png", "")), None);
     }
 
@@ -410,19 +480,43 @@ mod tests {
         v.extend_from_slice(&[0u8; 8]);
         let path = d.join("camera.jpg");
         std::fs::write(&path, &v).unwrap();
-        assert_eq!(dimensions(&path), Some((640, 480)), "the frame header is behind the EXIF, not in the probe");
-        assert_eq!(from_header(&v[..PROBE]), None, "and the probe alone cannot reach it, which is why the file is walked");
+        assert_eq!(
+            dimensions(&path),
+            Some((640, 480)),
+            "the frame header is behind the EXIF, not in the probe"
+        );
+        assert_eq!(
+            from_header(&v[..PROBE]),
+            None,
+            "and the probe alone cannot reach it, which is why the file is walked"
+        );
     }
 
     // Unbounded, a file naming no marker was read whole: tens of seconds for 64 MB, milliseconds now.
     #[test]
     fn a_file_that_never_names_a_marker_is_not_read_to_its_end() {
         let mut quiet = std::io::Cursor::new(vec![0u8; JPEG_WALK as usize * 2]);
-        assert_eq!(jpeg(&mut quiet), None, "no marker is ever found, so the walk gives up");
-        assert!(quiet.position() <= JPEG_WALK, "at the bound, not at the end: {}", quiet.position());
+        assert_eq!(
+            jpeg(&mut quiet),
+            None,
+            "no marker is ever found, so the walk gives up"
+        );
+        assert!(
+            quiet.position() <= JPEG_WALK,
+            "at the bound, not at the end: {}",
+            quiet.position()
+        );
         let mut padding = std::io::Cursor::new(vec![0xFFu8; JPEG_WALK as usize * 2]);
-        assert_eq!(jpeg(&mut padding), None, "and a file that is all padding names no marker either");
-        assert!(padding.position() <= JPEG_WALK, "at the bound, not at the end: {}", padding.position());
+        assert_eq!(
+            jpeg(&mut padding),
+            None,
+            "and a file that is all padding names no marker either"
+        );
+        assert!(
+            padding.position() <= JPEG_WALK,
+            "at the bound, not at the end: {}",
+            padding.position()
+        );
         // Segments are seeked over rather than read, so the bound has to be charged for them too.
         let mut segments = Vec::new();
         let filler = 1024u16;
@@ -432,8 +526,16 @@ mod tests {
             segments.extend_from_slice(&vec![0u8; filler as usize]);
         }
         let mut skipped = std::io::Cursor::new(segments);
-        assert_eq!(jpeg(&mut skipped), None, "a chain of segments with no frame in it answers nothing");
-        assert!(skipped.position() <= JPEG_WALK, "and the seeks are charged: {}", skipped.position());
+        assert_eq!(
+            jpeg(&mut skipped),
+            None,
+            "a chain of segments with no frame in it answers nothing"
+        );
+        assert!(
+            skipped.position() <= JPEG_WALK,
+            "and the seeks are charged: {}",
+            skipped.position()
+        );
     }
 
     // The shapes the old byte walker stepped over: fill bytes before a marker, a marker that carries
@@ -444,14 +546,28 @@ mod tests {
         fill.extend_from_slice(&100u16.to_be_bytes());
         fill.extend_from_slice(&200u16.to_be_bytes());
         fill.extend_from_slice(&[0u8; 8]);
-        assert_eq!(from_header(&fill), Some((200, 100)), "the run of FF before a marker is padding");
+        assert_eq!(
+            from_header(&fill),
+            Some((200, 100)),
+            "the run of FF before a marker is padding"
+        );
         let mut restart = vec![0xFF, 0xD8, 0xFF, 0xD0, 0xFF, 0xC0, 0x00, 0x11, 0x08];
         restart.extend_from_slice(&100u16.to_be_bytes());
         restart.extend_from_slice(&200u16.to_be_bytes());
         restart.extend_from_slice(&[0u8; 8]);
-        assert_eq!(from_header(&restart), Some((200, 100)), "a restart marker carries no length to skip");
-        let scan = vec![0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x08, 0, 0, 0, 0, 0, 0, 0xFF, 0xC0, 0x00, 0x11];
-        assert_eq!(from_header(&scan), None, "a scan before any frame ends the walk rather than reading entropy data");
+        assert_eq!(
+            from_header(&restart),
+            Some((200, 100)),
+            "a restart marker carries no length to skip"
+        );
+        let scan = vec![
+            0xFF, 0xD8, 0xFF, 0xDA, 0x00, 0x08, 0, 0, 0, 0, 0, 0, 0xFF, 0xC0, 0x00, 0x11,
+        ];
+        assert_eq!(
+            from_header(&scan),
+            None,
+            "a scan before any frame ends the walk rather than reading entropy data"
+        );
     }
 
     #[test]
@@ -462,7 +578,11 @@ mod tests {
         v.extend_from_slice(&600u16.to_be_bytes());
         v.extend_from_slice(&800u16.to_be_bytes());
         v.extend_from_slice(&[0u8; 8]);
-        assert_eq!(from_header(&v), Some((800, 600)), "the progressive frame FFC2 is the answer");
+        assert_eq!(
+            from_header(&v),
+            Some((800, 600)),
+            "the progressive frame FFC2 is the answer"
+        );
     }
 
     #[test]
@@ -483,13 +603,24 @@ mod tests {
     #[test]
     fn a_truncated_or_unknown_header_is_none_rather_than_a_panic() {
         assert_eq!(from_header(&[]), None);
-        assert_eq!(from_header(PNG_MAGIC), None, "the magic alone carries no IHDR");
-        assert_eq!(from_header(&png_header(1, 1)[..20]), None, "a header cut mid-field");
+        assert_eq!(
+            from_header(PNG_MAGIC),
+            None,
+            "the magic alone carries no IHDR"
+        );
+        assert_eq!(
+            from_header(&png_header(1, 1)[..20]),
+            None,
+            "a header cut mid-field"
+        );
         assert_eq!(from_header(b"GIF8"), None);
         assert_eq!(from_header(b"not an image at all"), None);
         assert_eq!(from_header(&[0xFF, 0xD8]), None, "a jpeg with no segments");
         // A segment claiming a zero length would otherwise loop forever.
-        assert_eq!(from_header(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00, 0, 0, 0, 0, 0, 0]), None);
+        assert_eq!(
+            from_header(&[0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x00, 0, 0, 0, 0, 0, 0]),
+            None
+        );
     }
 
     #[test]
@@ -512,10 +643,22 @@ mod tests {
         let d = TestDir::new("imagesizekinds");
         let fifo = d.join("pipe");
         mkfifo(&fifo);
-        assert_eq!(measured(fifo), None, "opening a fifo with no writer never returns");
+        assert_eq!(
+            measured(fifo),
+            None,
+            "opening a fifo with no writer never returns"
+        );
         std::os::unix::fs::symlink("pipe", d.join("topipe")).unwrap();
-        assert_eq!(measured(d.join("topipe")), None, "the open follows the link, so the check has to as well");
-        assert_eq!(measured(d.dir("sub")), None, "a directory has no header to read");
+        assert_eq!(
+            measured(d.join("topipe")),
+            None,
+            "the open follows the link, so the check has to as well"
+        );
+        assert_eq!(
+            measured(d.dir("sub")),
+            None,
+            "a directory has no header to read"
+        );
         let sock = d.join("sock");
         let _listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         assert_eq!(measured(sock), None, "a socket is not a file to measure");
@@ -541,9 +684,19 @@ mod tests {
         let seen = measured(p.clone());
         let left = peek(p);
         let stopped = writer.stop();
-        assert_eq!(seen, None, "a pipe is not a file to measure, whoever is filling it");
-        assert_eq!(left, GIF_IN_A_PIPE.as_bytes(), "a measurement must never eat a pipe someone else is reading");
-        assert!(stopped, "the writer this test started is killed by its own pid");
+        assert_eq!(
+            seen, None,
+            "a pipe is not a file to measure, whoever is filling it"
+        );
+        assert_eq!(
+            left,
+            GIF_IN_A_PIPE.as_bytes(),
+            "a measurement must never eat a pipe someone else is reading"
+        );
+        assert!(
+            stopped,
+            "the writer this test started is killed by its own pid"
+        );
     }
 
     #[test]

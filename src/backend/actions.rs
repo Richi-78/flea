@@ -1,8 +1,8 @@
 // Actions and legacy scripts are discovered only for an explicit selection request, off the loop.
-use flea::bytename::ExactText as _;
 use super::actionmanifest::{self, Manifest, MAX_MANIFEST};
 use super::opsreq::OpMsg;
 use crate::json::{escape, field_str, field_str_array, field_usize};
+use flea::bytename::ExactText as _;
 use std::ffi::OsStr;
 use std::io::{Read, Write};
 use std::os::unix::ffi::OsStrExt;
@@ -274,7 +274,11 @@ pub(crate) fn ready(
             ops.jobs.submit(
                 out,
                 id,
-                super::jobwork::Spec { kind: "action", label: &label, target: None },
+                super::jobwork::Spec {
+                    kind: "action",
+                    label: &label,
+                    target: None,
+                },
                 super::jobwork::Work::Action {
                     action,
                     paths,

@@ -1,4 +1,3 @@
-use flea::bytename::ExactText as _;
 use super::{
     editor::Editor,
     input::Key,
@@ -7,6 +6,7 @@ use super::{
     wire::{word, Wire},
 };
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::{io, path::PathBuf};
 
 #[path = "actions_pointer.rs"]

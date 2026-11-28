@@ -1,12 +1,11 @@
 // Write dispatch: destination-keyed jobs share workers; other mutations retain their existing slot.
 use crate::backend::iomount::{mount_body, mount_key, CALL_DEADLINE};
+use crate::backend::listing::Listing;
 use crate::backend::ops;
 use crate::backend::opsreq::{
-    duplicated_line, made_line, op_err, run_trash,
-    transferdone_line, transferitem_line, transferprogress_line, transferstarted_line, undone_line, usable_dest,
-    LinkOutcome, OpMsg,
+    duplicated_line, made_line, op_err, run_trash, transferdone_line, transferitem_line,
+    transferprogress_line, transferstarted_line, undone_line, usable_dest, LinkOutcome, OpMsg,
 };
-use crate::backend::listing::Listing;
 use crate::backend::proto::error_line;
 use crate::backend::undo::{Entry, ItemIdentity, Journal, Step};
 use crate::error::FleaError;
@@ -84,11 +83,14 @@ impl Ops {
 
     // Production shares one undo history across every backend in the session; tests keep new().
     pub fn new_shared(tx: Sender<OpMsg>) -> Ops {
-        Self::with_journal(tx, super::lazy::Local::new(|| {
-            let mut journal = Journal::new();
-            journal.attach_shared();
-            journal
-        }))
+        Self::with_journal(
+            tx,
+            super::lazy::Local::new(|| {
+                let mut journal = Journal::new();
+                journal.attach_shared();
+                journal
+            }),
+        )
     }
 
     // An id with no slot claimed: archive and convert are id-keyed and run concurrently by design,
@@ -119,7 +121,12 @@ fn busy(out: &mut impl Write, where_: &str) -> bool {
 
 // Explicit paths win; a rows form is resolved against the listing here, at request time, so the
 // operation still owns a snapshot that outlives whatever the listing does next.
-pub(crate) fn resolve_rows(paths: Vec<String>, rows: &[usize], base: &Path, listing: &Listing) -> Vec<String> {
+pub(crate) fn resolve_rows(
+    paths: Vec<String>,
+    rows: &[usize],
+    base: &Path,
+    listing: &Listing,
+) -> Vec<String> {
     if !paths.is_empty() {
         return paths;
     }
@@ -129,35 +136,98 @@ pub(crate) fn resolve_rows(paths: Vec<String>, rows: &[usize], base: &Path, list
         .collect()
 }
 
-pub(crate) fn start_transfer(out: &mut impl Write, ops: &mut Ops, op: &str, paths: Vec<String>, dest: &str, collide: super::collide::Ask) {
-    start_transfer_checked(out, ops, op, paths, dest, crate::backend::opsreq::TransferChecks { selection: None, destination: None, collision: collide })
+pub(crate) fn start_transfer(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    op: &str,
+    paths: Vec<String>,
+    dest: &str,
+    collide: super::collide::Ask,
+) {
+    start_transfer_checked(
+        out,
+        ops,
+        op,
+        paths,
+        dest,
+        crate::backend::opsreq::TransferChecks {
+            selection: None,
+            destination: None,
+            collision: collide,
+        },
+    )
 }
 
-pub(crate) fn request_menu_action(out: &mut impl Write, ops: &mut Ops, line: String, paths: Vec<String>, cursor: Option<String>) {
+pub(crate) fn request_menu_action(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    line: String,
+    paths: Vec<String>,
+    cursor: Option<String>,
+) {
     let deleting = crate::json::field_str(&line, "op").as_deref() == Some("delete");
     if deleting && (ops.live.running().is_some() || ops.jobs.unfinished() > 0) {
-        writeln!(out, "{}", super::menu_actions::response(&line, Err("An operation is already running.".into()))).ok();
+        writeln!(
+            out,
+            "{}",
+            super::menu_actions::response(&line, Err("An operation is already running.".into()))
+        )
+        .ok();
         out.flush().ok();
         return;
     }
     // A delete names its targets by snapshot, so with no paths to check any pending write blocks it.
-    let snapshot = deleting.then(|| crate::json::field_usize(&line, "id")).flatten()
-        .and_then(|id| menu_sources(ops, id).ok()).flatten();
+    let snapshot = deleting
+        .then(|| crate::json::field_usize(&line, "id"))
+        .flatten()
+        .and_then(|id| menu_sources(ops, id).ok())
+        .flatten();
     if deleting && delete_blocked(ops, &paths, cursor.as_deref(), snapshot.as_deref()) {
-        writeln!(out, "{}", super::menu_actions::response(&line, Err("An operation is already running.".into()))).ok();
+        writeln!(
+            out,
+            "{}",
+            super::menu_actions::response(&line, Err("An operation is already running.".into()))
+        )
+        .ok();
         out.flush().ok();
         return;
     }
     let replies = ops.tx.clone();
-    let accepted = ops.menuactions.get_or_insert_with(|| super::menu_actions::MenuActions::new(replies)).request(line, paths, cursor);
-    if deleting && accepted { ops.claim_transfer(); }
+    let accepted = ops
+        .menuactions
+        .get_or_insert_with(|| super::menu_actions::MenuActions::new(replies))
+        .request(line, paths, cursor);
+    if deleting && accepted {
+        ops.claim_transfer();
+    }
 }
 
-pub(crate) fn start_menu_transfer(out: &mut impl Write, ops: &mut Ops, op: &str, id: usize, dest: &str, collide: super::collide::Ask) {
+pub(crate) fn start_menu_transfer(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    op: &str,
+    id: usize,
+    dest: &str,
+    collide: super::collide::Ask,
+) {
     match super::collide::menu_sources(ops, id, dest, &collide) {
         Ok((items, destination)) => {
-            let paths = items.iter().map(|item| item.path.exact_text().into()).collect();
-            start_transfer_checked(out, ops, op, paths, dest, crate::backend::opsreq::TransferChecks { selection: Some(items), destination, collision: collide });
+            let paths = items
+                .iter()
+                .map(|item| item.path.exact_text().into())
+                .collect();
+            start_transfer_checked(
+                out,
+                ops,
+                op,
+                paths,
+                dest,
+                crate::backend::opsreq::TransferChecks {
+                    selection: Some(items),
+                    destination,
+                    collision: collide,
+                },
+            );
         }
         Err(message) => {
             writeln!(out, "{}", error_line(&op_err("transfer", "", &message))).ok();
@@ -178,12 +248,25 @@ pub(crate) fn cancel_transfer(out: &mut impl Write, ops: &mut Ops, id: usize) {
 
 // One gate for every write: each resolved source and the destination wait while their mount holds a slow write.
 pub(crate) fn pending_on_any(ops: &Ops, sources: &[PathBuf], dests: &[PathBuf]) -> bool {
-    let body = if ops.pending.is_empty() { return false } else { mount_body() };
-    sources.iter().chain(dests.iter()).any(|p| pending_on(ops, &body, &p.exact_text()))
+    let body = if ops.pending.is_empty() {
+        return false;
+    } else {
+        mount_body()
+    };
+    sources
+        .iter()
+        .chain(dests.iter())
+        .any(|p| pending_on(ops, &body, &p.exact_text()))
 }
 
 // Same gate with the standard refusal, so the slot-taking writes share one answering line.
-pub(crate) fn pending_busy_for(out: &mut impl Write, ops: &Ops, where_: &str, sources: &[PathBuf], dests: &[PathBuf]) -> bool {
+pub(crate) fn pending_busy_for(
+    out: &mut impl Write,
+    ops: &Ops,
+    where_: &str,
+    sources: &[PathBuf],
+    dests: &[PathBuf],
+) -> bool {
     if pending_on_any(ops, sources, dests) {
         busy(out, where_);
         return true;
@@ -198,18 +281,30 @@ pub(crate) fn pending_on(ops: &Ops, body: &str, path: &str) -> bool {
 
 // Undo and redo wait while any slow write is pending, naming its path, so no reversal races the late journal.
 fn pending_busy(out: &mut impl Write, ops: &Ops, where_: &str) -> bool {
-    if let Some(path) = ops.pending.first().map(|held| held.path.clone()).or_else(|| super::trashland::settling_path(ops)) {
+    if let Some(path) = ops
+        .pending
+        .first()
+        .map(|held| held.path.clone())
+        .or_else(|| super::trashland::settling_path(ops))
+    {
         let denied = op_err(where_, &path, "an operation is already running");
         writeln!(out, "{}", error_line(&denied)).ok();
         out.flush().ok();
         return true;
     }
-    if ops.journal.deferred.is_some() { return busy(out, where_); }
+    if ops.journal.deferred.is_some() {
+        return busy(out, where_);
+    }
     false
 }
 
 // A delete names its targets by snapshot, so with no paths to check any pending write blocks it.
-fn delete_blocked(ops: &Ops, paths: &[String], cursor: Option<&str>, selection: Option<&[super::menu_actions::Selected]>) -> bool {
+fn delete_blocked(
+    ops: &Ops,
+    paths: &[String],
+    cursor: Option<&str>,
+    selection: Option<&[super::menu_actions::Selected]>,
+) -> bool {
     let mut sources: Vec<PathBuf> = paths.iter().map(flea::bytename::exact).collect();
     if let Some(at) = cursor {
         sources.push(flea::bytename::exact(at));
@@ -228,20 +323,38 @@ pub(crate) fn forget_pending(ops: &mut Ops, id: usize) {
     ops.pending.retain(|held| held.id != id);
 }
 
-pub(crate) fn menu_sources(ops: &Ops, id: usize) -> Result<Option<Vec<super::menu_actions::Selected>>, String> {
-    if id == 0 { return Ok(None); }
-    ops.menuactions.as_ref().ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
-        .and_then(|menu| menu.selection(id)).map(Some)
+pub(crate) fn menu_sources(
+    ops: &Ops,
+    id: usize,
+) -> Result<Option<Vec<super::menu_actions::Selected>>, String> {
+    if id == 0 {
+        return Ok(None);
+    }
+    ops.menuactions
+        .as_ref()
+        .ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
+        .and_then(|menu| menu.selection(id))
+        .map(Some)
 }
 
-pub(crate) fn start_trash(out: &mut impl Write, ops: &mut Ops, paths: Vec<String>, menu_id: usize, request: usize) {
+pub(crate) fn start_trash(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    paths: Vec<String>,
+    menu_id: usize,
+    request: usize,
+) {
     if ops.live.running().is_some() || ops.jobs.unfinished() > 0 {
         busy(out, "trash");
         return;
     }
     let selection = match menu_sources(ops, menu_id) {
         Ok(selection) => selection,
-        Err(message) => { writeln!(out, "{}", error_line(&op_err("trash", "", &message))).ok(); out.flush().ok(); return; }
+        Err(message) => {
+            writeln!(out, "{}", error_line(&op_err("trash", "", &message))).ok();
+            out.flush().ok();
+            return;
+        }
     };
     // A path on a pending mount waits; writes elsewhere run beside the held write.
     let mut sources: Vec<PathBuf> = paths.iter().map(flea::bytename::exact).collect();
@@ -252,7 +365,13 @@ pub(crate) fn start_trash(out: &mut impl Write, ops: &mut Ops, paths: Vec<String
         return;
     }
     let (id, _) = ops.claim_transfer();
-    writeln!(out, r#"{{"t":"trashstarted","id":{},"n":{},"cancellable":false}}"#, id, paths.iter().filter(|path| !path.is_empty()).count()).ok();
+    writeln!(
+        out,
+        r#"{{"t":"trashstarted","id":{},"n":{},"cancellable":false}}"#,
+        id,
+        paths.iter().filter(|path| !path.is_empty()).count()
+    )
+    .ok();
     out.flush().ok();
     let tx = ops.tx.clone();
     thread::spawn(move || run_trash(id, request, paths, tx, selection));
@@ -267,20 +386,51 @@ pub(crate) mod rename_selected;
 #[cfg(test)]
 pub(crate) use rename_selected::{do_menu_rename, do_rename};
 
-pub(crate) fn do_rename_with<F>(out: &mut impl Write, ops: &mut Ops, path: &str, deadline: Duration, work: F) -> Vec<PathBuf>
-where F: FnOnce() -> Result<(PathBuf, Vec<Step>), FleaError> + Send + 'static,
+pub(crate) fn do_rename_with<F>(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    path: &str,
+    deadline: Duration,
+    work: F,
+) -> Vec<PathBuf>
+where
+    F: FnOnce() -> Result<(PathBuf, Vec<Step>), FleaError> + Send + 'static,
 {
-    let parent = flea::bytename::view(path).parent().unwrap_or(Path::new("/")).to_path_buf();
-    if pending_busy_for(out, ops, "rename", &[flea::bytename::exact(path)], &[parent]) { return Vec::new(); }
+    let parent = flea::bytename::view(path)
+        .parent()
+        .unwrap_or(Path::new("/"))
+        .to_path_buf();
+    if pending_busy_for(
+        out,
+        ops,
+        "rename",
+        &[flea::bytename::exact(path)],
+        &[parent],
+    ) {
+        return Vec::new();
+    }
     super::renamework::start(ops, path.to_string(), deadline, work);
     Vec::new()
 }
 
 // A local mkdir answers inline; a remote mkdir uses the bounded slow-write worker.
-pub(crate) fn do_mkdir(out: &mut impl Write, ops: &mut Ops, parent: &str, name: &str, default_base: Option<&str>) -> Vec<PathBuf> {
+pub(crate) fn do_mkdir(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    parent: &str,
+    name: &str,
+    default_base: Option<&str>,
+) -> Vec<PathBuf> {
     do_mkdir_requested(out, ops, parent, name, default_base, 0)
 }
-pub(crate) fn do_mkdir_requested(out: &mut impl Write, ops: &mut Ops, parent: &str, name: &str, default_base: Option<&str>, request: usize) -> Vec<PathBuf> {
+pub(crate) fn do_mkdir_requested(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    parent: &str,
+    name: &str,
+    default_base: Option<&str>,
+    request: usize,
+) -> Vec<PathBuf> {
     if ops.live.running().is_some() || ops.jobs.unfinished() > 0 {
         let mut legacy = Vec::new();
         busy(&mut legacy, "mkdir");
@@ -291,28 +441,46 @@ pub(crate) fn do_mkdir_requested(out: &mut impl Write, ops: &mut Ops, parent: &s
     let given = name.to_string();
     let default_base = default_base.map(str::to_owned);
     let work = move || match default_base.as_deref() {
-        Some(default_base) => ops::mkdir_with_base(&flea::bytename::view(&base), &given, Some(default_base)),
+        Some(default_base) => {
+            ops::mkdir_with_base(&flea::bytename::view(&base), &given, Some(default_base))
+        }
         None => ops::mkdir(&flea::bytename::view(&base), &given),
     };
-    if request == 0 { do_mkdir_with(out, ops, parent, CALL_DEADLINE, work) }
-    else { created_request::mkdir_with(out, ops, parent, request, CALL_DEADLINE, work) }
+    if request == 0 {
+        do_mkdir_with(out, ops, parent, CALL_DEADLINE, work)
+    } else {
+        created_request::mkdir_with(out, ops, parent, request, CALL_DEADLINE, work)
+    }
 }
 // The work is a parameter so tests hold it on a channel while production runs the real mkdir.
-pub(crate) fn do_mkdir_with<F>(out: &mut impl Write, ops: &mut Ops, parent: &str, deadline: Duration, work: F) -> Vec<PathBuf>
+pub(crate) fn do_mkdir_with<F>(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    parent: &str,
+    deadline: Duration,
+    work: F,
+) -> Vec<PathBuf>
 where
     F: FnOnce() -> Result<(PathBuf, Vec<Step>), FleaError> + Send + 'static,
 {
     created_request::mkdir_with(out, ops, parent, 0, deadline, work)
 }
 // One journal entry per request, so one undo reverses the in-time answer and the late one alike.
-fn land_mkdir(out: &mut impl Write, ops: &mut Ops, result: Result<(PathBuf, Vec<Step>), FleaError>) -> Vec<PathBuf> {
+fn land_mkdir(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    result: Result<(PathBuf, Vec<Step>), FleaError>,
+) -> Vec<PathBuf> {
     let touched = match &result {
         Ok((_, steps)) => Journal::touched_paths(steps),
         Err(_) => Vec::new(),
     };
     match result {
         Ok((dir, steps)) => {
-            ops.journal.push(Entry { op: "mkdir".to_string(), steps });
+            ops.journal.push(Entry {
+                op: "mkdir".to_string(),
+                steps,
+            });
             writeln!(out, "{}", made_line(true, &dir.exact_text())).ok();
         }
         Err(e) => {
@@ -365,7 +533,11 @@ fn remove_made_link(to: &Path) -> std::io::Result<()> {
 fn inspect_made_link(to: &Path) -> Result<ItemIdentity, crate::error::FleaError> {
     if fail_link_verify() {
         let stale = std::io::Error::from_raw_os_error(super::movebatch::ESTALE);
-        return Err(crate::error::from_io("journal", &to.to_string_lossy(), &stale));
+        return Err(crate::error::from_io(
+            "journal",
+            &to.to_string_lossy(),
+            &stale,
+        ));
     }
     ItemIdentity::inspect(to)
 }
@@ -403,8 +575,15 @@ pub(crate) fn start_link(
 ) {
     start_link_held(out, ops, op, paths, dest, collide, None);
 }
-pub(crate) fn start_link_held(out: &mut impl Write, ops: &mut Ops, op: &str, paths: Vec<String>, dest: &str,
-    collide: super::collide::Ask, held: Option<Vec<super::linkheld::Identity>>) {
+pub(crate) fn start_link_held(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    op: &str,
+    paths: Vec<String>,
+    dest: &str,
+    collide: super::collide::Ask,
+    held: Option<Vec<super::linkheld::Identity>>,
+) {
     if ops.live.running().is_some() || ops.jobs.unfinished() > 0 {
         busy(out, "link");
         return;
@@ -424,16 +603,28 @@ pub(crate) fn start_link_held(out: &mut impl Write, ops: &mut Ops, op: &str, pat
     if pending_busy_for(out, ops, "link", &sources, &[target]) {
         return;
     }
-    let policy = collide.policy(ops.question.take(), &dest_path).for_batch(&paths);
+    let policy = collide
+        .policy(ops.question.take(), &dest_path)
+        .for_batch(&paths);
     ops.claim_transfer();
     let tx = ops.tx.clone();
     let owned_op = op.to_string();
     let owned_dest = dest.to_string();
     thread::spawn(move || {
         let done = run_link_held(&owned_op, paths, dest_path, policy, held.as_deref());
-        let entry = Entry { op: "link".to_string(), steps: done.steps };
-        let _ = tx.send(OpMsg::Linked { ok: done.ok, failed: done.failed, skipped: done.skipped,
-            entry, note: done.note, first_err: done.first_err, dest: owned_dest });
+        let entry = Entry {
+            op: "link".to_string(),
+            steps: done.steps,
+        };
+        let _ = tx.send(OpMsg::Linked {
+            ok: done.ok,
+            failed: done.failed,
+            skipped: done.skipped,
+            entry,
+            note: done.note,
+            first_err: done.first_err,
+            dest: owned_dest,
+        });
     });
 }
 
@@ -450,22 +641,40 @@ static HELD_LINK: std::sync::Mutex<Option<HeldLink>> = std::sync::Mutex::new(Non
 pub(crate) fn test_hold_link(dest: &Path) -> (Sender<()>, std::sync::mpsc::Receiver<()>) {
     let (release, wait) = std::sync::mpsc::channel();
     let (entered, started) = std::sync::mpsc::channel();
-    *HELD_LINK.lock().unwrap() = Some(HeldLink { dest: dest.to_path_buf(), entered, release: wait });
+    *HELD_LINK.lock().unwrap() = Some(HeldLink {
+        dest: dest.to_path_buf(),
+        entered,
+        release: wait,
+    });
     (release, started)
 }
 
 // One exclusive link per source, replacing through the trash when the card chose it.
 #[cfg(test)]
-pub(crate) fn run_link(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::collide::Policy) -> LinkOutcome {
+pub(crate) fn run_link(
+    op: &str,
+    paths: Vec<String>,
+    dest: PathBuf,
+    policy: super::collide::Policy,
+) -> LinkOutcome {
     run_link_held(op, paths, dest, policy, None)
 }
-fn run_link_held(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::collide::Policy,
-    held: Option<&[super::linkheld::Identity]>) -> LinkOutcome {
+fn run_link_held(
+    op: &str,
+    paths: Vec<String>,
+    dest: PathBuf,
+    policy: super::collide::Policy,
+    held: Option<&[super::linkheld::Identity]>,
+) -> LinkOutcome {
     #[cfg(test)]
     {
         let held = {
             let mut hook = HELD_LINK.lock().unwrap();
-            if hook.as_ref().is_some_and(|held| held.dest == dest) { hook.take() } else { None }
+            if hook.as_ref().is_some_and(|held| held.dest == dest) {
+                hook.take()
+            } else {
+                None
+            }
         };
         if let Some(held) = held {
             let _ = held.entered.send(());
@@ -485,24 +694,33 @@ fn run_link_held(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::col
     // Each stranded replace sentence, and a mixed batch's first failure, reported on the linked line.
     let mut note = String::new();
     for source in &paths {
-        let src = flea::bytename::view(source); let src = &*src;
+        let src = flea::bytename::view(source);
+        let src = &*src;
         let shown = flea::bytename::display(source);
         if !super::linkheld::matches(held, src) || src.symlink_metadata().is_err() {
             failed += 1;
-            if first_err.is_empty() { first_err = format!("the link source {shown} changed or no longer exists"); }
+            if first_err.is_empty() {
+                first_err = format!("the link source {shown} changed or no longer exists");
+            }
             continue;
         }
         let Some(dst) = super::link::dest_path(&dest, src) else {
             failed += 1;
-            if first_err.is_empty() { first_err = format!("{shown} has no file name"); }
+            if first_err.is_empty() {
+                first_err = format!("{shown} has no file name");
+            }
             continue;
         };
         let here = src.parent() == Some(dest.as_path());
         match policy.place(src, dst.clone(), here, false) {
-            super::collide::Place::Skip => { skipped += 1; }
+            super::collide::Place::Skip => {
+                skipped += 1;
+            }
             super::collide::Place::Refuse(msg) => {
                 failed += 1;
-                if first_err.is_empty() { first_err = format!("{shown}: {msg}"); }
+                if first_err.is_empty() {
+                    first_err = format!("{shown}: {msg}");
+                }
             }
             super::collide::Place::Land { to, replace } => {
                 let mut replaced: Vec<super::trash::Entry> = Vec::new();
@@ -511,18 +729,26 @@ fn run_link_held(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::col
                         (trashed, 0, _) => replaced = trashed,
                         _ => {
                             failed += 1;
-                            if first_err.is_empty() { first_err = format!("{shown}: {}", super::collide::TRASH_REFUSED); }
+                            if first_err.is_empty() {
+                                first_err = format!("{shown}: {}", super::collide::TRASH_REFUSED);
+                            }
                             continue;
                         }
                     }
                 }
                 let made = if !super::linkheld::matches(held, src) {
-                    Err(op_err("link", source, "the held link source changed before creation"))
-                } else { match &kind {
-                    super::link::LinkKind::Absolute => super::link::create_absolute(src, &to),
-                    super::link::LinkKind::Hard => super::link::create_hard(src, &to),
-                    super::link::LinkKind::Relative => super::link::create_relative(src, &to),
-                }};
+                    Err(op_err(
+                        "link",
+                        source,
+                        "the held link source changed before creation",
+                    ))
+                } else {
+                    match &kind {
+                        super::link::LinkKind::Absolute => super::link::create_absolute(src, &to),
+                        super::link::LinkKind::Hard => super::link::create_hard(src, &to),
+                        super::link::LinkKind::Relative => super::link::create_relative(src, &to),
+                    }
+                };
                 match made {
                     Ok(()) => {
                         match inspect_made_link(&to) {
@@ -530,17 +756,30 @@ fn run_link_held(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::col
                                 for entry in replaced {
                                     steps.push(Step::Trashed(entry));
                                 }
-                                steps.push(Step::Linked { path: to, identity,
-                                    source: src.to_path_buf(), kind: kind.clone() });
+                                steps.push(Step::Linked {
+                                    path: to,
+                                    identity,
+                                    source: src.to_path_buf(),
+                                    kind: kind.clone(),
+                                });
                                 ok += 1;
                             }
                             Err(e) => {
                                 // A failed cleanup leaves the link behind, so its result is reported, never ignored.
                                 if let Err(remove) = remove_made_link(&to) {
                                     // The link holds their name, so restoring them can only fail and they stay in the Trash.
-                                    let sentence = format!("{}; the link at {} could not be removed: {}", e.msg, to.to_string_lossy(), crate::error::io_message(&remove));
+                                    let sentence = format!(
+                                        "{}; the link at {} could not be removed: {}",
+                                        e.msg,
+                                        to.to_string_lossy(),
+                                        crate::error::io_message(&remove)
+                                    );
                                     // The sentence lives in note, so a landed batch still reports it.
-                                    let sentence = if replaced.is_empty() { sentence } else { super::collide::kept_in_trash(&sentence) };
+                                    let sentence = if replaced.is_empty() {
+                                        sentence
+                                    } else {
+                                        super::collide::kept_in_trash(&sentence)
+                                    };
                                     if note.is_empty() {
                                         note = sentence;
                                     } else {
@@ -552,13 +791,16 @@ fn run_link_held(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::col
                                 }
                                 for entry in replaced {
                                     if to.symlink_metadata().is_err()
-                                        && super::trash::restore(&entry).is_ok() {
+                                        && super::trash::restore(&entry).is_ok()
+                                    {
                                         continue;
                                     }
                                     steps.push(Step::Trashed(entry));
                                 }
                                 failed += 1;
-                                if first_err.is_empty() { first_err = format!("{shown}: {}", e.msg); }
+                                if first_err.is_empty() {
+                                    first_err = format!("{shown}: {}", e.msg);
+                                }
                             }
                         }
                     }
@@ -566,28 +808,59 @@ fn run_link_held(op: &str, paths: Vec<String>, dest: PathBuf, policy: super::col
                         // Put the trashed item back when the link left its name free.
                         for entry in replaced {
                             if to.symlink_metadata().is_err()
-                                && super::trash::restore(&entry).is_ok() {
+                                && super::trash::restore(&entry).is_ok()
+                            {
                                 continue;
                             }
                             steps.push(Step::Trashed(entry));
                         }
                         failed += 1;
-                        if first_err.is_empty() { first_err = format!("{shown}: {}", e.msg); }
+                        if first_err.is_empty() {
+                            first_err = format!("{shown}: {}", e.msg);
+                        }
                     }
                 }
             }
         }
     }
-    LinkOutcome { ok, failed, skipped, steps, first_err, note }
+    LinkOutcome {
+        ok,
+        failed,
+        skipped,
+        steps,
+        first_err,
+        note,
+    }
 }
 
 // Tests drive the worker directly, because the fault hooks it reads are thread-local.
 #[cfg(test)]
-pub(crate) fn test_reported_link(o: &mut Ops, buf: &mut Vec<u8>, op: &str, paths: Vec<String>, dest: PathBuf, policy: super::collide::Policy) {
+pub(crate) fn test_reported_link(
+    o: &mut Ops,
+    buf: &mut Vec<u8>,
+    op: &str,
+    paths: Vec<String>,
+    dest: PathBuf,
+    policy: super::collide::Policy,
+) {
     let done = run_link(op, paths, dest.clone(), policy);
-    let entry = Entry { op: "link".to_string(), steps: done.steps };
-    report_op(buf, o, OpMsg::Linked { ok: done.ok, failed: done.failed, skipped: done.skipped,
-        entry, note: done.note, first_err: done.first_err, dest: dest.exact_text().to_string() });
+    let entry = Entry {
+        op: "link".to_string(),
+        steps: done.steps,
+    };
+    report_op(
+        buf,
+        o,
+        OpMsg::Linked {
+            ok: done.ok,
+            failed: done.failed,
+            skipped: done.skipped,
+            entry,
+            note: done.note,
+            first_err: done.first_err,
+            dest: dest.exact_text().to_string(),
+        },
+    );
 }
 
 // Show original answers beside the loop, because read_link and canonicalize can stall on a dead mount.
@@ -597,7 +870,9 @@ pub(crate) fn start_link_target(ops: &Ops, path: &str, id: usize) {
     thread::spawn(move || {
         let mut buf = Vec::new();
         do_link_target(&mut buf, &owned, id);
-        let line = String::from_utf8_lossy(&buf).trim_end_matches('\n').to_string();
+        let line = String::from_utf8_lossy(&buf)
+            .trim_end_matches('\n')
+            .to_string();
         let _ = tx.send(OpMsg::Meta { line });
     });
 }
@@ -606,18 +881,38 @@ pub(crate) fn start_link_target(ops: &Ops, path: &str, id: usize) {
 pub(crate) fn do_link_target(out: &mut impl Write, path: &str, id: usize) {
     do_link_target_held(out, path, id, None);
 }
-pub(crate) fn do_link_target_held(out: &mut impl Write, path: &str, id: usize, expected: Option<&str>) {
-    let target = flea::bytename::view(path); let target = &*target;
+pub(crate) fn do_link_target_held(
+    out: &mut impl Write,
+    path: &str,
+    id: usize,
+    expected: Option<&str>,
+) {
+    let target = flea::bytename::view(path);
+    let target = &*target;
     let text = match std::fs::read_link(target) {
         Ok(t) => t,
         Err(e) => {
-            writeln!(out, "{}", error_line(&op_err("linktarget", path, &crate::error::io_message(&e)))).ok();
+            writeln!(
+                out,
+                "{}",
+                error_line(&op_err("linktarget", path, &crate::error::io_message(&e)))
+            )
+            .ok();
             out.flush().ok();
             return;
         }
     };
     if expected.is_some_and(|expected| text.as_os_str() != expected) {
-        writeln!(out, "{}", error_line(&op_err("linktarget", path, "the selected link changed before Follow could run"))).ok();
+        writeln!(
+            out,
+            "{}",
+            error_line(&op_err(
+                "linktarget",
+                path,
+                "the selected link changed before Follow could run"
+            ))
+        )
+        .ok();
         out.flush().ok();
         return;
     }
@@ -627,88 +922,195 @@ pub(crate) fn do_link_target_held(out: &mut impl Write, path: &str, id: usize, e
         target.parent().unwrap_or(Path::new("/")).join(&text)
     };
     let (directory, name) = link_target_parts(&absolute);
-    writeln!(out, "{}", super::proto::linktarget_line(path, &directory, &name, id)).ok();
+    writeln!(
+        out,
+        "{}",
+        super::proto::linktarget_line(path, &directory, &name, id)
+    )
+    .ok();
     out.flush().ok();
 }
 
 // A trailing .. canonicalizes whole, any other target only its folder, as create_relative splits it.
 fn link_target_parts(absolute: &Path) -> (String, String) {
     let lexical = || {
-        let directory = absolute.parent().unwrap_or(Path::new("/")).exact_text().to_string();
-        let name = absolute.file_name().map(|n| n.exact_text().to_string()).unwrap_or_default();
+        let directory = absolute
+            .parent()
+            .unwrap_or(Path::new("/"))
+            .exact_text()
+            .to_string();
+        let name = absolute
+            .file_name()
+            .map(|n| n.exact_text().to_string())
+            .unwrap_or_default();
         (directory, name)
     };
-    if matches!(absolute.components().next_back(), Some(Component::ParentDir)) {
-        let Ok(resolved) = absolute.canonicalize() else { return lexical() };
+    if matches!(
+        absolute.components().next_back(),
+        Some(Component::ParentDir)
+    ) {
+        let Ok(resolved) = absolute.canonicalize() else {
+            return lexical();
+        };
         return (
-            resolved.parent().unwrap_or(Path::new("/")).exact_text().to_string(),
-            resolved.file_name().map(|n| n.exact_text().to_string()).unwrap_or_default(),
+            resolved
+                .parent()
+                .unwrap_or(Path::new("/"))
+                .exact_text()
+                .to_string(),
+            resolved
+                .file_name()
+                .map(|n| n.exact_text().to_string())
+                .unwrap_or_default(),
         );
     }
-    let Some(folder) = absolute.parent() else { return lexical() };
-    let Ok(folder) = folder.canonicalize() else { return lexical() };
-    let name = absolute.file_name().map(|n| n.exact_text().to_string()).unwrap_or_default();
+    let Some(folder) = absolute.parent() else {
+        return lexical();
+    };
+    let Ok(folder) = folder.canonicalize() else {
+        return lexical();
+    };
+    let name = absolute
+        .file_name()
+        .map(|n| n.exact_text().to_string())
+        .unwrap_or_default();
     (folder.exact_text().to_string(), name)
 }
 
 // Permissions batch: one entry holds every path Apply changed, so one undo restores all.
-pub(crate) fn do_permissions_batch(out: &mut impl Write, ops: &mut Ops, paths: Vec<String>, modes: Vec<String>, id: usize) {
+pub(crate) fn do_permissions_batch(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    paths: Vec<String>,
+    modes: Vec<String>,
+    id: usize,
+) {
     if ops.live.running().is_some() || ops.jobs.unfinished() > 0 {
-        writeln!(out, "{}", super::proto::permissions_batch_line(id, false, "", "an operation is already running")).ok();
+        writeln!(
+            out,
+            "{}",
+            super::proto::permissions_batch_line(id, false, "", "an operation is already running")
+        )
+        .ok();
         out.flush().ok();
         return;
     }
     if paths.len() != modes.len() {
-        writeln!(out, "{}", super::proto::permissions_batch_line(id, false, "", "every selected item needs its own target mode")).ok();
+        writeln!(
+            out,
+            "{}",
+            super::proto::permissions_batch_line(
+                id,
+                false,
+                "",
+                "every selected item needs its own target mode"
+            )
+        )
+        .ok();
         out.flush().ok();
         return;
     }
-    let items: Vec<(PathBuf, String)> = paths.into_iter().zip(modes).map(|(p, m)| (flea::bytename::exact(p), m)).collect();
+    let items: Vec<(PathBuf, String)> = paths
+        .into_iter()
+        .zip(modes)
+        .map(|(p, m)| (flea::bytename::exact(p), m))
+        .collect();
     // The reply names the first target mode.
     let shown = items.first().map(|(_, m)| m.clone()).unwrap_or_default();
     // A target on a pending mount waits; writes elsewhere run beside the held write.
     {
         let sources: Vec<PathBuf> = items.iter().map(|(p, _)| p.clone()).collect();
         if pending_on_any(ops, &sources, &[]) {
-            writeln!(out, "{}", super::proto::permissions_batch_line(id, false, &shown, "an operation is already running")).ok();
+            writeln!(
+                out,
+                "{}",
+                super::proto::permissions_batch_line(
+                    id,
+                    false,
+                    &shown,
+                    "an operation is already running"
+                )
+            )
+            .ok();
             out.flush().ok();
             return;
         }
     }
     match super::permissions::apply_many(&items) {
         Ok(steps) => {
-            ops.journal.push(Entry { op: "permissions".to_string(), steps });
-            writeln!(out, "{}", super::proto::permissions_batch_line(id, true, &shown, "")).ok();
+            ops.journal.push(Entry {
+                op: "permissions".to_string(),
+                steps,
+            });
+            writeln!(
+                out,
+                "{}",
+                super::proto::permissions_batch_line(id, true, &shown, "")
+            )
+            .ok();
         }
         Err(failed) => {
             // A failed rollback journals what stayed applied, else nothing.
             if !failed.applied.is_empty() {
-                ops.journal.push(Entry { op: "permissions".to_string(), steps: failed.applied });
+                ops.journal.push(Entry {
+                    op: "permissions".to_string(),
+                    steps: failed.applied,
+                });
             }
-            writeln!(out, "{}", super::proto::permissions_batch_line(id, false, &shown, &failed.msg)).ok();
+            writeln!(
+                out,
+                "{}",
+                super::proto::permissions_batch_line(id, false, &shown, &failed.msg)
+            )
+            .ok();
         }
     }
     out.flush().ok();
 }
 
-pub(crate) fn do_newfile(out: &mut impl Write, ops: &mut Ops, parent: &str, name: &str, id: usize) -> Vec<PathBuf> {
+pub(crate) fn do_newfile(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    parent: &str,
+    name: &str,
+    id: usize,
+) -> Vec<PathBuf> {
     if ops.live.running().is_some() || ops.jobs.unfinished() > 0 {
         let request = format!(r#"{{"op":"newFile","id":{}}}"#, id);
-        writeln!(out, "{}", super::menu_actions::response(&request, Err("An operation is already running.".into()))).ok();
+        writeln!(
+            out,
+            "{}",
+            super::menu_actions::response(&request, Err("An operation is already running.".into()))
+        )
+        .ok();
         out.flush().ok();
         return Vec::new();
     }
     // A parent on a pending mount waits; writes elsewhere run beside the held write.
     if pending_on_any(ops, &[flea::bytename::exact(parent)], &[]) {
         let request = format!(r#"{{"op":"newFile","id":{}}}"#, id);
-        writeln!(out, "{}", super::menu_actions::response(&request, Err("An operation is already running.".into()))).ok();
+        writeln!(
+            out,
+            "{}",
+            super::menu_actions::response(&request, Err("An operation is already running.".into()))
+        )
+        .ok();
         out.flush().ok();
         return Vec::new();
     }
     let created = super::menu_actions::create_file(&flea::bytename::view(parent), name);
-    let touched = created.as_ref().map(|(path, _)| vec![path.clone()]).unwrap_or_default();
+    let touched = created
+        .as_ref()
+        .map(|(path, _)| vec![path.clone()])
+        .unwrap_or_default();
     let result = created.map(|(path, identity)| {
-        ops.journal.push(Entry { op: "newfile".into(), steps: vec![super::undo::Step::MadeFile { path: path.clone(), identity }] });
+        ops.journal.push(Entry {
+            op: "newfile".into(),
+            steps: vec![super::undo::Step::MadeFile {
+                path: path.clone(),
+                identity,
+            }],
+        });
         format!(r#""path":"{}""#, crate::json::escape(&path.exact_text()))
     });
     let request = format!(r#"{{"op":"newFile","id":{}}}"#, id);
@@ -735,7 +1137,14 @@ pub(crate) fn start_redo(out: &mut impl Write, ops: &mut Ops) {
     };
     let (id, cancel) = ops.claim_transfer();
     let mut journal = std::mem::replace(&mut *ops.journal, Journal::new());
-    writeln!(out, r#"{{"t":"redostarted","id":{},"n":{},"op":"{}"}}"#, id, n, crate::json::escape(&op)).ok();
+    writeln!(
+        out,
+        r#"{{"t":"redostarted","id":{},"n":{},"op":"{}"}}"#,
+        id,
+        n,
+        crate::json::escape(&op)
+    )
+    .ok();
     out.flush().ok();
     let tx = ops.tx.clone();
     thread::spawn(move || {
@@ -809,10 +1218,28 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
             }
             writeln!(out, "{}", line).ok();
         }
-        OpMsg::Progress { id, index, name, bytes, total, scanned } => {
-            writeln!(out, "{}", transferprogress_line(id, index, &name, bytes, total, scanned)).ok();
+        OpMsg::Progress {
+            id,
+            index,
+            name,
+            bytes,
+            total,
+            scanned,
+        } => {
+            writeln!(
+                out,
+                "{}",
+                transferprogress_line(id, index, &name, bytes, total, scanned)
+            )
+            .ok();
         }
-        OpMsg::Item { id, index, name, ok, err } => {
+        OpMsg::Item {
+            id,
+            index,
+            name,
+            ok,
+            err,
+        } => {
             writeln!(out, "{}", transferitem_line(id, index, &name, ok, &err)).ok();
         }
         OpMsg::TransferDone {
@@ -829,7 +1256,24 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
         } => {
             ops.live.finished_if(id);
             ops.transfer_retry = (id, retry);
-            writeln!(out, "{}", transferdone_line(id, crate::backend::opsreq::TransferCounts { ok, failed, skipped }, cancelled, &ops.transfer_retry.1, durable, &note, &refused)).ok();
+            writeln!(
+                out,
+                "{}",
+                transferdone_line(
+                    id,
+                    crate::backend::opsreq::TransferCounts {
+                        ok,
+                        failed,
+                        skipped
+                    },
+                    cancelled,
+                    &ops.transfer_retry.1,
+                    durable,
+                    &note,
+                    &refused
+                )
+            )
+            .ok();
         }
         done @ OpMsg::MergeDone { .. } => {
             let line = super::merge::transferdone_merge_line(&done);
@@ -840,21 +1284,56 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
             ops.transfer_retry = (id, retry);
             writeln!(out, "{}", line).ok();
         }
-        landed @ (OpMsg::TrashAnnounced { .. } | OpMsg::Trashed { .. }) => super::trashland::land(out, ops, landed),
-        OpMsg::Linked { ok, failed, skipped, entry, note, first_err, dest } => {
+        landed @ (OpMsg::TrashAnnounced { .. } | OpMsg::Trashed { .. }) => {
+            super::trashland::land(out, ops, landed)
+        }
+        OpMsg::Linked {
+            ok,
+            failed,
+            skipped,
+            entry,
+            note,
+            first_err,
+            dest,
+        } => {
             ops.journal.push(entry);
             ops.live.finished();
             if (failed == 0 && first_err.is_empty()) || ok > 0 || skipped > 0 {
                 // A mixed batch reports its first failure here, never silently, ahead of any stranded sentence.
-                let note = if first_err.is_empty() { note } else if note.is_empty() { first_err } else { format!("{first_err}; {note}") };
-                writeln!(out, "{}", super::proto::linked_line(ok, failed, skipped, &note)).ok();
+                let note = if first_err.is_empty() {
+                    note
+                } else if note.is_empty() {
+                    first_err
+                } else {
+                    format!("{first_err}; {note}")
+                };
+                writeln!(
+                    out,
+                    "{}",
+                    super::proto::linked_line(ok, failed, skipped, &note)
+                )
+                .ok();
             } else {
                 // An earlier failure never hides a stranded replace, so the note rides along.
-                let msg = if first_err.is_empty() { note } else if note.is_empty() { first_err } else { format!("{first_err}; {note}") };
+                let msg = if first_err.is_empty() {
+                    note
+                } else if note.is_empty() {
+                    first_err
+                } else {
+                    format!("{first_err}; {note}")
+                };
                 writeln!(out, "{}", error_line(&op_err("link", &dest, &msg))).ok();
             }
         }
-        OpMsg::Asked { turn, question, line } => if super::collide::landed(ops, turn, question) { writeln!(out, "{}", line).ok(); },
+        OpMsg::Asked {
+            turn,
+            question,
+            line,
+        } => {
+            if super::collide::landed(ops, turn, question) {
+                writeln!(out, "{}", line).ok();
+            }
+        }
         OpMsg::Pasted { line, entry } => super::pasteimage::land(out, ops, line, entry),
         // Rename execution landed; its ordered journal publication also belongs to a worker.
         OpMsg::RenameDone { id, result } => {
@@ -863,7 +1342,9 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
             }
         }
         OpMsg::RenameSlow { id, line } => {
-            if ops.pending.iter().any(|held| held.id == id) { writeln!(out, "{}", line).ok(); }
+            if ops.pending.iter().any(|held| held.id == id) {
+                writeln!(out, "{}", line).ok();
+            }
         }
         OpMsg::JournalDone { journal, renames } => {
             super::renamework::published(out, ops, *journal, renames)
@@ -899,8 +1380,16 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
             writeln!(out, "{}", line).ok();
         }
         // The job leaves the quit registry here, so a drain that sees it empty has already written every line.
-        OpMsg::DetachedDone { id, line } => { writeln!(out, "{}", line).ok(); ops.detached.remove(id); }
-        OpMsg::Duplicated { ok, path, err, entry } => {
+        OpMsg::DetachedDone { id, line } => {
+            writeln!(out, "{}", line).ok();
+            ops.detached.remove(id);
+        }
+        OpMsg::Duplicated {
+            ok,
+            path,
+            err,
+            entry,
+        } => {
             ops.journal.push(entry);
             ops.live.finished();
             if ok {
@@ -909,11 +1398,18 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
                 writeln!(out, "{}", error_line(&op_err("duplicate", "", &err))).ok();
             }
         }
-        OpMsg::RedoDone { journal, result, .. } => {
+        OpMsg::RedoDone {
+            journal, result, ..
+        } => {
             ops.journal = (*journal).into();
             ops.live.finished();
             match result {
-                Ok(op) => writeln!(out, r#"{{"t":"redone","op":"{}","ok":true}}"#, crate::json::escape(&op)).ok(),
+                Ok(op) => writeln!(
+                    out,
+                    r#"{{"t":"redone","op":"{}","ok":true}}"#,
+                    crate::json::escape(&op)
+                )
+                .ok(),
                 Err(error) => writeln!(out, "{}", error_line(&error)).ok(),
             };
         }
@@ -928,23 +1424,46 @@ pub(crate) fn report_op(out: &mut impl Write, ops: &mut Ops, mut msg: OpMsg) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use crate::backend::testdir::TestDir;
     use crate::backend::undo::Step;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::channel;
 
     fn do_rename(out: &mut Vec<u8>, ops: &mut Ops, path: &str, to: &str) -> Vec<PathBuf> {
-        super::super::renamework::test_request(out, ops, |out, ops| super::do_rename(out, ops, path, to))
+        super::super::renamework::test_request(out, ops, |out, ops| {
+            super::do_rename(out, ops, path, to)
+        })
     }
-    fn do_menu_rename(out: &mut Vec<u8>, ops: &mut Ops, path: &str, to: &str, id: usize) -> Vec<PathBuf> {
-        super::super::renamework::test_request(out, ops, |out, ops| super::do_menu_rename(out, ops, path, to, id))
+    fn do_menu_rename(
+        out: &mut Vec<u8>,
+        ops: &mut Ops,
+        path: &str,
+        to: &str,
+        id: usize,
+    ) -> Vec<PathBuf> {
+        super::super::renamework::test_request(out, ops, |out, ops| {
+            super::do_menu_rename(out, ops, path, to, id)
+        })
     }
-    fn do_rename_with<F>(out: &mut Vec<u8>, ops: &mut Ops, path: &str, deadline: Duration, work: F) -> Vec<PathBuf>
-    where F: FnOnce() -> Result<(PathBuf, Vec<Step>), FleaError> + Send + 'static {
-        super::super::renamework::test_request(out, ops, |out, ops| super::do_rename_with(out, ops, path, deadline, work))
+    fn do_rename_with<F>(
+        out: &mut Vec<u8>,
+        ops: &mut Ops,
+        path: &str,
+        deadline: Duration,
+        work: F,
+    ) -> Vec<PathBuf>
+    where
+        F: FnOnce() -> Result<(PathBuf, Vec<Step>), FleaError> + Send + 'static,
+    {
+        super::super::renamework::test_request(out, ops, |out, ops| {
+            super::do_rename_with(out, ops, path, deadline, work)
+        })
     }
     fn report_op(out: &mut Vec<u8>, ops: &mut Ops, message: OpMsg) {
-        super::super::renamework::test_request(out, ops, |out, ops| { super::report_op(out, ops, message); Vec::new() });
+        super::super::renamework::test_request(out, ops, |out, ops| {
+            super::report_op(out, ops, message);
+            Vec::new()
+        });
     }
 
     fn ops() -> Ops {
@@ -960,7 +1479,10 @@ mod tests {
     // A link answers beside the loop, so its line arrives through its message like every spawned operation.
     fn link_reported(buf: &mut Vec<u8>, o: &mut Ops, rx: &std::sync::mpsc::Receiver<OpMsg>) {
         let msg = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-        assert!(matches!(&msg, OpMsg::Linked { .. }), "link answered with another message");
+        assert!(
+            matches!(&msg, OpMsg::Linked { .. }),
+            "link answered with another message"
+        );
         report_op(buf, o, msg);
     }
 
@@ -992,7 +1514,10 @@ mod tests {
         let (id, flag) = o.claim_transfer();
         let mut buf = out();
         cancel_transfer(&mut buf, &mut o, id + 99);
-        assert!(!flag.load(Ordering::Relaxed), "a stale id must not cancel the live operation");
+        assert!(
+            !flag.load(Ordering::Relaxed),
+            "a stale id must not cancel the live operation"
+        );
         cancel_transfer(&mut buf, &mut o, id);
         assert!(flag.load(Ordering::Relaxed));
     }
@@ -1003,13 +1528,28 @@ mod tests {
         let mut o = Ops::new(tx);
         let mut buf = out();
         o.claim_transfer();
-        request_menu_action(&mut buf, &mut o, r#"{"op":"delete","id":5,"token":1}"#.into(), vec![], None);
+        request_menu_action(
+            &mut buf,
+            &mut o,
+            r#"{"op":"delete","id":5,"token":1}"#.into(),
+            vec![],
+            None,
+        );
         assert!(text(&buf).contains(r#""op":"delete","ok":false"#));
         assert!(text(&buf).contains("already running"));
-        assert!(o.menuactions.is_none(), "busy refusal must not start a competing service");
+        assert!(
+            o.menuactions.is_none(),
+            "busy refusal must not start a competing service"
+        );
         o.live.finished();
         buf.clear();
-        request_menu_action(&mut buf, &mut o, r#"{"op":"delete","id":5,"token":1}"#.into(), vec![], None);
+        request_menu_action(
+            &mut buf,
+            &mut o,
+            r#"{"op":"delete","id":5,"token":1}"#.into(),
+            vec![],
+            None,
+        );
         assert!(o.live.running().is_some());
         let message = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert!(matches!(&message, OpMsg::MenuDeleteDone { .. }));
@@ -1027,17 +1567,44 @@ mod tests {
         let (tx, rx) = channel();
         let mut o = Ops::new(tx.clone());
         let menu = super::super::menu_actions::MenuActions::new(tx);
-        menu.request(r#"{"op":"snapshot","id":5}"#.into(), vec![first.to_string_lossy().into(), second.to_string_lossy().into()], None);
-        let OpMsg::Meta { line } = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() else { panic!("snapshot reply"); };
+        menu.request(
+            r#"{"op":"snapshot","id":5}"#.into(),
+            vec![
+                first.to_string_lossy().into(),
+                second.to_string_lossy().into(),
+            ],
+            None,
+        );
+        let OpMsg::Meta { line } = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
+        else {
+            panic!("snapshot reply");
+        };
         assert!(line.contains(r#""ok":true"#));
         o.menuactions = Some(menu);
-        for path in [&first, &second, &foreign] { assert!(path.is_absolute() && path.starts_with(d.path())); }
+        for path in [&first, &second, &foreign] {
+            assert!(path.is_absolute() && path.starts_with(d.path()));
+        }
         let mut buf = out();
-        do_menu_rename(&mut buf, &mut o, &first.to_string_lossy(), "first-renamed", 5);
+        do_menu_rename(
+            &mut buf,
+            &mut o,
+            &first.to_string_lossy(),
+            "first-renamed",
+            5,
+        );
         assert!(text(&buf).contains(r#""t":"renamed","ok":true"#));
         buf.clear();
-        do_menu_rename(&mut buf, &mut o, &second.to_string_lossy(), "second-renamed", 5);
-        assert!(text(&buf).contains(r#""t":"renamed","ok":true"#), "a prior successful rename must not invalidate the next captured item");
+        do_menu_rename(
+            &mut buf,
+            &mut o,
+            &second.to_string_lossy(),
+            "second-renamed",
+            5,
+        );
+        assert!(
+            text(&buf).contains(r#""t":"renamed","ok":true"#),
+            "a prior successful rename must not invalidate the next captured item"
+        );
         assert_eq!(o.journal.len(), 2);
         buf.clear();
         do_menu_rename(&mut buf, &mut o, &foreign.to_string_lossy(), "wrong", 5);
@@ -1085,7 +1652,10 @@ mod tests {
         do_undo(&mut buf, &mut o);
         let line = text(&buf);
         assert!(line.contains(r#""t":"error","where":"rename""#), "{}", line);
-        assert!(!line.contains(r#""where":"undo""#), "an undo must not re-stamp the kind its step answered");
+        assert!(
+            !line.contains(r#""where":"undo""#),
+            "an undo must not re-stamp the kind its step answered"
+        );
     }
 
     #[test]
@@ -1096,8 +1666,14 @@ mod tests {
         d.file("b.txt", "b");
         let mut buf = out();
         do_rename(&mut buf, &mut o, &from.to_string_lossy(), "b.txt");
-        assert!(text(&buf).contains(r#""t":"error","where":"rename""#), "the refusal is an error line, not a silent no-op");
-        assert!(o.journal.is_empty(), "a rename that did not happen must not be undoable");
+        assert!(
+            text(&buf).contains(r#""t":"error","where":"rename""#),
+            "the refusal is an error line, not a silent no-op"
+        );
+        assert!(
+            o.journal.is_empty(),
+            "a rename that did not happen must not be undoable"
+        );
         assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "b");
     }
 
@@ -1114,13 +1690,19 @@ mod tests {
             vec!["/home/gm/a.txt".to_string(), "/home/gm/b.txt".to_string()]
         );
         // A row past the end is dropped rather than panicking or naming the base directory itself.
-        assert_eq!(resolve_rows(Vec::new(), &[99], base, &l), Vec::<String>::new());
+        assert_eq!(
+            resolve_rows(Vec::new(), &[99], base, &l),
+            Vec::<String>::new()
+        );
         // Explicit paths are never second-guessed against the listing.
         assert_eq!(
             resolve_rows(vec!["/elsewhere/c.txt".to_string()], &[0, 1, 2], base, &l),
             vec!["/elsewhere/c.txt".to_string()]
         );
-        assert_eq!(resolve_rows(Vec::new(), &[], base, &l), Vec::<String>::new());
+        assert_eq!(
+            resolve_rows(Vec::new(), &[], base, &l),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -1129,9 +1711,18 @@ mod tests {
         let mut o = ops();
         o.claim_transfer();
         let mut buf = out();
-        start_trash(&mut buf, &mut o, vec![d.file("a.txt", "a").to_string_lossy().to_string()], 0, 0);
+        start_trash(
+            &mut buf,
+            &mut o,
+            vec![d.file("a.txt", "a").to_string_lossy().to_string()],
+            0,
+            0,
+        );
         assert!(text(&buf).contains("an operation is already running"));
-        assert!(d.join("a.txt").exists(), "the refused operation touched nothing");
+        assert!(
+            d.join("a.txt").exists(),
+            "the refused operation touched nothing"
+        );
     }
 
     #[test]
@@ -1143,11 +1734,28 @@ mod tests {
         report_op(
             &mut buf,
             &mut o,
-            OpMsg::Trashed { id: 1, request: 0, ok: 1, failed: 0, entry: Entry { op: "trash".to_string(), steps: vec![Step::Created { path: "/x".into() }] }, reason: String::new(), announced: false },
+            OpMsg::Trashed {
+                id: 1,
+                request: 0,
+                ok: 1,
+                failed: 0,
+                entry: Entry {
+                    op: "trash".to_string(),
+                    steps: vec![Step::Created { path: "/x".into() }],
+                },
+                reason: String::new(),
+                announced: false,
+            },
         );
-        assert!(o.live.running().is_none(), "the cap would otherwise refuse every operation for the rest of the session");
+        assert!(
+            o.live.running().is_none(),
+            "the cap would otherwise refuse every operation for the rest of the session"
+        );
         assert_eq!(o.journal.len(), 1);
-        assert_eq!(text(&buf).trim(), r#"{"t":"trashed","id":0,"ok":1,"failed":0,"moved":[]}"#);
+        assert_eq!(
+            text(&buf).trim(),
+            r#"{"t":"trashed","id":0,"ok":1,"failed":0,"moved":[]}"#
+        );
     }
 
     #[test]
@@ -1155,14 +1763,29 @@ mod tests {
         let d = TestDir::new("dispatchmkdir");
         let mut o = ops();
         let mut buf = out();
-        do_mkdir(&mut buf, &mut o, &d.path().to_string_lossy(), "photos", None);
+        do_mkdir(
+            &mut buf,
+            &mut o,
+            &d.path().to_string_lossy(),
+            "photos",
+            None,
+        );
         assert!(d.join("photos").is_dir());
-        assert_eq!(text(&buf).trim(), format!(r#"{{"t":"made","ok":true,"path":"{}"}}"#, d.join("photos").display()));
+        assert_eq!(
+            text(&buf).trim(),
+            format!(
+                r#"{{"t":"made","ok":true,"path":"{}"}}"#,
+                d.join("photos").display()
+            )
+        );
         assert_eq!(o.journal.len(), 1);
         let mut buf = out();
         do_undo(&mut buf, &mut o);
         assert!(text(&buf).contains(r#"{"t":"undone","op":"mkdir","ok":true}"#));
-        assert!(!d.join("photos").exists(), "undo removed the folder it made");
+        assert!(
+            !d.join("photos").exists(),
+            "undo removed the folder it made"
+        );
         assert!(o.journal.is_empty());
     }
 
@@ -1173,8 +1796,14 @@ mod tests {
         d.file("taken", "t");
         let mut buf = out();
         do_mkdir(&mut buf, &mut o, &d.path().to_string_lossy(), "taken", None);
-        assert!(text(&buf).contains(r#""t":"error","where":"mkdir""#), "the refusal is an error line, not a silent no-op");
-        assert!(o.journal.is_empty(), "a folder that was not made must not be undoable");
+        assert!(
+            text(&buf).contains(r#""t":"error","where":"mkdir""#),
+            "the refusal is an error line, not a silent no-op"
+        );
+        assert!(
+            o.journal.is_empty(),
+            "a folder that was not made must not be undoable"
+        );
         assert_eq!(std::fs::read_to_string(d.join("taken")).unwrap(), "t");
     }
 
@@ -1187,16 +1816,39 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
-        assert!(buf.is_empty(), "link answered on the calling thread: {}", text(&buf));
-        assert!(o.live.running().is_some(), "link holds no slot while it runs");
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
+        assert!(
+            buf.is_empty(),
+            "link answered on the calling thread: {}",
+            text(&buf)
+        );
+        assert!(
+            o.live.running().is_some(),
+            "link holds no slot while it runs"
+        );
         let msg = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-        assert!(matches!(&msg, OpMsg::Linked { .. }), "link answered with another message");
+        assert!(
+            matches!(&msg, OpMsg::Linked { .. }),
+            "link answered with another message"
+        );
         report_op(&mut buf, &mut o, msg);
         let line = text(&buf);
-        assert!(line.contains(r#""t":"linked""#) && line.contains(r#""ok":1"#), "{}", line);
-        assert!(o.live.running().is_none(), "the slot stayed claimed after the answer");
+        assert!(
+            line.contains(r#""t":"linked""#) && line.contains(r#""ok":1"#),
+            "{}",
+            line
+        );
+        assert!(
+            o.live.running().is_none(),
+            "the slot stayed claimed after the answer"
+        );
         assert_eq!(o.journal.len(), 1);
     }
 
@@ -1211,11 +1863,22 @@ mod tests {
         let _ = src;
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![a.to_string_lossy().to_string(), b.to_string_lossy().to_string()],
-            &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![
+                a.to_string_lossy().to_string(),
+                b.to_string_lossy().to_string(),
+            ],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
-        assert_eq!(text(&buf).trim(), r#"{"t":"linked","ok":2,"failed":0,"skipped":0}"#);
+        assert_eq!(
+            text(&buf).trim(),
+            r#"{"t":"linked","ok":2,"failed":0,"skipped":0}"#
+        );
         assert_eq!(o.journal.len(), 1);
         assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "a");
         let mut buf = out();
@@ -1223,7 +1886,10 @@ mod tests {
         assert!(text(&buf).contains(r#"{"t":"undone","op":"link","ok":true}"#));
         assert!(std::fs::symlink_metadata(dest.join("a.txt")).is_err());
         assert!(std::fs::symlink_metadata(dest.join("b.txt")).is_err());
-        assert!(a.exists() && b.exists(), "undo removes the links, never the sources");
+        assert!(
+            a.exists() && b.exists(),
+            "undo removes the links, never the sources"
+        );
     }
 
     #[test]
@@ -1235,12 +1901,27 @@ mod tests {
         d.file("dest/a.txt", "someone else");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
-        assert!(text(&buf).contains(r#""t":"error","where":"link""#) && text(&buf).contains(&a.to_string_lossy().into_owned()));
-        assert!(o.journal.is_empty(), "a link that was not made must not be undoable");
-        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "someone else");
+        assert!(
+            text(&buf).contains(r#""t":"error","where":"link""#)
+                && text(&buf).contains(&a.to_string_lossy().into_owned())
+        );
+        assert!(
+            o.journal.is_empty(),
+            "a link that was not made must not be undoable"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dest.join("a.txt")).unwrap(),
+            "someone else"
+        );
     }
 
     #[test]
@@ -1252,14 +1933,34 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "hard",
-            vec![a.to_string_lossy().to_string(), sub.to_string_lossy().to_string()],
-            &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "hard",
+            vec![
+                a.to_string_lossy().to_string(),
+                sub.to_string_lossy().to_string(),
+            ],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         let line = text(&buf);
-        assert!(line.contains(r#""ok":1"#) && line.contains(r#""failed":1"#), "{}", line);
-        assert!(line.contains("a hard link cannot point to a folder"), "mixed failure silent: {}", line);
-        assert!(line.contains(&sub.to_string_lossy().into_owned()), "mixed failure unnamed: {}", line);
+        assert!(
+            line.contains(r#""ok":1"#) && line.contains(r#""failed":1"#),
+            "{}",
+            line
+        );
+        assert!(
+            line.contains("a hard link cannot point to a folder"),
+            "mixed failure silent: {}",
+            line
+        );
+        assert!(
+            line.contains(&sub.to_string_lossy().into_owned()),
+            "mixed failure unnamed: {}",
+            line
+        );
         assert_eq!(o.journal.len(), 1);
     }
 
@@ -1271,10 +1972,21 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "hard", vec![src.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "hard",
+            vec![src.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         let line = text(&buf);
-        assert!(line.contains("a hard link cannot point to a folder"), "{}", line);
+        assert!(
+            line.contains("a hard link cannot point to a folder"),
+            "{}",
+            line
+        );
         assert!(line.contains(r#""where":"link""#), "{}", line);
         assert!(std::fs::symlink_metadata(dest.join("src")).is_err());
         assert!(o.journal.is_empty());
@@ -1296,10 +2008,27 @@ mod tests {
         test_fail_link_verify(false);
         let line = text(&buf);
         let at = dest.join("a.txt");
-        assert!(line.contains(&at.to_string_lossy().into_owned()), "leftover unnamed: {}", line);
-        assert!(line.contains(&format!("the link at {} could not be removed: ", crate::json::escape(&at.to_string_lossy()))), "cleanup failure silent: {}", line);
-        assert!(at.symlink_metadata().is_ok(), "the leftover stays and is reported, never dropped");
-        assert!(o.journal.is_empty(), "a link never identified journals nothing");
+        assert!(
+            line.contains(&at.to_string_lossy().into_owned()),
+            "leftover unnamed: {}",
+            line
+        );
+        assert!(
+            line.contains(&format!(
+                "the link at {} could not be removed: ",
+                crate::json::escape(&at.to_string_lossy())
+            )),
+            "cleanup failure silent: {}",
+            line
+        );
+        assert!(
+            at.symlink_metadata().is_ok(),
+            "the leftover stays and is reported, never dropped"
+        );
+        assert!(
+            o.journal.is_empty(),
+            "a link never identified journals nothing"
+        );
     }
 
     #[test]
@@ -1319,7 +2048,11 @@ mod tests {
         test_reported_link(&mut o, &mut buf, "relative", paths, dest.clone(), policy);
         drop(_trash);
         let line = text(&buf);
-        assert!(line.contains(r#""t":"error""#) && line.contains("could not be moved to Trash"), "{}", line);
+        assert!(
+            line.contains(r#""t":"error""#) && line.contains("could not be moved to Trash"),
+            "{}",
+            line
+        );
         assert_eq!(std::fs::read_to_string(&there).unwrap(), "someone else");
         assert!(o.journal.is_empty(), "a refused replace journals nothing");
     }
@@ -1334,8 +2067,16 @@ mod tests {
         do_link_target(&mut buf, &up.to_string_lossy(), 3);
         let line = text(&buf);
         // The link names its grandparent, so Show original reveals that folder with its leaf.
-        assert!(line.contains(&format!("\"directory\":\"{}\"", d.path().display())), "{}", line);
-        assert!(line.contains("\"name\":\"a\"") && line.contains("\"id\":3"), "{}", line);
+        assert!(
+            line.contains(&format!("\"directory\":\"{}\"", d.path().display())),
+            "{}",
+            line
+        );
+        assert!(
+            line.contains("\"name\":\"a\"") && line.contains("\"id\":3"),
+            "{}",
+            line
+        );
         let c = d.dir("a/b/c");
         let sib = b.join("sib");
         std::os::unix::fs::symlink("../b/c", &sib).unwrap();
@@ -1343,9 +2084,21 @@ mod tests {
         let mut buf = out();
         do_link_target(&mut buf, &sib.to_string_lossy(), 5);
         let line = text(&buf);
-        assert!(line.contains(&format!("\"directory\":\"{}\"", b.display())), "{}", line);
-        assert!(line.contains("\"name\":\"c\"") && line.contains("\"id\":5"), "{}", line);
-        assert!(!line.contains(".."), "a joined .. leaked onto the wire: {}", line);
+        assert!(
+            line.contains(&format!("\"directory\":\"{}\"", b.display())),
+            "{}",
+            line
+        );
+        assert!(
+            line.contains("\"name\":\"c\"") && line.contains("\"id\":5"),
+            "{}",
+            line
+        );
+        assert!(
+            !line.contains(".."),
+            "a joined .. leaked onto the wire: {}",
+            line
+        );
     }
 
     #[test]
@@ -1357,9 +2110,20 @@ mod tests {
         let (tx, rx) = channel();
         let o = Ops::new(tx);
         start_link_target(&o, &link.to_string_lossy(), 3);
-        let OpMsg::Meta { line } = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap() else { panic!("no meta line"); };
-        assert!(line.contains(r#""t":"linktarget""#) && line.contains(r#""id":3"#), "{}", line);
-        assert!(line.contains(&format!("\"directory\":\"{}\"", d.path().display())), "{}", line);
+        let OpMsg::Meta { line } = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap()
+        else {
+            panic!("no meta line");
+        };
+        assert!(
+            line.contains(r#""t":"linktarget""#) && line.contains(r#""id":3"#),
+            "{}",
+            line
+        );
+        assert!(
+            line.contains(&format!("\"directory\":\"{}\"", d.path().display())),
+            "{}",
+            line
+        );
         assert!(line.contains("\"name\":\"real.txt\""), "{}", line);
     }
 
@@ -1373,11 +2137,22 @@ mod tests {
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o555)).unwrap();
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative", vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755)).unwrap();
         let line = text(&buf);
         assert!(line.contains(r#""where":"link""#), "{}", line);
-        assert!(line.contains("that folder cannot be written"), "usable_dest refused, not the link: {}", line);
+        assert!(
+            line.contains("that folder cannot be written"),
+            "usable_dest refused, not the link: {}",
+            line
+        );
         assert!(o.journal.is_empty());
     }
 
@@ -1389,8 +2164,14 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         assert!(text(&buf).contains(r#""t":"linked""#));
         let at = dest.join("a.txt");
@@ -1399,8 +2180,14 @@ mod tests {
         std::fs::write(folder.join("kept.txt"), "kept").unwrap();
         let mut buf = out();
         do_undo(&mut buf, &mut o);
-        assert!(text(&buf).contains(r#""t":"error","where":"undo""#), "undo refuses a name that stopped being its link");
-        assert_eq!(std::fs::read_to_string(folder.join("kept.txt")).unwrap(), "kept");
+        assert!(
+            text(&buf).contains(r#""t":"error","where":"undo""#),
+            "undo refuses a name that stopped being its link"
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join("kept.txt")).unwrap(),
+            "kept"
+        );
     }
 
     #[test]
@@ -1412,14 +2199,26 @@ mod tests {
             let dest = d.dir("dest");
             let mut buf = out();
             let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-            start_link(&mut buf, &mut o, op,
-                vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+            start_link(
+                &mut buf,
+                &mut o,
+                op,
+                vec![a.to_string_lossy().to_string()],
+                &dest.to_string_lossy(),
+                ask,
+            );
             link_reported(&mut buf, &mut o, &rx);
-            assert!(text(&buf).contains(r#""t":"linked""#), "link lands for {op}");
+            assert!(
+                text(&buf).contains(r#""t":"linked""#),
+                "link lands for {op}"
+            );
             let at = dest.join("a.txt");
             let mut buf = out();
             do_undo(&mut buf, &mut o);
-            assert!(text(&buf).contains(r#""t":"undone""#), "undo removes the {op} link");
+            assert!(
+                text(&buf).contains(r#""t":"undone""#),
+                "undo removes the {op} link"
+            );
             assert!(std::fs::symlink_metadata(&at).is_err());
             let (tx, _rx) = channel();
             let redone = o.journal.redo(1, &AtomicBool::new(false), &tx);
@@ -1432,7 +2231,10 @@ mod tests {
                 assert!(at.symlink_metadata().unwrap().file_type().is_symlink());
                 assert_eq!(std::fs::read_to_string(&at).unwrap(), "a");
             }
-            assert!(o.journal.redo_info().is_err(), "a redone entry is undoable, not redoable again");
+            assert!(
+                o.journal.redo_info().is_err(),
+                "a redone entry is undoable, not redoable again"
+            );
             let mut buf = out();
             do_undo(&mut buf, &mut o);
             assert!(text(&buf).contains(r#""t":"undone""#));
@@ -1448,16 +2250,28 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         let mut buf = out();
         do_undo(&mut buf, &mut o);
         std::fs::write(dest.join("a.txt"), "someone else").unwrap();
         let (tx, _rx) = channel();
         let redone = o.journal.redo(1, &AtomicBool::new(false), &tx);
-        assert_eq!(redone.unwrap_err().msg, "an item with that name is already there, so redo left it in place");
-        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "someone else");
+        assert_eq!(
+            redone.unwrap_err().msg,
+            "an item with that name is already there, so redo left it in place"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dest.join("a.txt")).unwrap(),
+            "someone else"
+        );
     }
 
     #[test]
@@ -1469,16 +2283,28 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "hard",
-            vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "hard",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         assert!(text(&buf).contains(r#""ok":1"#), "{}", text(&buf));
         std::fs::remove_file(&a).unwrap();
-        assert_eq!(std::fs::read_to_string(dest.join("a.txt")).unwrap(), "precious");
+        assert_eq!(
+            std::fs::read_to_string(dest.join("a.txt")).unwrap(),
+            "precious"
+        );
         let mut buf = out();
         do_undo(&mut buf, &mut o);
-        assert!(std::fs::read_to_string(dest.join("a.txt")).is_ok(),
-            "undo removed the only remaining name; undo said {}", text(&buf));
+        assert!(
+            std::fs::read_to_string(dest.join("a.txt")).is_ok(),
+            "undo removed the only remaining name; undo said {}",
+            text(&buf)
+        );
         assert!(text(&buf).contains("last name"), "{}", text(&buf));
     }
 
@@ -1500,8 +2326,14 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![a.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![a.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         assert!(text(&buf).contains("already running"), "{}", text(&buf));
         assert!(!text(&buf).contains(r#""t":"linked""#), "{}", text(&buf));
         assert!(o.journal.is_empty(), "a refused link journals nothing");
@@ -1510,7 +2342,9 @@ mod tests {
             let done = matches!(msg, OpMsg::RedoDone { .. });
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
-            if done { break; }
+            if done {
+                break;
+            }
         }
         let mut buf = out();
         do_undo(&mut buf, &mut o);
@@ -1528,15 +2362,28 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "hard",
-            vec![l.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "hard",
+            vec![l.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         assert!(text(&buf).contains(r#""t":"linked""#), "{}", text(&buf));
         let mut buf = out();
         do_undo(&mut buf, &mut o);
-        assert!(text(&buf).contains("undone"), "untouched link refused by undo: {}", text(&buf));
+        assert!(
+            text(&buf).contains("undone"),
+            "untouched link refused by undo: {}",
+            text(&buf)
+        );
         assert!(std::fs::symlink_metadata(dest.join("l")).is_err());
-        assert!(l.symlink_metadata().is_ok(), "undo removes the link, never the source");
+        assert!(
+            l.symlink_metadata().is_ok(),
+            "undo removes the link, never the source"
+        );
     }
 
     #[test]
@@ -1544,19 +2391,37 @@ mod tests {
         let d = TestDir::new("link-hard-fifo");
         let (mut o, rx) = ops_link();
         let src = d.join("src.pipe");
-        assert!(std::process::Command::new("mkfifo").arg(&src).status().unwrap().success());
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&src)
+            .status()
+            .unwrap()
+            .success());
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "hard", vec![src.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "hard",
+            vec![src.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
         assert!(text(&buf).contains(r#""t":"linked""#), "{}", text(&buf));
         let mut buf = out();
         do_undo(&mut buf, &mut o);
-        assert!(text(&buf).contains("undone"), "fifo link refused by undo: {}", text(&buf));
+        assert!(
+            text(&buf).contains("undone"),
+            "fifo link refused by undo: {}",
+            text(&buf)
+        );
         assert!(std::fs::symlink_metadata(dest.join("src.pipe")).is_err());
         let (tx, _rx) = channel();
-        assert_eq!(o.journal.redo(1, &AtomicBool::new(false), &tx).unwrap(), "link");
+        assert_eq!(
+            o.journal.redo(1, &AtomicBool::new(false), &tx).unwrap(),
+            "link"
+        );
         assert!(dest.join("src.pipe").symlink_metadata().is_ok());
         let mut buf = out();
         do_undo(&mut buf, &mut o);
@@ -1571,10 +2436,20 @@ mod tests {
         let dest = d.dir("dest");
         let mut buf = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut buf, &mut o, "relative",
-            vec![gone.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
+        start_link(
+            &mut buf,
+            &mut o,
+            "relative",
+            vec![gone.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
         link_reported(&mut buf, &mut o, &rx);
-        assert!(!text(&buf).contains(r#""ok":1"#), "a link to nothing reported success: {}", text(&buf));
+        assert!(
+            !text(&buf).contains(r#""ok":1"#),
+            "a link to nothing reported success: {}",
+            text(&buf)
+        );
         assert!(o.journal.is_empty(), "a refused link journals nothing");
         assert!(std::fs::symlink_metadata(dest.join("gone.txt")).is_err());
     }
@@ -1594,8 +2469,13 @@ mod tests {
         assert!(text(&buf).contains("redostarted"), "{}", text(&buf));
         let a = d.file("a.txt", "a");
         let mut buf = out();
-        do_permissions_batch(&mut buf, &mut o,
-            vec![a.to_string_lossy().to_string()], vec!["600".to_string()], 7);
+        do_permissions_batch(
+            &mut buf,
+            &mut o,
+            vec![a.to_string_lossy().to_string()],
+            vec!["600".to_string()],
+            7,
+        );
         let line = text(&buf);
         assert!(line.contains("already running"), "{}", line);
         assert!(line.contains(r#""ok":false"#), "{}", line);
@@ -1605,12 +2485,17 @@ mod tests {
             let done = matches!(msg, OpMsg::RedoDone { .. });
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
-            if done { break; }
+            if done {
+                break;
+            }
         }
     }
     // A sandbox mapped onto a hung nfs mount, so the dispatch takes its slow path for it.
     fn remote_body(dir: &std::path::Path) -> String {
-        format!("1 0 8:1 / / rw - ext4 /dev/a rw\n30 1 0:45 / {} rw - nfs n:/s rw\n", dir.to_string_lossy())
+        format!(
+            "1 0 8:1 / / rw - ext4 /dev/a rw\n30 1 0:45 / {} rw - nfs n:/s rw\n",
+            dir.to_string_lossy()
+        )
     }
 
     // Shorter than the production deadline, so the held pair below proves the shape without waiting it out.
@@ -1644,27 +2529,74 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         let started = std::time::Instant::now();
-        do_rename_with(&mut buf, &mut o, &path, crate::backend::iomount::CALL_DEADLINE, work);
+        do_rename_with(
+            &mut buf,
+            &mut o,
+            &path,
+            crate::backend::iomount::CALL_DEADLINE,
+            work,
+        );
         let waited = started.elapsed();
         let line = text(&buf);
-        assert!(line.contains(r#""t":"slow""#), "a held rename answers slow, never an error: {}", line);
-        assert!(line.contains(" is slow. The rename will finish on its own."), "the slow line carries its sentence: {}", line);
-        assert!(line.contains(r#""op":"rename""#), "the slow line names its op: {}", line);
-        assert!(waited >= crate::backend::iomount::CALL_DEADLINE, "the slow line waits out the deadline: {:?}", waited);
-        assert!(waited < crate::backend::iomount::CALL_DEADLINE + SLOW_MARGIN, "the slow line answers at the deadline: {:?}", waited);
+        assert!(
+            line.contains(r#""t":"slow""#),
+            "a held rename answers slow, never an error: {}",
+            line
+        );
+        assert!(
+            line.contains(" is slow. The rename will finish on its own."),
+            "the slow line carries its sentence: {}",
+            line
+        );
+        assert!(
+            line.contains(r#""op":"rename""#),
+            "the slow line names its op: {}",
+            line
+        );
+        assert!(
+            waited >= crate::backend::iomount::CALL_DEADLINE,
+            "the slow line waits out the deadline: {:?}",
+            waited
+        );
+        assert!(
+            waited < crate::backend::iomount::CALL_DEADLINE + SLOW_MARGIN,
+            "the slow line answers at the deadline: {:?}",
+            waited
+        );
         let mut busy = out();
         do_undo(&mut busy, &mut o);
-        assert!(text(&busy).contains("already running"), "undo waits for the late entry: {}", text(&busy));
-        assert!(o.journal.is_empty(), "nothing is journalled until the held write lands");
+        assert!(
+            text(&busy).contains("already running"),
+            "undo waits for the late entry: {}",
+            text(&busy)
+        );
+        assert!(
+            o.journal.is_empty(),
+            "nothing is journalled until the held write lands"
+        );
         drop(release);
-        let landed = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed","ok":true"#), "the late write answers its own reply: {}", text(&late));
-        assert_eq!(o.journal.len(), 1, "one journal entry per request, so one undo reverses it");
+        assert!(
+            text(&late).contains(r#""t":"renamed","ok":true"#),
+            "the late write answers its own reply: {}",
+            text(&late)
+        );
+        assert_eq!(
+            o.journal.len(),
+            1,
+            "one journal entry per request, so one undo reverses it"
+        );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone","op":"rename","ok":true}"#), "{}", text(&undone));
+        assert!(
+            text(&undone).contains(r#"{"t":"undone","op":"rename","ok":true}"#),
+            "{}",
+            text(&undone)
+        );
         assert!(from.exists(), "undo put the old name back");
         assert_eq!(std::fs::read_to_string(&from).unwrap(), "body");
     }
@@ -1687,21 +2619,53 @@ mod tests {
         };
         do_mkdir_with(&mut buf, &mut o, &parent, SHORT_DEADLINE, work);
         let line = text(&buf);
-        assert!(line.contains(r#""t":"slow""#), "a held mkdir answers slow, never an error: {}", line);
-        assert!(line.contains(" is slow. The new folder will finish on its own."), "the mkdir line is its own sentence: {}", line);
-        assert!(line.contains(r#""op":"mkdir""#), "the slow line names its op: {}", line);
-        assert!(o.journal.is_empty(), "nothing is journalled until the held write lands");
+        assert!(
+            line.contains(r#""t":"slow""#),
+            "a held mkdir answers slow, never an error: {}",
+            line
+        );
+        assert!(
+            line.contains(" is slow. The new folder will finish on its own."),
+            "the mkdir line is its own sentence: {}",
+            line
+        );
+        assert!(
+            line.contains(r#""op":"mkdir""#),
+            "the slow line names its op: {}",
+            line
+        );
+        assert!(
+            o.journal.is_empty(),
+            "nothing is journalled until the held write lands"
+        );
         drop(release);
-        let landed = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"made","ok":true"#), "the late write answers its own reply: {}", text(&late));
+        assert!(
+            text(&late).contains(r#""t":"made","ok":true"#),
+            "the late write answers its own reply: {}",
+            text(&late)
+        );
         assert!(d.join("photos").is_dir(), "the released mkdir landed");
-        assert_eq!(o.journal.len(), 1, "one journal entry per request, so one undo reverses it");
+        assert_eq!(
+            o.journal.len(),
+            1,
+            "one journal entry per request, so one undo reverses it"
+        );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone","op":"mkdir","ok":true}"#), "{}", text(&undone));
-        assert!(!d.join("photos").exists(), "undo removed the folder it made");
+        assert!(
+            text(&undone).contains(r#"{"t":"undone","op":"mkdir","ok":true}"#),
+            "{}",
+            text(&undone)
+        );
+        assert!(
+            !d.join("photos").exists(),
+            "undo removed the folder it made"
+        );
     }
 
     // A slow write holds its mount, so undo, redo and a write on that mount answer busy until it lands.
@@ -1715,7 +2679,11 @@ mod tests {
         let mut o = Ops::new(tx);
         let mut buf = out();
         do_mkdir(&mut buf, &mut o, &parent, "older", None);
-        assert!(text(&buf).contains(r#""t":"made""#), "the older mkdir journals first: {}", text(&buf));
+        assert!(
+            text(&buf).contains(r#""t":"made""#),
+            "the older mkdir journals first: {}",
+            text(&buf)
+        );
         let victim = d.file("victim.txt", "v");
         let path = victim.to_string_lossy().to_string();
         let (release, wait) = channel::<()>();
@@ -1726,28 +2694,65 @@ mod tests {
         };
         let mut slow = out();
         do_rename_with(&mut slow, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&slow).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&slow));
+        assert!(
+            text(&slow).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&slow)
+        );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains("already running"), "undo waits for the late entry: {}", text(&undone));
-        assert_eq!(o.journal.len(), 1, "the older mkdir survives an undo aimed past it");
+        assert!(
+            text(&undone).contains("already running"),
+            "undo waits for the late entry: {}",
+            text(&undone)
+        );
+        assert_eq!(
+            o.journal.len(),
+            1,
+            "the older mkdir survives an undo aimed past it"
+        );
         let mut redone = out();
         start_redo(&mut redone, &mut o);
-        assert!(text(&redone).contains("already running"), "redo waits too: {}", text(&redone));
+        assert!(
+            text(&redone).contains("already running"),
+            "redo waits too: {}",
+            text(&redone)
+        );
         let mut second = out();
         do_mkdir(&mut second, &mut o, &parent, "newer", None);
-        assert!(text(&second).contains("already running"), "a second write waits too: {}", text(&second));
+        assert!(
+            text(&second).contains("already running"),
+            "a second write waits too: {}",
+            text(&second)
+        );
         drop(release);
-        let landed = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed""#), "the late write journals on landing: {}", text(&late));
-        assert_eq!(o.journal.len(), 2, "the late entry lands behind the older one");
+        assert!(
+            text(&late).contains(r#""t":"renamed""#),
+            "the late write journals on landing: {}",
+            text(&late)
+        );
+        assert_eq!(
+            o.journal.len(),
+            2,
+            "the late entry lands behind the older one"
+        );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone","op":"rename""#), "undo reverses the late write first: {}", text(&undone));
+        assert!(
+            text(&undone).contains(r#"{"t":"undone","op":"rename""#),
+            "undo reverses the late write first: {}",
+            text(&undone)
+        );
         assert!(victim.exists(), "undo put the rename's old name back");
-        assert!(d.join("older").is_dir(), "the older mkdir is still journalled underneath");
+        assert!(
+            d.join("older").is_dir(),
+            "the older mkdir is still journalled underneath"
+        );
     }
 
     // A slow line frees the slot at once, so a local transfer starts while the remote write is still held.
@@ -1768,19 +2773,39 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         do_rename_with(&mut buf, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&buf).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&buf));
-        assert!(o.live.running().is_none(), "a slow line frees the slot at once");
+        assert!(
+            text(&buf).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&buf)
+        );
+        assert!(
+            o.live.running().is_none(),
+            "a slow line frees the slot at once"
+        );
         let local = TestDir::new("slowfreeslotlocal");
         let source = local.file("cargo.txt", "cargo");
         let dest = local.dir("dest");
         let mut started = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"copy"}"#);
-        start_transfer(&mut started, &mut o, "copy", vec![source.to_string_lossy().to_string()], &dest.to_string_lossy(), ask);
-        assert!(text(&started).contains(r#""t":"transferstarted""#), "a local transfer runs beside the held write: {}", text(&started));
+        start_transfer(
+            &mut started,
+            &mut o,
+            "copy",
+            vec![source.to_string_lossy().to_string()],
+            &dest.to_string_lossy(),
+            ask,
+        );
+        assert!(
+            text(&started).contains(r#""t":"transferstarted""#),
+            "a local transfer runs beside the held write: {}",
+            text(&started)
+        );
         drop(release);
         let mut landed = false;
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the released write reports through the op channel");
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
             if text(&sink).contains(r#""t":"renamed""#) {
@@ -1794,7 +2819,9 @@ mod tests {
             if o.jobs.unfinished() == 0 {
                 break;
             }
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the local transfer reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the local transfer reports through the op channel");
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
         }
@@ -1809,7 +2836,11 @@ mod tests {
         );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone""#), "no pending entry survives the late Done: {}", text(&undone));
+        assert!(
+            text(&undone).contains(r#"{"t":"undone""#),
+            "no pending entry survives the late Done: {}",
+            text(&undone)
+        );
     }
 
     // A write on the slow mount waits while the slot stays free; it runs nothing and journals nothing.
@@ -1830,21 +2861,47 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         do_rename_with(&mut buf, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&buf).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&buf));
-        assert!(o.live.running().is_none(), "a slow line frees the slot at once");
+        assert!(
+            text(&buf).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&buf)
+        );
+        assert!(
+            o.live.running().is_none(),
+            "a slow line frees the slot at once"
+        );
         let parent = remote.path().to_string_lossy().to_string();
         let base_work = remote.path().to_path_buf();
         let mut second = out();
-        do_mkdir_with(&mut second, &mut o, &parent, SHORT_DEADLINE, move || super::ops::mkdir(&base_work, "newer"));
-        assert!(text(&second).contains("already running"), "a write on the slow mount waits: {}", text(&second));
-        assert!(!remote.join("newer").exists(), "the refused write touches nothing");
+        do_mkdir_with(&mut second, &mut o, &parent, SHORT_DEADLINE, move || {
+            super::ops::mkdir(&base_work, "newer")
+        });
+        assert!(
+            text(&second).contains("already running"),
+            "a write on the slow mount waits: {}",
+            text(&second)
+        );
+        assert!(
+            !remote.join("newer").exists(),
+            "the refused write touches nothing"
+        );
         assert!(o.journal.is_empty(), "the refused write journals nothing");
         drop(release);
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed""#), "the late write journals on landing: {}", text(&late));
-        assert_eq!(o.journal.len(), 1, "one journal entry per request, so one undo reverses it");
+        assert!(
+            text(&late).contains(r#""t":"renamed""#),
+            "the late write journals on landing: {}",
+            text(&late)
+        );
+        assert_eq!(
+            o.journal.len(),
+            1,
+            "one journal entry per request, so one undo reverses it"
+        );
     }
 
     // Undo waits on the pending path until the late Done journals, then reverses it.
@@ -1865,20 +2922,42 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         do_rename_with(&mut buf, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&buf).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&buf));
+        assert!(
+            text(&buf).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&buf)
+        );
         let mut blocked = out();
         do_undo(&mut blocked, &mut o);
         let line = text(&blocked);
-        assert!(line.contains("already running"), "undo waits for the late entry: {}", line);
-        assert!(line.contains(&path), "undo names the pending path: {}", line);
+        assert!(
+            line.contains("already running"),
+            "undo waits for the late entry: {}",
+            line
+        );
+        assert!(
+            line.contains(&path),
+            "undo names the pending path: {}",
+            line
+        );
         drop(release);
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed""#), "the late write journals on landing: {}", text(&late));
+        assert!(
+            text(&late).contains(r#""t":"renamed""#),
+            "the late write journals on landing: {}",
+            text(&late)
+        );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone","op":"rename""#), "undo reverses the late write: {}", text(&undone));
+        assert!(
+            text(&undone).contains(r#"{"t":"undone","op":"rename""#),
+            "undo reverses the late write: {}",
+            text(&undone)
+        );
         assert!(victim.exists(), "undo put the rename's old name back");
     }
 
@@ -1902,7 +2981,11 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         do_rename_with(&mut buf, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&buf).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&buf));
+        assert!(
+            text(&buf).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&buf)
+        );
         let parent = second.path().to_string_lossy().to_string();
         let (release_second, wait_second) = channel::<()>();
         let base_work = second.path().to_path_buf();
@@ -1912,11 +2995,17 @@ mod tests {
             super::ops::mkdir(&base_work, "photos")
         };
         do_mkdir_with(&mut buf2, &mut o, &parent, SHORT_DEADLINE, work2);
-        assert!(text(&buf2).contains(r#""t":"slow""#), "a second mount's slow write answers slow beside the first: {}", text(&buf2));
+        assert!(
+            text(&buf2).contains(r#""t":"slow""#),
+            "a second mount's slow write answers slow beside the first: {}",
+            text(&buf2)
+        );
         drop(release_first);
         let mut first_landed = false;
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the released write reports through the op channel");
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
             if text(&sink).contains(r#""t":"renamed""#) {
@@ -1928,12 +3017,22 @@ mod tests {
         let mut blocked = out();
         do_undo(&mut blocked, &mut o);
         let line = text(&blocked);
-        assert!(line.contains("already running"), "undo still waits on the second mount: {}", line);
-        assert!(line.contains(&parent), "undo names the remaining path: {}", line);
+        assert!(
+            line.contains("already running"),
+            "undo still waits on the second mount: {}",
+            line
+        );
+        assert!(
+            line.contains(&parent),
+            "undo names the remaining path: {}",
+            line
+        );
         drop(release_second);
         let mut second_landed = false;
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the released write reports through the op channel");
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
             if text(&sink).contains(r#""t":"made""#) {
@@ -1944,11 +3043,22 @@ mod tests {
         assert!(second_landed, "the second released write journals late");
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone","op":"mkdir""#), "undo reverses the newest entry first: {}", text(&undone));
-        assert!(!second.join("photos").exists(), "undo removed the folder it made");
+        assert!(
+            text(&undone).contains(r#"{"t":"undone","op":"mkdir""#),
+            "undo reverses the newest entry first: {}",
+            text(&undone)
+        );
+        assert!(
+            !second.join("photos").exists(),
+            "undo removed the folder it made"
+        );
         let mut undone = out();
         do_undo(&mut undone, &mut o);
-        assert!(text(&undone).contains(r#"{"t":"undone","op":"rename""#), "undo reverses the late write next: {}", text(&undone));
+        assert!(
+            text(&undone).contains(r#"{"t":"undone","op":"rename""#),
+            "undo reverses the late write next: {}",
+            text(&undone)
+        );
         assert!(victim.exists(), "undo put the rename's old name back");
     }
 
@@ -1970,17 +3080,42 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         do_rename_with(&mut buf, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&buf).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&buf));
-        assert!(o.live.running().is_none(), "a slow line frees the slot at once");
+        assert!(
+            text(&buf).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&buf)
+        );
+        assert!(
+            o.live.running().is_none(),
+            "a slow line frees the slot at once"
+        );
         let (next, _flag) = o.claim_transfer();
-        assert_eq!(o.live.running(), Some(next), "a newer operation claims the free slot beside the held write");
+        assert_eq!(
+            o.live.running(),
+            Some(next),
+            "a newer operation claims the free slot beside the held write"
+        );
         drop(release);
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed""#), "the late write still lands: {}", text(&late));
-        assert_eq!(o.live.running(), Some(next), "a late Done never frees a newer operation's slot");
-        assert_eq!(o.journal.len(), 1, "the late entry still journals exactly once");
+        assert!(
+            text(&late).contains(r#""t":"renamed""#),
+            "the late write still lands: {}",
+            text(&late)
+        );
+        assert_eq!(
+            o.live.running(),
+            Some(next),
+            "a late Done never frees a newer operation's slot"
+        );
+        assert_eq!(
+            o.journal.len(),
+            1,
+            "the late entry still journals exactly once"
+        );
         o.live.finished();
     }
 
@@ -2005,17 +3140,42 @@ mod tests {
         };
         let mut slow = out();
         do_rename_with(&mut slow, &mut o, &path, SHORT_DEADLINE, work);
-        assert!(text(&slow).contains(r#""t":"slow""#), "the held rename answers slow: {}", text(&slow));
-        assert_eq!(o.live.running(), Some(transfer), "the slow rename never took the transfer's slot");
+        assert!(
+            text(&slow).contains(r#""t":"slow""#),
+            "the held rename answers slow: {}",
+            text(&slow)
+        );
+        assert_eq!(
+            o.live.running(),
+            Some(transfer),
+            "the slow rename never took the transfer's slot"
+        );
         cancel_transfer(&mut slow, &mut o, transfer);
-        assert!(flag.load(Ordering::Relaxed), "the transfer's cancel still reaches it");
+        assert!(
+            flag.load(Ordering::Relaxed),
+            "the transfer's cancel still reaches it"
+        );
         drop(release);
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed""#), "the late write still lands: {}", text(&late));
-        assert_eq!(o.live.running(), Some(transfer), "the late Done never frees the transfer's slot");
-        assert_eq!(o.journal.len(), 1, "the late entry still journals exactly once");
+        assert!(
+            text(&late).contains(r#""t":"renamed""#),
+            "the late write still lands: {}",
+            text(&late)
+        );
+        assert_eq!(
+            o.live.running(),
+            Some(transfer),
+            "the late Done never frees the transfer's slot"
+        );
+        assert_eq!(
+            o.journal.len(),
+            1,
+            "the late entry still journals exactly once"
+        );
         o.live.finished();
     }
 
@@ -2037,27 +3197,68 @@ mod tests {
             super::ops::rename(&from_work, "after.txt")
         };
         let mut slow = out();
-        do_rename_with(&mut slow, &mut o, &victim.to_string_lossy(), SHORT_DEADLINE, held);
-        assert!(text(&slow).contains(r#""t":"slow""#), "the sweep holds its mount slow: {}", text(&slow));
+        do_rename_with(
+            &mut slow,
+            &mut o,
+            &victim.to_string_lossy(),
+            SHORT_DEADLINE,
+            held,
+        );
+        assert!(
+            text(&slow).contains(r#""t":"slow""#),
+            "the sweep holds its mount slow: {}",
+            text(&slow)
+        );
         // A transfer on the held mount waits, and journals nothing.
         let remote_dest = remote.dir("xferdest");
         let remote_cargo = remote.file("cargo.txt", "cargo");
         let journaled = o.journal.len();
         let mut busy = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"copy"}"#);
-        start_transfer(&mut busy, &mut o, "copy", vec![remote_cargo.to_string_lossy().to_string()], &remote_dest.to_string_lossy(), ask);
-        assert!(text(&busy).contains("already running"), "a transfer onto a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused transfer journals nothing");
-        assert!(remote_dest.read_dir().unwrap().next().is_none(), "the refused transfer lands nothing");
+        start_transfer(
+            &mut busy,
+            &mut o,
+            "copy",
+            vec![remote_cargo.to_string_lossy().to_string()],
+            &remote_dest.to_string_lossy(),
+            ask,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a transfer onto a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused transfer journals nothing"
+        );
+        assert!(
+            remote_dest.read_dir().unwrap().next().is_none(),
+            "the refused transfer lands nothing"
+        );
         // The same transfer elsewhere runs beside the held write.
         let local_dest = local.dir("xferdest");
         let local_cargo = local.file("cargo.txt", "cargo");
         let mut started = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"copy"}"#);
-        start_transfer(&mut started, &mut o, "copy", vec![local_cargo.to_string_lossy().to_string()], &local_dest.to_string_lossy(), ask);
-        assert!(text(&started).contains(r#""t":"transferstarted""#), "a local transfer runs beside the held write: {}", text(&started));
+        start_transfer(
+            &mut started,
+            &mut o,
+            "copy",
+            vec![local_cargo.to_string_lossy().to_string()],
+            &local_dest.to_string_lossy(),
+            ask,
+        );
+        assert!(
+            text(&started).contains(r#""t":"transferstarted""#),
+            "a local transfer runs beside the held write: {}",
+            text(&started)
+        );
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the local transfer reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the local transfer reports through the op channel");
             let terminal = matches!(&msg, OpMsg::TransferDone { .. });
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
@@ -2065,24 +3266,56 @@ mod tests {
                 break;
             }
         }
-        assert!(o.live.running().is_none(), "the local transfer frees the slot it claimed");
-        assert!(local_dest.join("cargo.txt").exists(), "the local transfer landed beside the held write");
+        assert!(
+            o.live.running().is_none(),
+            "the local transfer frees the slot it claimed"
+        );
+        assert!(
+            local_dest.join("cargo.txt").exists(),
+            "the local transfer landed beside the held write"
+        );
         // Trash on the held mount waits, and the file stays where it was.
         let remote_trash = remote.file("t.txt", "t");
         let journaled = o.journal.len();
         let mut busy = out();
-        start_trash(&mut busy, &mut o, vec![remote_trash.to_string_lossy().to_string()], 0, 0);
-        assert!(text(&busy).contains("already running"), "trash on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused trash journals nothing");
+        start_trash(
+            &mut busy,
+            &mut o,
+            vec![remote_trash.to_string_lossy().to_string()],
+            0,
+            0,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "trash on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused trash journals nothing"
+        );
         assert!(remote_trash.exists(), "the refused trash touches nothing");
         // The same trash elsewhere leaves the process with no refusal on the wire.
         let local_trash = local.file("t.txt", "t");
         let mut quiet = out();
-        start_trash(&mut quiet, &mut o, vec![local_trash.to_string_lossy().to_string()], 0, 0);
-        assert!(text(&quiet).contains(r#""t":"trashstarted""#), "trash elsewhere acknowledges acceptance in sync: {}", text(&quiet));
+        start_trash(
+            &mut quiet,
+            &mut o,
+            vec![local_trash.to_string_lossy().to_string()],
+            0,
+            0,
+        );
+        assert!(
+            text(&quiet).contains(r#""t":"trashstarted""#),
+            "trash elsewhere acknowledges acceptance in sync: {}",
+            text(&quiet)
+        );
         let mut trash_journaled = None;
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the trash reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the trash reports through the op channel");
             let terminal = matches!(&msg, OpMsg::Trashed { .. });
             if let OpMsg::Trashed { entry, .. } = &msg {
                 trash_journaled = Some(usize::from(!entry.steps.is_empty()));
@@ -2093,140 +3326,389 @@ mod tests {
                 break;
             }
         }
-        let trash_journaled = trash_journaled.expect("the trash batch must complete before the sweep continues");
-        assert!(o.live.running().is_none(), "the trash frees the slot it claimed");
+        let trash_journaled =
+            trash_journaled.expect("the trash batch must complete before the sweep continues");
+        assert!(
+            o.live.running().is_none(),
+            "the trash frees the slot it claimed"
+        );
         // A menu selection on the held mount waits even when the paths name files elsewhere.
         let remote_sel = remote.file("sel.txt", "s");
         let menu = super::super::menu_actions::MenuActions::new(o.tx.clone());
-        assert!(menu.request(r#"{"op":"snapshot","id":5}"#.into(), vec![remote_sel.to_string_lossy().to_string()], None));
+        assert!(menu.request(
+            r#"{"op":"snapshot","id":5}"#.into(),
+            vec![remote_sel.to_string_lossy().to_string()],
+            None
+        ));
         let snap = rx.recv_timeout(LAND_BOUND).expect("the snapshot replies");
-        assert!(matches!(&snap, OpMsg::Meta { .. }), "the snapshot answers Meta");
+        assert!(
+            matches!(&snap, OpMsg::Meta { .. }),
+            "the snapshot answers Meta"
+        );
         o.menuactions = Some(menu);
         let local_other = local.file("other.txt", "o");
         let journaled = o.journal.len();
         let mut busy = out();
-        start_trash(&mut busy, &mut o, vec![local_other.to_string_lossy().to_string()], 5, 0);
-        assert!(text(&busy).contains("already running"), "a selection on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused trash journals nothing");
+        start_trash(
+            &mut busy,
+            &mut o,
+            vec![local_other.to_string_lossy().to_string()],
+            5,
+            0,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a selection on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused trash journals nothing"
+        );
         assert!(local_other.exists(), "the refused trash touches nothing");
         // Duplicate on the held mount waits, and the source stays single.
         let remote_dup = remote.file("d.txt", "d");
         let journaled = o.journal.len();
         let mut busy = out();
         start_duplicate(&mut busy, &mut o, &remote_dup.to_string_lossy(), 0);
-        assert!(text(&busy).contains("already running"), "a duplicate on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused duplicate journals nothing");
+        assert!(
+            text(&busy).contains("already running"),
+            "a duplicate on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused duplicate journals nothing"
+        );
         assert!(remote_dup.exists(), "the refused duplicate touches nothing");
         // The same duplicate elsewhere runs, and a divergent selection still waits.
         let local_dup = local.file("d.txt", "d");
         let mut quiet = out();
         start_duplicate(&mut quiet, &mut o, &local_dup.to_string_lossy(), 0);
-        assert!(text(&quiet).is_empty(), "a duplicate elsewhere answers nothing in sync: {}", text(&quiet));
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the duplicate reports through the op channel");
+        assert!(
+            text(&quiet).is_empty(),
+            "a duplicate elsewhere answers nothing in sync: {}",
+            text(&quiet)
+        );
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the duplicate reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"duplicated""#), "the duplicate lands elsewhere: {}", text(&late));
+        assert!(
+            text(&late).contains(r#""t":"duplicated""#),
+            "the duplicate lands elsewhere: {}",
+            text(&late)
+        );
         let local_divergent = local.file("divergent.txt", "d");
         let journaled = o.journal.len();
         let mut busy = out();
         start_duplicate(&mut busy, &mut o, &local_divergent.to_string_lossy(), 5);
-        assert!(text(&busy).contains("already running"), "a divergent selection on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused duplicate journals nothing");
+        assert!(
+            text(&busy).contains("already running"),
+            "a divergent selection on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused duplicate journals nothing"
+        );
         // Rename on the held mount waits, and the old name stays.
         let remote_rename = remote.file("r.txt", "r");
         let journaled = o.journal.len();
         let mut busy = out();
-        do_rename(&mut busy, &mut o, &remote_rename.to_string_lossy(), "r2.txt");
-        assert!(text(&busy).contains("already running"), "a rename on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused rename journals nothing");
-        assert!(remote_rename.exists() && !remote.join("r2.txt").exists(), "the refused rename touches nothing");
+        do_rename(
+            &mut busy,
+            &mut o,
+            &remote_rename.to_string_lossy(),
+            "r2.txt",
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a rename on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused rename journals nothing"
+        );
+        assert!(
+            remote_rename.exists() && !remote.join("r2.txt").exists(),
+            "the refused rename touches nothing"
+        );
         // The same rename elsewhere lands at once.
         let local_rename = local.file("r.txt", "r");
         let mut done = out();
         do_rename(&mut done, &mut o, &local_rename.to_string_lossy(), "r2.txt");
-        assert!(text(&done).contains(r#""t":"renamed","ok":true"#), "a rename elsewhere lands: {}", text(&done));
+        assert!(
+            text(&done).contains(r#""t":"renamed","ok":true"#),
+            "a rename elsewhere lands: {}",
+            text(&done)
+        );
         // Mkdir on the held mount waits, and the folder never appears.
         let journaled = o.journal.len();
         let mut busy = out();
-        do_mkdir(&mut busy, &mut o, &remote.path().to_string_lossy(), "heldsub", None);
-        assert!(text(&busy).contains("already running"), "a mkdir on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused mkdir journals nothing");
-        assert!(!remote.join("heldsub").exists(), "the refused mkdir touches nothing");
+        do_mkdir(
+            &mut busy,
+            &mut o,
+            &remote.path().to_string_lossy(),
+            "heldsub",
+            None,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a mkdir on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused mkdir journals nothing"
+        );
+        assert!(
+            !remote.join("heldsub").exists(),
+            "the refused mkdir touches nothing"
+        );
         // The same mkdir elsewhere lands at once.
         let mut done = out();
-        do_mkdir(&mut done, &mut o, &local.path().to_string_lossy(), "photos", None);
-        assert!(text(&done).contains(r#""t":"made","ok":true"#), "a mkdir elsewhere lands: {}", text(&done));
+        do_mkdir(
+            &mut done,
+            &mut o,
+            &local.path().to_string_lossy(),
+            "photos",
+            None,
+        );
+        assert!(
+            text(&done).contains(r#""t":"made","ok":true"#),
+            "a mkdir elsewhere lands: {}",
+            text(&done)
+        );
         // A new file on the held mount waits, and nothing is created.
         let journaled = o.journal.len();
         let mut busy = out();
-        do_newfile(&mut busy, &mut o, &remote.path().to_string_lossy(), "held.txt", 21);
-        assert!(text(&busy).contains("already running"), "a new file on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused new file journals nothing");
-        assert!(!remote.join("held.txt").exists(), "the refused new file touches nothing");
+        do_newfile(
+            &mut busy,
+            &mut o,
+            &remote.path().to_string_lossy(),
+            "held.txt",
+            21,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a new file on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused new file journals nothing"
+        );
+        assert!(
+            !remote.join("held.txt").exists(),
+            "the refused new file touches nothing"
+        );
         // The same new file elsewhere lands at once.
         let mut done = out();
-        do_newfile(&mut done, &mut o, &local.path().to_string_lossy(), "fresh.txt", 22);
-        assert!(text(&done).contains(r#""ok":true"#), "a new file elsewhere lands: {}", text(&done));
-        assert!(local.join("fresh.txt").exists(), "the new file landed elsewhere");
+        do_newfile(
+            &mut done,
+            &mut o,
+            &local.path().to_string_lossy(),
+            "fresh.txt",
+            22,
+        );
+        assert!(
+            text(&done).contains(r#""ok":true"#),
+            "a new file elsewhere lands: {}",
+            text(&done)
+        );
+        assert!(
+            local.join("fresh.txt").exists(),
+            "the new file landed elsewhere"
+        );
         // A link onto the held mount waits, and nothing is linked.
         let remote_linkdest = remote.dir("linkdest");
         let remote_link = remote.file("l.txt", "l");
         let journaled = o.journal.len();
         let mut busy = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut busy, &mut o, "relative", vec![remote_link.to_string_lossy().to_string()], &remote_linkdest.to_string_lossy(), ask);
-        assert!(text(&busy).contains("already running"), "a link onto a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused link journals nothing");
-        assert!(remote_linkdest.read_dir().unwrap().next().is_none(), "the refused link lands nothing");
+        start_link(
+            &mut busy,
+            &mut o,
+            "relative",
+            vec![remote_link.to_string_lossy().to_string()],
+            &remote_linkdest.to_string_lossy(),
+            ask,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a link onto a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused link journals nothing"
+        );
+        assert!(
+            remote_linkdest.read_dir().unwrap().next().is_none(),
+            "the refused link lands nothing"
+        );
         // The same link elsewhere runs beside the held write, answering through the op channel.
         let local_linkdest = local.dir("linkdest");
         let local_link = local.file("l.txt", "l");
         let mut quiet = out();
         let ask = crate::backend::collide::Ask::parse(r#"{"c":"link"}"#);
-        start_link(&mut quiet, &mut o, "relative", vec![local_link.to_string_lossy().to_string()], &local_linkdest.to_string_lossy(), ask);
-        assert!(text(&quiet).is_empty(), "a link elsewhere answers nothing in sync: {}", text(&quiet));
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the link reports through the op channel");
+        start_link(
+            &mut quiet,
+            &mut o,
+            "relative",
+            vec![local_link.to_string_lossy().to_string()],
+            &local_linkdest.to_string_lossy(),
+            ask,
+        );
+        assert!(
+            text(&quiet).is_empty(),
+            "a link elsewhere answers nothing in sync: {}",
+            text(&quiet)
+        );
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the link reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"linked""#), "a link elsewhere lands: {}", text(&late));
+        assert!(
+            text(&late).contains(r#""t":"linked""#),
+            "a link elsewhere lands: {}",
+            text(&late)
+        );
         // A delete on the held mount waits, and the file stays.
         let remote_del = remote.file("del.txt", "d");
         let journaled = o.journal.len();
         let mut busy = out();
-        request_menu_action(&mut busy, &mut o, r#"{"op":"delete","id":6,"token":1}"#.into(), vec![remote_del.to_string_lossy().to_string()], None);
-        assert!(text(&busy).contains("already running"), "a delete on a pending mount waits: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused delete journals nothing");
+        request_menu_action(
+            &mut busy,
+            &mut o,
+            r#"{"op":"delete","id":6,"token":1}"#.into(),
+            vec![remote_del.to_string_lossy().to_string()],
+            None,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a delete on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused delete journals nothing"
+        );
         assert!(remote_del.exists(), "the refused delete touches nothing");
         // The same delete elsewhere reaches the menu's own expiry rather than the gate.
         let local_del = local.file("del.txt", "d");
         let mut quiet = out();
-        request_menu_action(&mut quiet, &mut o, r#"{"op":"delete","id":6,"token":1}"#.into(), vec![local_del.to_string_lossy().to_string()], None);
-        assert!(text(&quiet).is_empty(), "a delete elsewhere passes the gate in sync: {}", text(&quiet));
-        let msg = rx.recv_timeout(LAND_BOUND).expect("the delete answers through the op channel");
+        request_menu_action(
+            &mut quiet,
+            &mut o,
+            r#"{"op":"delete","id":6,"token":1}"#.into(),
+            vec![local_del.to_string_lossy().to_string()],
+            None,
+        );
+        assert!(
+            text(&quiet).is_empty(),
+            "a delete elsewhere passes the gate in sync: {}",
+            text(&quiet)
+        );
+        let msg = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the delete answers through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, msg);
-        assert!(text(&late).contains(crate::backend::menu_actions::SELECTION_CHANGED), "a delete elsewhere reaches the menu's own expiry: {}", text(&late));
-        assert!(!text(&late).contains("already running"), "a delete elsewhere is never the gate: {}", text(&late));
-        assert!(o.live.running().is_none(), "the expired delete frees the slot it claimed");
+        assert!(
+            text(&late).contains(crate::backend::menu_actions::SELECTION_CHANGED),
+            "a delete elsewhere reaches the menu's own expiry: {}",
+            text(&late)
+        );
+        assert!(
+            !text(&late).contains("already running"),
+            "a delete elsewhere is never the gate: {}",
+            text(&late)
+        );
+        assert!(
+            o.live.running().is_none(),
+            "the expired delete frees the slot it claimed"
+        );
         // A compress naming the held mount waits before any tool runs.
         let remote_compress = remote.file("c.txt", "c");
         let journaled = o.journal.len();
         let mut busy = out();
         let formats = std::sync::Arc::new(crate::backend::archive::Formats::from_tools(true, true));
-        crate::backend::archivereq::start_archive(&mut busy, &mut o, std::sync::Arc::clone(&formats), "compress",
-            crate::backend::archivereq::ArchiveRequest { compressing: true, paths: vec![remote_compress.to_string_lossy().to_string()], format: "tar".into(), archive: PathBuf::new(), dest: remote.join("out.tar"), password: String::new(), encrypt_names: false }, 0);
-        assert!(text(&busy).contains("already running"), "a compress on a pending mount waits: {}", text(&busy));
-        assert!(!text(&busy).contains("archivestarted"), "the refused compress starts nothing: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused compress journals nothing");
-        assert!(!remote.join("out.tar").exists(), "the refused compress touches nothing");
+        crate::backend::archivereq::start_archive(
+            &mut busy,
+            &mut o,
+            std::sync::Arc::clone(&formats),
+            "compress",
+            crate::backend::archivereq::ArchiveRequest {
+                compressing: true,
+                paths: vec![remote_compress.to_string_lossy().to_string()],
+                format: "tar".into(),
+                archive: PathBuf::new(),
+                dest: remote.join("out.tar"),
+                password: String::new(),
+                encrypt_names: false,
+            },
+            0,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a compress on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert!(
+            !text(&busy).contains("archivestarted"),
+            "the refused compress starts nothing: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused compress journals nothing"
+        );
+        assert!(
+            !remote.join("out.tar").exists(),
+            "the refused compress touches nothing"
+        );
         // The same compress elsewhere starts, and a divergent selection still waits.
         let local_compress = local.file("c.txt", "c");
         let mut started = out();
-        crate::backend::archivereq::start_archive(&mut started, &mut o, std::sync::Arc::clone(&formats), "compress",
-            crate::backend::archivereq::ArchiveRequest { compressing: true, paths: vec![local_compress.to_string_lossy().to_string()], format: "tar".into(), archive: PathBuf::new(), dest: local.join("out.tar"), password: String::new(), encrypt_names: false }, 0);
-        assert!(text(&started).contains("archivestarted"), "a compress elsewhere starts: {}", text(&started));
+        crate::backend::archivereq::start_archive(
+            &mut started,
+            &mut o,
+            std::sync::Arc::clone(&formats),
+            "compress",
+            crate::backend::archivereq::ArchiveRequest {
+                compressing: true,
+                paths: vec![local_compress.to_string_lossy().to_string()],
+                format: "tar".into(),
+                archive: PathBuf::new(),
+                dest: local.join("out.tar"),
+                password: String::new(),
+                encrypt_names: false,
+            },
+            0,
+        );
+        assert!(
+            text(&started).contains("archivestarted"),
+            "a compress elsewhere starts: {}",
+            text(&started)
+        );
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the compress reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the compress reports through the op channel");
             let terminal = matches!(&msg, OpMsg::JobDone { .. });
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
@@ -2234,7 +3716,10 @@ mod tests {
                 break;
             }
         }
-        assert!(o.detached.is_empty(), "the compress leaves the quit registry");
+        assert!(
+            o.detached.is_empty(),
+            "the compress leaves the quit registry"
+        );
         assert_eq!(
             o.jobs.unfinished(),
             0,
@@ -2242,30 +3727,98 @@ mod tests {
         );
         let local_divergent = local.file("c2.txt", "c");
         let mut busy = out();
-        crate::backend::archivereq::start_archive(&mut busy, &mut o, std::sync::Arc::clone(&formats), "compress",
-            crate::backend::archivereq::ArchiveRequest { compressing: true, paths: vec![local_divergent.to_string_lossy().to_string()], format: "tar".into(), archive: PathBuf::new(), dest: local.join("out2.tar"), password: String::new(), encrypt_names: false }, 5);
-        assert!(text(&busy).contains("already running"), "a divergent selection on a pending mount waits: {}", text(&busy));
-        assert!(!text(&busy).contains("archivestarted"), "the refused compress starts nothing: {}", text(&busy));
+        crate::backend::archivereq::start_archive(
+            &mut busy,
+            &mut o,
+            std::sync::Arc::clone(&formats),
+            "compress",
+            crate::backend::archivereq::ArchiveRequest {
+                compressing: true,
+                paths: vec![local_divergent.to_string_lossy().to_string()],
+                format: "tar".into(),
+                archive: PathBuf::new(),
+                dest: local.join("out2.tar"),
+                password: String::new(),
+                encrypt_names: false,
+            },
+            5,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a divergent selection on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert!(
+            !text(&busy).contains("archivestarted"),
+            "the refused compress starts nothing: {}",
+            text(&busy)
+        );
         // An extract of the held mount waits before any tool runs.
         let remote_archive = remote.file("pkg.tar", "p");
         let remote_exdest = remote.dir("exdest");
         let journaled = o.journal.len();
         let mut busy = out();
-        crate::backend::archivereq::start_archive(&mut busy, &mut o, std::sync::Arc::clone(&formats), "extract",
-            crate::backend::archivereq::ArchiveRequest { compressing: false, paths: Vec::new(), format: "tar".into(), archive: remote_archive.clone(), dest: remote_exdest.clone(), password: String::new(), encrypt_names: false }, 0);
-        assert!(text(&busy).contains("already running"), "an extract on a pending mount waits: {}", text(&busy));
-        assert!(!text(&busy).contains("archivestarted"), "the refused extract starts nothing: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused extract journals nothing");
+        crate::backend::archivereq::start_archive(
+            &mut busy,
+            &mut o,
+            std::sync::Arc::clone(&formats),
+            "extract",
+            crate::backend::archivereq::ArchiveRequest {
+                compressing: false,
+                paths: Vec::new(),
+                format: "tar".into(),
+                archive: remote_archive.clone(),
+                dest: remote_exdest.clone(),
+                password: String::new(),
+                encrypt_names: false,
+            },
+            0,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "an extract on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert!(
+            !text(&busy).contains("archivestarted"),
+            "the refused extract starts nothing: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused extract journals nothing"
+        );
         // The same extract elsewhere starts, even when its archive is not one.
         let bogus = local.join("pkg.tar");
         std::fs::write(&bogus, "not an archive").unwrap();
         let fresh = local.join("exdest-fresh");
         let mut started = out();
-        crate::backend::archivereq::start_archive(&mut started, &mut o, std::sync::Arc::clone(&formats), "extract",
-            crate::backend::archivereq::ArchiveRequest { compressing: false, paths: Vec::new(), format: "tar".into(), archive: bogus, dest: fresh, password: String::new(), encrypt_names: false }, 0);
-        assert!(text(&started).contains("archivestarted"), "an extract elsewhere starts: {}", text(&started));
+        crate::backend::archivereq::start_archive(
+            &mut started,
+            &mut o,
+            std::sync::Arc::clone(&formats),
+            "extract",
+            crate::backend::archivereq::ArchiveRequest {
+                compressing: false,
+                paths: Vec::new(),
+                format: "tar".into(),
+                archive: bogus,
+                dest: fresh,
+                password: String::new(),
+                encrypt_names: false,
+            },
+            0,
+        );
+        assert!(
+            text(&started).contains("archivestarted"),
+            "an extract elsewhere starts: {}",
+            text(&started)
+        );
         for _ in 0..LAND_ROUNDS {
-            let msg = rx.recv_timeout(LAND_BOUND).expect("the extract reports through the op channel");
+            let msg = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the extract reports through the op channel");
             let terminal = matches!(&msg, OpMsg::JobDone { .. });
             let mut sink = out();
             report_op(&mut sink, &mut o, msg);
@@ -2273,7 +3826,10 @@ mod tests {
                 break;
             }
         }
-        assert!(o.live.running().is_none(), "the extract frees the slot it claimed");
+        assert!(
+            o.live.running().is_none(),
+            "the extract frees the slot it claimed"
+        );
         assert_eq!(
             o.jobs.unfinished(),
             0,
@@ -2283,54 +3839,177 @@ mod tests {
         let remote_convert = remote.file("in.png", "pixels");
         let journaled = o.journal.len();
         let mut busy = out();
-        crate::backend::archivereq::start_convert(&mut busy, &mut o, crate::backend::archivereq::ConvertRequest { input: remote_convert.clone(), dest: remote.join("out.jpg"), strip: false, request_id: 71 }, 0, false);
-        assert!(text(&busy).contains("already running"), "a convert on a pending mount waits: {}", text(&busy));
-        assert!(!text(&busy).contains("convertstarted"), "the refused convert starts nothing: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused convert journals nothing");
-        assert!(!remote.join("out.jpg").exists(), "the refused convert touches nothing");
+        crate::backend::archivereq::start_convert(
+            &mut busy,
+            &mut o,
+            crate::backend::archivereq::ConvertRequest {
+                input: remote_convert.clone(),
+                dest: remote.join("out.jpg"),
+                strip: false,
+                request_id: 71,
+            },
+            0,
+            false,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a convert on a pending mount waits: {}",
+            text(&busy)
+        );
+        assert!(
+            !text(&busy).contains("convertstarted"),
+            "the refused convert starts nothing: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused convert journals nothing"
+        );
+        assert!(
+            !remote.join("out.jpg").exists(),
+            "the refused convert touches nothing"
+        );
         // The same convert elsewhere passes the gate, and a divergent selection still waits.
         let local_convert = local.file("in.png", "pixels");
         let mut past = out();
-        crate::backend::archivereq::start_convert(&mut past, &mut o, crate::backend::archivereq::ConvertRequest { input: local_convert.clone(), dest: local.join("out.jpg"), strip: false, request_id: 72 }, 0, false);
-        assert!(!text(&past).contains("already running"), "a convert elsewhere passes the gate: {}", text(&past));
+        crate::backend::archivereq::start_convert(
+            &mut past,
+            &mut o,
+            crate::backend::archivereq::ConvertRequest {
+                input: local_convert.clone(),
+                dest: local.join("out.jpg"),
+                strip: false,
+                request_id: 72,
+            },
+            0,
+            false,
+        );
+        assert!(
+            !text(&past).contains("already running"),
+            "a convert elsewhere passes the gate: {}",
+            text(&past)
+        );
         if text(&past).contains("convertstarted") {
-            let landed = rx.recv_timeout(LAND_BOUND).expect("the convert reports through the op channel");
-            assert!(matches!(&landed, OpMsg::DetachedDone { .. }), "a convert leaves the quit registry");
+            let landed = rx
+                .recv_timeout(LAND_BOUND)
+                .expect("the convert reports through the op channel");
+            assert!(
+                matches!(&landed, OpMsg::DetachedDone { .. }),
+                "a convert leaves the quit registry"
+            );
             let mut sink = out();
             report_op(&mut sink, &mut o, landed);
         }
         let local_in2 = local.file("in2.png", "pixels");
         let mut busy = out();
-        crate::backend::archivereq::start_convert(&mut busy, &mut o, crate::backend::archivereq::ConvertRequest { input: local_in2, dest: local.join("out2.jpg"), strip: false, request_id: 73 }, 5, false);
-        assert!(text(&busy).contains("already running"), "a divergent selection on a pending mount waits: {}", text(&busy));
+        crate::backend::archivereq::start_convert(
+            &mut busy,
+            &mut o,
+            crate::backend::archivereq::ConvertRequest {
+                input: local_in2,
+                dest: local.join("out2.jpg"),
+                strip: false,
+                request_id: 73,
+            },
+            5,
+            false,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "a divergent selection on a pending mount waits: {}",
+            text(&busy)
+        );
         // A convert probe only reads, so it never waits on the gate.
         let mut probe = out();
-        crate::backend::archivereq::start_convert(&mut probe, &mut o, crate::backend::archivereq::ConvertRequest { input: remote_convert, dest: remote.join("out.jpg"), strip: false, request_id: 74 }, 0, true);
-        assert!(text(&probe).contains("convertchecked"), "a probe answers past the gate: {}", text(&probe));
-        assert!(!text(&probe).contains("already running"), "a probe is never the gate: {}", text(&probe));
+        crate::backend::archivereq::start_convert(
+            &mut probe,
+            &mut o,
+            crate::backend::archivereq::ConvertRequest {
+                input: remote_convert,
+                dest: remote.join("out.jpg"),
+                strip: false,
+                request_id: 74,
+            },
+            0,
+            true,
+        );
+        assert!(
+            text(&probe).contains("convertchecked"),
+            "a probe answers past the gate: {}",
+            text(&probe)
+        );
+        assert!(
+            !text(&probe).contains("already running"),
+            "a probe is never the gate: {}",
+            text(&probe)
+        );
         // A permissions batch on the held mount waits, and the mode stays.
         let remote_perm = remote.file("p.txt", "p");
         let journaled = o.journal.len();
         let mut busy = out();
-        do_permissions_batch(&mut busy, &mut o, vec![remote_perm.to_string_lossy().to_string()], vec!["644".to_string()], 81);
-        assert!(text(&busy).contains("already running"), "permissions on a pending mount wait: {}", text(&busy));
-        assert_eq!(o.journal.len(), journaled, "the refused permissions batch journals nothing");
+        do_permissions_batch(
+            &mut busy,
+            &mut o,
+            vec![remote_perm.to_string_lossy().to_string()],
+            vec!["644".to_string()],
+            81,
+        );
+        assert!(
+            text(&busy).contains("already running"),
+            "permissions on a pending mount wait: {}",
+            text(&busy)
+        );
+        assert_eq!(
+            o.journal.len(),
+            journaled,
+            "the refused permissions batch journals nothing"
+        );
         // The same batch elsewhere applies at once.
         let local_perm = local.file("p.txt", "p");
         let mut done = out();
-        do_permissions_batch(&mut done, &mut o, vec![local_perm.to_string_lossy().to_string()], vec!["644".to_string()], 82);
-        assert!(text(&done).contains(r#""ok":true"#), "permissions elsewhere apply: {}", text(&done));
+        do_permissions_batch(
+            &mut done,
+            &mut o,
+            vec![local_perm.to_string_lossy().to_string()],
+            vec!["644".to_string()],
+            82,
+        );
+        assert!(
+            text(&done).contains(r#""ok":true"#),
+            "permissions elsewhere apply: {}",
+            text(&done)
+        );
         // Eight known writes journal once; Trash adds one only when its completed receipt has steps.
         let journaled = o.journal.len();
         drop(release);
-        let landed = rx.recv_timeout(LAND_BOUND).expect("the released write reports through the op channel");
+        let landed = rx
+            .recv_timeout(LAND_BOUND)
+            .expect("the released write reports through the op channel");
         let mut late = out();
         report_op(&mut late, &mut o, landed);
-        assert!(text(&late).contains(r#""t":"renamed""#), "the released rename journals late: {}", text(&late));
-        assert_eq!(journaled, 0, "the accepted rename holds later entries behind its reservation");
-        assert_eq!(o.journal.len(), 8 + trash_journaled, "every completed write journals exactly once; an empty Trash receipt journals nothing");
-        assert!(o.live.running().is_none(), "no pending entry survives the late Done");
-        assert!(o.pending.is_empty(), "the late Done clears its own pending entry");
+        assert!(
+            text(&late).contains(r#""t":"renamed""#),
+            "the released rename journals late: {}",
+            text(&late)
+        );
+        assert_eq!(
+            journaled, 0,
+            "the accepted rename holds later entries behind its reservation"
+        );
+        assert_eq!(
+            o.journal.len(),
+            8 + trash_journaled,
+            "every completed write journals exactly once; an empty Trash receipt journals nothing"
+        );
+        assert!(
+            o.live.running().is_none(),
+            "no pending entry survives the late Done"
+        );
+        assert!(
+            o.pending.is_empty(),
+            "the late Done clears its own pending entry"
+        );
     }
 
     // An absent menu service holds no selection, so every menu route answers the one sentence.
@@ -2341,10 +4020,19 @@ mod tests {
         let d = TestDir::new("dispatchnomenu");
         let o = ops();
         assert_eq!(menu_sources(&o, 5).unwrap_err(), SELECTION_GONE);
-        assert!(menu_sources(&o, 0).unwrap().is_none(), "a request with no menu names no selection");
+        assert!(
+            menu_sources(&o, 0).unwrap().is_none(),
+            "a request with no menu names no selection"
+        );
         let mut o = ops();
         let mut buf = out();
-        do_menu_rename(&mut buf, &mut o, &d.file("a.txt", "a").to_string_lossy(), "b.txt", 5);
+        do_menu_rename(
+            &mut buf,
+            &mut o,
+            &d.file("a.txt", "a").to_string_lossy(),
+            "b.txt",
+            5,
+        );
         assert!(text(&buf).contains(SELECTION_GONE), "{}", text(&buf));
     }
 }

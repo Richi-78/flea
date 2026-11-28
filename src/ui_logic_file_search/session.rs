@@ -37,12 +37,19 @@ pub(crate) fn join(base: &str, name: &str) -> String {
 
 impl Session {
     pub fn new(wire: Wire) -> Self {
-        Self { wire, ..Self::default() }
+        Self {
+            wire,
+            ..Self::default()
+        }
     }
 
     // The root a scope walks; Everywhere has no single root and no open shape at this base.
     pub fn scope_root(path: &str, home: &str, scope: Scope) -> Option<String> {
-        let inside = !home.is_empty() && (path == home || path.strip_prefix(home).is_some_and(|rest| rest.starts_with('/')));
+        let inside = !home.is_empty()
+            && (path == home
+                || path
+                    .strip_prefix(home)
+                    .is_some_and(|rest| rest.starts_with('/')));
         match scope {
             Scope::Folder => Some(path.to_owned()),
             Scope::Home if inside => Some(home.to_owned()),
@@ -71,7 +78,11 @@ impl Session {
             Mode::Typing => return out,
             Mode::Off => {}
         }
-        self.pending_select = pane.cursor_name.filter(|name| !name.is_empty()).map(|name| join(pane.path, name)).unwrap_or_default();
+        self.pending_select = pane
+            .cursor_name
+            .filter(|name| !name.is_empty())
+            .map(|name| join(pane.path, name))
+            .unwrap_or_default();
         let mut path = pane.path.to_owned();
         if let Some(from) = pane.recent {
             // The history rows keep their own base until the folder's rows, asked below, replace them.
@@ -83,7 +94,10 @@ impl Session {
         }
         self.from.clone_from(&path);
         self.mode = Mode::Typing;
-        let pane = Pane { path: &path, ..*pane };
+        let pane = Pane {
+            path: &path,
+            ..*pane
+        };
         self.open_scope(&pane, &mut out);
         if pane.recent.is_some() {
             self.send_query(&pane, &mut out);
@@ -106,7 +120,11 @@ impl Session {
 
     fn send_open(&self, pane: &Pane, out: &mut Vec<Effect>) {
         if let Some(scope) = Self::scope_root(pane.path, pane.home, self.scope) {
-            out.push(Effect::Send(Request::Open { scope, folder: pane.path.to_owned(), hidden: pane.hidden }));
+            out.push(Effect::Send(Request::Open {
+                scope,
+                folder: pane.path.to_owned(),
+                hidden: pane.hidden,
+            }));
         }
     }
 
@@ -118,12 +136,28 @@ impl Session {
             return;
         }
         self.gen += 1;
-        self.stamps = Stamps { gen: self.gen, key_at: pane.now.max(1), first_rows_at: 0, settled_at: 0 };
+        self.stamps = Stamps {
+            gen: self.gen,
+            key_at: pane.now.max(1),
+            first_rows_at: 0,
+            settled_at: 0,
+        };
         self.partial = None;
         let query = self.query.clone();
         out.push(Effect::Send(match root {
-            Some(path) if self.kind == Kind::Contents => Request::Contents { path, query, hidden: pane.hidden, gen: self.gen, count: pane.count },
-            _ => Request::Query { query, gen: self.gen, count: pane.count, sizes: pane.sizes },
+            Some(path) if self.kind == Kind::Contents => Request::Contents {
+                path,
+                query,
+                hidden: pane.hidden,
+                gen: self.gen,
+                count: pane.count,
+            },
+            _ => Request::Query {
+                query,
+                gen: self.gen,
+                count: pane.count,
+                sizes: pane.sizes,
+            },
         }));
     }
 
@@ -177,7 +211,13 @@ impl Session {
             self.send_open(pane, &mut out);
         }
         self.query = query.to_owned();
-        self.send_query(&Pane { path: &path, ..*pane }, &mut out);
+        self.send_query(
+            &Pane {
+                path: &path,
+                ..*pane
+            },
+            &mut out,
+        );
         out.extend(self.commit(pane));
         out
     }
@@ -186,7 +226,10 @@ impl Session {
     pub fn rescope(&mut self, pane: &Pane) -> Vec<Effect> {
         // Landed search rows use their scope root; rescope keeps the folder that opened the search.
         let from = self.from.clone();
-        let pane = &Pane { path: if from.is_empty() { pane.path } else { &from }, ..*pane };
+        let pane = &Pane {
+            path: if from.is_empty() { pane.path } else { &from },
+            ..*pane
+        };
         let mut out = Vec::new();
         self.scope = self.next_scope();
         self.send_open(pane, &mut out);
@@ -201,7 +244,11 @@ impl Session {
         if !self.wire.contents {
             return Vec::new();
         }
-        self.kind = if self.kind == Kind::Names { Kind::Contents } else { Kind::Names };
+        self.kind = if self.kind == Kind::Names {
+            Kind::Contents
+        } else {
+            Kind::Names
+        };
         let mut out = Vec::new();
         if !self.query.is_empty() {
             self.send_query(pane, &mut out);
@@ -230,14 +277,21 @@ impl Session {
         if self.running && !self.query.is_empty() {
             return vec![Effect::Send(Request::Cancel)];
         }
-        let back = if self.from.is_empty() { pane.path.to_owned() } else { self.from.clone() };
+        let back = if self.from.is_empty() {
+            pane.path.to_owned()
+        } else {
+            self.from.clone()
+        };
         if !self.owes_relist() {
             let out = self.close_session();
             self.pending_select.clear();
             return out;
         }
         let mut out = self.leave_walk();
-        out.push(Effect::Relist { path: back, select: self.pending_select.clone() });
+        out.push(Effect::Relist {
+            path: back,
+            select: self.pending_select.clone(),
+        });
         out
     }
 
@@ -293,7 +347,18 @@ impl Session {
 
     // The answered counts land; the first window rides its own rows line, so nothing is asked for.
     pub fn searched(&mut self, line: &Line, now: u64) -> Vec<Effect> {
-        let Line::Searched { n: total, scanned, ms, cancelled, gen, walking, ref partial } = *line else { return Vec::new() };
+        let Line::Searched {
+            n: total,
+            scanned,
+            ms,
+            cancelled,
+            gen,
+            walking,
+            ref partial,
+        } = *line
+        else {
+            return Vec::new();
+        };
         if self.leaving || !self.accepts(gen) {
             return Vec::new();
         }
@@ -312,8 +377,21 @@ impl Session {
 
     // A contents failure lands its gen as an empty finished walk: the drawn rows stay and the strip stops scanning.
     pub fn contents_failed(&mut self, gen: u64, now: u64) -> Vec<Effect> {
-        if self.kind != Kind::Contents { return Vec::new(); }
-        self.searched(&Line::Searched { n: 0, scanned: 0, ms: 0., cancelled: false, gen, walking: false, partial: None }, now)
+        if self.kind != Kind::Contents {
+            return Vec::new();
+        }
+        self.searched(
+            &Line::Searched {
+                n: 0,
+                scanned: 0,
+                ms: 0.,
+                cancelled: false,
+                gen,
+                walking: false,
+                partial: None,
+            },
+            now,
+        )
     }
 
     // The first rows of the newest gen landed, the stopwatch's middle stamp.
@@ -357,10 +435,15 @@ impl Session {
         };
         let mut out = Vec::new();
         if pane.recent.is_some() {
-            out.push(Effect::LeaveRecent { path: pane.path.to_owned() });
+            out.push(Effect::LeaveRecent {
+                path: pane.path.to_owned(),
+            });
         }
         self.pending_select.clone_from(&full);
-        out.push(Effect::Reveal { folder: full[..cut].to_owned(), select: full });
+        out.push(Effect::Reveal {
+            folder: full[..cut].to_owned(),
+            select: full,
+        });
         out
     }
 
@@ -385,12 +468,23 @@ impl Session {
 
     // Row facilities join a row against the listing's base, the scope or the folder, never the pane's path mid-session.
     pub fn base_of<'a>(&'a self, path: &'a str) -> &'a str {
-        if self.base.is_empty() { path } else { &self.base }
+        if self.base.is_empty() {
+            path
+        } else {
+            &self.base
+        }
     }
 
     // A live re-answer keeps the cursor's file when the new window still names it, else the window start.
-    pub fn kept_index<'n>(name: Option<&str>, names: impl IntoIterator<Item = &'n str>, start: usize) -> usize {
+    pub fn kept_index<'n>(
+        name: Option<&str>,
+        names: impl IntoIterator<Item = &'n str>,
+        start: usize,
+    ) -> usize {
         let Some(name) = name else { return start };
-        names.into_iter().position(|row| row == name).map_or(start, |at| start + at)
+        names
+            .into_iter()
+            .position(|row| row == name)
+            .map_or(start, |at| start + at)
     }
 }

@@ -18,16 +18,26 @@ pub(crate) type BulkOutcome = (Vec<Step>, Result<(usize, usize), FleaError>);
 
 // Sample output: {"t":"bulkrenamed","ok":5,"unchanged":1}
 pub fn bulkrenamed_line(ok: usize, unchanged: usize) -> String {
-    format!(r#"{{"t":"bulkrenamed","ok":{},"unchanged":{}}}"#, ok, unchanged)
+    format!(
+        r#"{{"t":"bulkrenamed","ok":{},"unchanged":{}}}"#,
+        ok, unchanged
+    )
 }
 
 fn refused(message: &str) -> FleaError {
-    FleaError { where_: "bulkrename".to_string(), path: String::new(), msg: message.to_string() }
+    FleaError {
+        where_: "bulkrename".to_string(),
+        path: String::new(),
+        msg: message.to_string(),
+    }
 }
 
 // Names the item that went missing or was replaced, so a long batch says which one.
 fn changed(path: &Path) -> FleaError {
-    FleaError { path: path.to_string_lossy().into_owned(), ..refused("Bulk rename refused: a selected item changed.") }
+    FleaError {
+        path: path.to_string_lossy().into_owned(),
+        ..refused("Bulk rename refused: a selected item changed.")
+    }
 }
 
 struct Item {
@@ -39,14 +49,19 @@ struct Item {
 // The whole batch is checked before anything moves, so a refusal touches nothing.
 fn plan(paths: &[String], names: &[String]) -> Result<(Vec<Item>, usize), FleaError> {
     if paths.is_empty() || paths.len() != names.len() {
-        return Err(refused("Bulk rename needs the same number of names as items."));
+        return Err(refused(
+            "Bulk rename needs the same number of names as items.",
+        ));
     }
     let sources: Vec<PathBuf> = paths.iter().map(flea::bytename::exact).collect();
     let unique: BTreeSet<&PathBuf> = sources.iter().collect();
     if unique.len() != sources.len() || sources.iter().any(|p| !p.is_absolute()) {
         return Err(refused("Bulk rename needs unique absolute paths."));
     }
-    let parent = sources[0].parent().ok_or_else(|| refused("Bulk rename works in one folder at a time."))?.to_path_buf();
+    let parent = sources[0]
+        .parent()
+        .ok_or_else(|| refused("Bulk rename works in one folder at a time."))?
+        .to_path_buf();
     for source in &sources {
         if source.parent() != Some(parent.as_path()) {
             return Err(refused("Bulk rename works in one folder at a time."));
@@ -73,14 +88,22 @@ fn plan(paths: &[String], names: &[String]) -> Result<(Vec<Item>, usize), FleaEr
             unchanged += 1;
             continue;
         }
-        items.push(Item { source, dest, before: identity });
+        items.push(Item {
+            source,
+            dest,
+            before: identity,
+        });
     }
     let sources_now: BTreeSet<PathBuf> = paths.iter().map(flea::bytename::exact).collect();
     for item in &items {
         match item.dest.symlink_metadata() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Ok(_) if sources_now.contains(&item.dest) => {}
-            Ok(_) => return Err(refused("Bulk rename refused: a destination already exists.")),
+            Ok(_) => {
+                return Err(refused(
+                    "Bulk rename refused: a destination already exists.",
+                ))
+            }
             Err(e) => return Err(from_io("bulkrename", &item.dest.to_string_lossy(), &e)),
         }
     }
@@ -94,7 +117,11 @@ fn confirm_dir(path: &Path) {
             confirm.touch(parent);
         }
         if let Err(error) = confirm.flush_dirs() {
-            eprintln!("flea: rename {} landed but the drive did not confirm the folder: {}", path.display(), error);
+            eprintln!(
+                "flea: rename {} landed but the drive did not confirm the folder: {}",
+                path.display(),
+                error
+            );
         }
     }
 }
@@ -103,7 +130,12 @@ fn move_one(from: &Path, to: &Path, before: ItemIdentity) -> Result<Step, FleaEr
     move_one_with(from, to, before, ItemIdentity::inspect)
 }
 
-fn move_one_with(from: &Path, to: &Path, before: ItemIdentity, inspect: impl Fn(&Path) -> Result<ItemIdentity, FleaError>) -> Result<Step, FleaError> {
+fn move_one_with(
+    from: &Path,
+    to: &Path,
+    before: ItemIdentity,
+    inspect: impl Fn(&Path) -> Result<ItemIdentity, FleaError>,
+) -> Result<Step, FleaError> {
     renamecompat::rename_path(from, to).map_err(|error| FleaError {
         where_: "bulkrename".to_string(),
         path: error.path,
@@ -112,7 +144,13 @@ fn move_one_with(from: &Path, to: &Path, before: ItemIdentity, inspect: impl Fn(
     confirm_dir(to);
     // The rename has landed, so an unreadable identity keeps the step with the one it moved with.
     let after = inspect(to).unwrap_or_else(|_| before.clone());
-    Ok(Step::Moved { from: from.to_path_buf(), to: to.to_path_buf(), before, after, rename_fat: false })
+    Ok(Step::Moved {
+        from: from.to_path_buf(),
+        to: to.to_path_buf(),
+        before,
+        after,
+        rename_fat: false,
+    })
 }
 
 // Swaps and cycles ride through temp names in the same folder, so a to b and b to a works.
@@ -133,14 +171,21 @@ fn execute(items: Vec<Item>) -> (Vec<Step>, Result<usize, FleaError>) {
     // Occupants move aside first, each temp exclusive so it cannot take an existing name.
     for item in &items {
         if !staged.contains(&item.source) {
-            live.insert(item.source.clone(), (item.source.clone(), item.before.clone()));
+            live.insert(
+                item.source.clone(),
+                (item.source.clone(), item.before.clone()),
+            );
             continue;
         }
         let mut counter = 0u32;
         let temp = loop {
             counter += 1;
-            let candidate = item.source.parent().unwrap_or(Path::new("/"))
-                .join(format!("{TEMP_PREFIX}{}-{}-{}", std::process::id(), steps.len(), counter));
+            let candidate = item.source.parent().unwrap_or(Path::new("/")).join(format!(
+                "{TEMP_PREFIX}{}-{}-{}",
+                std::process::id(),
+                steps.len(),
+                counter
+            ));
             if sources.contains(&candidate) || dests.contains(&candidate) {
                 continue;
             }
@@ -162,7 +207,10 @@ fn execute(items: Vec<Item>) -> (Vec<Step>, Result<usize, FleaError>) {
         }
     }
     for item in &items {
-        let (from, before) = live.get(&item.source).cloned().unwrap_or((item.source.clone(), item.before.clone()));
+        let (from, before) = live
+            .get(&item.source)
+            .cloned()
+            .unwrap_or((item.source.clone(), item.before.clone()));
         match move_one(&from, &item.dest, before.clone()) {
             Ok(step) => {
                 live.insert(item.source.clone(), (item.dest.clone(), before));
@@ -176,20 +224,34 @@ fn execute(items: Vec<Item>) -> (Vec<Step>, Result<usize, FleaError>) {
 }
 
 // A failed second loop strands what is still staged, so the error names the temp leaves and the undo that restores them.
-fn stranded_error(mut error: FleaError, live: &BTreeMap<PathBuf, (PathBuf, ItemIdentity)>) -> FleaError {
-    let mut temps: Vec<String> = live.values()
+fn stranded_error(
+    mut error: FleaError,
+    live: &BTreeMap<PathBuf, (PathBuf, ItemIdentity)>,
+) -> FleaError {
+    let mut temps: Vec<String> = live
+        .values()
         .filter_map(|(at, _)| at.file_name().map(|n| n.to_string_lossy().to_string()))
-        .filter(|name| name.starts_with(TEMP_PREFIX)).collect();
+        .filter(|name| name.starts_with(TEMP_PREFIX))
+        .collect();
     temps.sort();
     if temps.is_empty() {
         return error;
     }
-    error.msg = format!("{} Staged copies remain under {}. Undo restores them.", error.msg, temps.join(", "));
+    error.msg = format!(
+        "{} Staged copies remain under {}. Undo restores them.",
+        error.msg,
+        temps.join(", ")
+    );
     error
 }
 
 // Like rename, a batch answers inline on a local mount and on a worker past the deadline on a remote one.
-pub(crate) fn do_bulkrename(out: &mut impl Write, ops: &mut super::opsdispatch::Ops, paths: Vec<String>, names: Vec<String>) -> Vec<PathBuf> {
+pub(crate) fn do_bulkrename(
+    out: &mut impl Write,
+    ops: &mut super::opsdispatch::Ops,
+    paths: Vec<String>,
+    names: Vec<String>,
+) -> Vec<PathBuf> {
     if ops.live.running().is_some() {
         let e = super::opsreq::op_err("bulkrename", "", "an operation is already running");
         writeln!(out, "{}", super::proto::error_line(&e)).ok();
@@ -270,7 +332,11 @@ fn bulk_work(paths: Vec<String>, names: Vec<String>) -> BulkOutcome {
 }
 
 // One journal entry per request, so one undo reverses the in-time answer and the late one alike; answers the landed paths for a session patch.
-pub(crate) fn land_bulkrename(out: &mut impl Write, ops: &mut super::opsdispatch::Ops, outcome: Result<BulkOutcome, FleaError>) -> Vec<PathBuf> {
+pub(crate) fn land_bulkrename(
+    out: &mut impl Write,
+    ops: &mut super::opsdispatch::Ops,
+    outcome: Result<BulkOutcome, FleaError>,
+) -> Vec<PathBuf> {
     let (steps, result) = match outcome {
         Ok(landed) => landed,
         Err(error) => {
@@ -283,14 +349,20 @@ pub(crate) fn land_bulkrename(out: &mut impl Write, ops: &mut super::opsdispatch
     match result {
         Ok((ok, unchanged)) => {
             if !steps.is_empty() {
-                ops.journal.push(Entry { op: "bulkrename".to_string(), steps });
+                ops.journal.push(Entry {
+                    op: "bulkrename".to_string(),
+                    steps,
+                });
             }
             writeln!(out, "{}", bulkrenamed_line(ok, unchanged)).ok();
         }
         Err(error) => {
             // What landed stays journalled as one entry, so z reverts the partial batch.
             if !steps.is_empty() {
-                ops.journal.push(Entry { op: "bulkrename".to_string(), steps });
+                ops.journal.push(Entry {
+                    op: "bulkrename".to_string(),
+                    steps,
+                });
             }
             writeln!(out, "{}", super::proto::error_line(&error)).ok();
         }

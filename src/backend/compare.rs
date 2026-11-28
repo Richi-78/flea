@@ -47,7 +47,9 @@ impl Ask {
 // Answered on a thread, because a read on a hung mount never returns and the loop waits on nothing.
 pub fn spawn(ask: Ask, tx: Sender<OpMsg>) {
     std::thread::spawn(move || {
-        let _ = tx.send(OpMsg::Meta { line: reply(ask.token, &compare(&ask.a, &ask.b)) });
+        let _ = tx.send(OpMsg::Meta {
+            line: reply(ask.token, &compare(&ask.a, &ask.b)),
+        });
     });
 }
 
@@ -83,18 +85,25 @@ fn screen(a: &str, b: &str) -> Result<(), Outcome> {
         if file.take(OVER_BYTES + 1).read_to_end(&mut head).is_err() {
             return Err(Outcome::Failed);
         }
-        if head.len() as u64 > OVER_BYTES { return Err(Outcome::Over); }
+        if head.len() as u64 > OVER_BYTES {
+            return Err(Outcome::Over);
+        }
         if head[..head.len().min(NUL_WINDOW as usize)].contains(&0) {
             return Err(Outcome::Binary);
         }
-        if std::str::from_utf8(&head).is_err() { return Err(Outcome::Failed); }
+        if std::str::from_utf8(&head).is_err() {
+            return Err(Outcome::Failed);
+        }
     }
     Ok(())
 }
 
 // The labels are the real paths, so the patch names the files it was made from.
 fn diff_argv(a: &str, b: &str) -> Vec<String> {
-    [DIFF, "-u", "--label", a, "--label", b, "--", a, b].iter().map(|arg| arg.to_string()).collect()
+    [DIFF, "-u", "--label", a, "--label", b, "--", a, b]
+        .iter()
+        .map(|arg| arg.to_string())
+        .collect()
 }
 
 // One boxed process with the two files bound read-only and nothing writable; exit 0 is identical, 1 is a patch.
@@ -135,7 +144,10 @@ fn read_diff(mut jailed: jail::Jailed) -> Outcome {
         let mut out = Vec::new();
         pipe.take(PATCH_CAP + 1).read_to_end(&mut out).map(|_| out)
     });
-    if !matches!(child::wait_for_exit(&jailed.child, Instant::now() + DIFF_WAIT), child::Woke::Exited) {
+    if !matches!(
+        child::wait_for_exit(&jailed.child, Instant::now() + DIFF_WAIT),
+        child::Woke::Exited
+    ) {
         jail::kill_tree(&mut jailed);
         return Outcome::Failed;
     }
@@ -150,7 +162,9 @@ fn read_diff(mut jailed: jail::Jailed) -> Outcome {
 fn by_exit(code: Option<i32>, out: Vec<u8>) -> Outcome {
     match code {
         Some(0) => Outcome::Identical,
-        Some(1) if !out.is_empty() => String::from_utf8(out).map_or(Outcome::Failed, Outcome::Patch),
+        Some(1) if !out.is_empty() => {
+            String::from_utf8(out).map_or(Outcome::Failed, Outcome::Patch)
+        }
         _ => Outcome::Failed,
     }
 }
@@ -164,7 +178,10 @@ fn reply(token: usize, outcome: &Outcome) -> String {
         Outcome::Over => ("over", ""),
         Outcome::Failed => ("failed", ""),
     };
-    format!(r#"{{"t":"compare","token":{token},"state":"{state}","patch":"{}"}}"#, escape(patch))
+    format!(
+        r#"{{"t":"compare","token":{token},"state":"{state}","patch":"{}"}}"#,
+        escape(patch)
+    )
 }
 
 #[cfg(test)]

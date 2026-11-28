@@ -60,16 +60,31 @@ pub(crate) fn parse_header(bytes: &[u8]) -> Option<Header> {
     let mut at = DESCRIPTOR_AT + DESCRIPTOR_BYTES + if single { 0 } else { WINDOW_BYTES };
     at += DICT_ID_BYTES[usize::from(descriptor & DICT_FLAG_MASK)];
     let size_flag = descriptor >> SIZE_FLAG_SHIFT;
-    let size_len = if size_flag == 0 && single { SINGLE_SIZE_BYTES } else { SIZE_FIELD_BYTES[usize::from(size_flag)] };
-    let bias = if size_flag == BIASED_SIZE_FLAG { SIZE_BIAS } else { 0 };
+    let size_len = if size_flag == 0 && single {
+        SINGLE_SIZE_BYTES
+    } else {
+        SIZE_FIELD_BYTES[usize::from(size_flag)]
+    };
+    let bias = if size_flag == BIASED_SIZE_FLAG {
+        SIZE_BIAS
+    } else {
+        0
+    };
     let field = bytes.get(at..at + size_len)?;
     let content = if size_len == 0 {
         None
     } else {
-        let raw = field.iter().rev().fold(0u64, |acc, byte| (acc << u8::BITS) | u64::from(*byte));
+        let raw = field
+            .iter()
+            .rev()
+            .fold(0u64, |acc, byte| (acc << u8::BITS) | u64::from(*byte));
         Some(raw.checked_add(bias)?)
     };
-    Some(Header { len: (at + size_len) as u64, content, checksum: descriptor & HAS_CHECKSUM != 0 })
+    Some(Header {
+        len: (at + size_len) as u64,
+        content,
+        checksum: descriptor & HAS_CHECKSUM != 0,
+    })
 }
 
 fn word_at(file: &std::fs::File, at: u64, bytes: usize) -> Option<u32> {
@@ -79,7 +94,12 @@ fn word_at(file: &std::fs::File, at: u64, bytes: usize) -> Option<u32> {
 }
 
 // Sample frame: header 28 B5 2F FD 20 05, block header 29 00 00 (last, raw, 5 bytes), "hello"; it ends 14 bytes on.
-fn frame_end(file: &std::fs::File, at: u64, header: &Header, headers_left: &mut u32) -> Option<u64> {
+fn frame_end(
+    file: &std::fs::File,
+    at: u64,
+    header: &Header,
+    headers_left: &mut u32,
+) -> Option<u64> {
     let mut pos = at.checked_add(header.len)?;
     loop {
         *headers_left = headers_left.checked_sub(1)?;
@@ -114,7 +134,13 @@ fn sum_frames(path: &Path) -> Option<u64> {
     while at < len {
         let magic = word_at(&file, at, WORD_BYTES)?;
         if (SKIP_MAGIC_FIRST..=SKIP_MAGIC_LAST).contains(&magic) {
-            at = at.checked_add(SKIP_HEADER_BYTES)?.checked_add(u64::from(word_at(&file, at + WORD_BYTES as u64, WORD_BYTES)?))?;
+            at = at
+                .checked_add(SKIP_HEADER_BYTES)?
+                .checked_add(u64::from(word_at(
+                    &file,
+                    at + WORD_BYTES as u64,
+                    WORD_BYTES,
+                )?))?;
         } else {
             let mut head = [0u8; HEADER_MAX_BYTES];
             let got = file.read_at(&mut head, at).ok()?;

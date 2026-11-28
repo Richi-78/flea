@@ -77,7 +77,9 @@ impl Cache {
         let failed = self.fail_path_for(&uri, identity);
         if let Ok(bytes) = std::fs::read(&failed) {
             // A marker made under another table, or under none, is a miss, so the file is tried again.
-            if stamped_mtime(&bytes) == Some(mtime) && png_text(&bytes, TABLE_KEY).as_deref() == Some(table) {
+            if stamped_mtime(&bytes) == Some(mtime)
+                && png_text(&bytes, TABLE_KEY).as_deref() == Some(table)
+            {
                 return Hit::Failed;
             }
         }
@@ -123,12 +125,8 @@ pub fn png_text(bytes: &[u8], key: &str) -> Option<String> {
     }
     let mut at = PNG_SIGNATURE.len();
     while at + CHUNK_HEADER_BYTES <= bytes.len() {
-        let len = u32::from_be_bytes([
-            bytes[at],
-            bytes[at + 1],
-            bytes[at + 2],
-            bytes[at + 3],
-        ]) as usize;
+        let len =
+            u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as usize;
         let kind = &bytes[at + CHUNK_LENGTH_BYTES..at + CHUNK_HEADER_BYTES];
         let start = at + CHUNK_HEADER_BYTES;
         let end = match start.checked_add(len) {
@@ -174,7 +172,10 @@ mod tests {
         assert_eq!(uri_for(Path::new("/a/b/c.jpg")), "file:///a/b/c.jpg");
         assert_eq!(uri_for(Path::new("/tmp/~a.jpg")), "file:///tmp/~a.jpg");
         // A non-ASCII name is escaped one UTF-8 byte at a time, which is what GLib does.
-        assert_eq!(uri_for(Path::new("/tmp/caf\u{e9}.jpg")), "file:///tmp/caf%C3%A9.jpg");
+        assert_eq!(
+            uri_for(Path::new("/tmp/caf\u{e9}.jpg")),
+            "file:///tmp/caf%C3%A9.jpg"
+        );
         // A name that is not UTF-8 is escaped from its own bytes, never from a lossy or exact spelling.
         let raw = std::ffi::OsStr::from_bytes(b"/tmp/a\xff.jpg");
         assert_eq!(uri_for(Path::new(raw)), "file:///tmp/a%FF.jpg");
@@ -190,10 +191,17 @@ mod tests {
             "file:///home/gm/Downloads/CleanShot%202026-08-17%20at%2018.25.25@2x.png"
         );
         assert_eq!(
-            Cache::new().large_path(&uri).file_name().unwrap().to_string_lossy(),
+            Cache::new()
+                .large_path(&uri)
+                .file_name()
+                .unwrap()
+                .to_string_lossy(),
             "67471ae1929105f9f387addc0af2eb20.png"
         );
-        assert_eq!(uri_for(Path::new("/tmp/a (1).jpg")), "file:///tmp/a%20(1).jpg");
+        assert_eq!(
+            uri_for(Path::new("/tmp/a (1).jpg")),
+            "file:///tmp/a%20(1).jpg"
+        );
     }
 
     #[test]
@@ -205,7 +213,9 @@ mod tests {
             p.file_name().unwrap().to_string_lossy(),
             "4b971187c53a6a6ff1925d1147d8dacf.png"
         );
-        assert!(p.to_string_lossy().ends_with("/thumbnails/large/4b971187c53a6a6ff1925d1147d8dacf.png"));
+        assert!(p
+            .to_string_lossy()
+            .ends_with("/thumbnails/large/4b971187c53a6a6ff1925d1147d8dacf.png"));
     }
 
     #[test]
@@ -304,7 +314,12 @@ mod tests {
         thumbwrite::write_marker(&entry, &uri, mtime, table).unwrap();
     }
 
-    fn lookup_fixture(tag: &str, fail_at: Option<i64>, large_at: Option<i64>, ask: i64) -> (TestDir, Hit) {
+    fn lookup_fixture(
+        tag: &str,
+        fail_at: Option<i64>,
+        large_at: Option<i64>,
+        ask: i64,
+    ) -> (TestDir, Hit) {
         let root = TestDir::new(tag);
         let c = Cache::at(root.path().to_path_buf());
         if let Some(mtime) = fail_at {
@@ -333,7 +348,8 @@ mod tests {
     #[test]
     fn a_matching_thumbnail_is_ready_and_names_its_file() {
         let (root, hit) = lookup_fixture("thumbcache-ready", None, Some(7), 7);
-        let want = Cache::at(root.path().to_path_buf()).large_path(&uri_for(Path::new(FIXTURE_SRC)));
+        let want =
+            Cache::at(root.path().to_path_buf()).large_path(&uri_for(Path::new(FIXTURE_SRC)));
         let got = match hit {
             Hit::Ready(p) => Some(p),
             _ => None,
@@ -349,7 +365,10 @@ mod tests {
         let src = Path::new(FIXTURE_SRC);
         assert!(matches!(c.lookup(src, 7, "table-a"), Hit::Failed));
         assert!(matches!(c.lookup(src, 7, "table-b"), Hit::Miss));
-        assert!(matches!(c.lookup(src, 8, "table-a"), Hit::Miss), "the table matching does not excuse another mtime");
+        assert!(
+            matches!(c.lookup(src, 8, "table-a"), Hit::Miss),
+            "the table matching does not excuse another mtime"
+        );
     }
 
     #[test]
@@ -357,6 +376,9 @@ mod tests {
         let root = TestDir::new("thumbcache-legacy");
         let c = Cache::at(root.path().to_path_buf());
         marker(&c, 7, None);
-        assert!(matches!(c.lookup(Path::new(FIXTURE_SRC), 7, "table-a"), Hit::Miss));
+        assert!(matches!(
+            c.lookup(Path::new(FIXTURE_SRC), 7, "table-a"),
+            Hit::Miss
+        ));
     }
 }

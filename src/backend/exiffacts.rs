@@ -15,7 +15,9 @@ const MOOV_MAX: u64 = 4 << 20;
 const APP1: u8 = 0xE1;
 const EXIF_MAGIC: &[u8] = b"Exif\0\0";
 // The uuid box Canon keeps its CMT1 (IFD0), CMT2 (Exif IFD) and CMT3 (maker note) boxes in.
-const CANON_UUID: [u8; 16] = [0x85, 0xc0, 0xb6, 0x87, 0x82, 0x0f, 0x11, 0xe0, 0x81, 0x11, 0xf4, 0xce, 0x46, 0x2b, 0x6a, 0x48];
+const CANON_UUID: [u8; 16] = [
+    0x85, 0xc0, 0xb6, 0x87, 0x82, 0x0f, 0x11, 0xe0, 0x81, 0x11, 0xf4, 0xce, 0x46, 0x2b, 0x6a, 0x48,
+];
 
 const TAG_MAKE: u16 = 0x010F;
 const TAG_MODEL: u16 = 0x0110;
@@ -46,7 +48,9 @@ pub struct Photo {
 }
 
 pub fn read(path: &Path) -> Photo {
-    let Some(mut f) = open_regular(path) else { return Photo::default() };
+    let Some(mut f) = open_regular(path) else {
+        return Photo::default();
+    };
     let mut head = [0u8; 12];
     let mut got = 0;
     while got < head.len() {
@@ -61,7 +65,10 @@ pub fn read(path: &Path) -> Photo {
     } else if head.starts_with(b"II*\0") || head.starts_with(b"MM\0*") {
         let mut buf = Vec::new();
         let _ = f.seek(SeekFrom::Start(0));
-        f.take(TIFF_HEAD).read_to_end(&mut buf).ok().and_then(|_| photo_from_tiff(&buf))
+        f.take(TIFF_HEAD)
+            .read_to_end(&mut buf)
+            .ok()
+            .and_then(|_| photo_from_tiff(&buf))
     } else if head.len() == 12 && &head[4..8] == b"ftyp" && &head[8..12] == b"crx " {
         cr3(&mut f)
     } else {
@@ -141,9 +148,17 @@ fn cr3<R: Read + Seek>(r: &mut R) -> Option<Photo> {
 }
 
 fn photo_from_canon(moov: &[u8]) -> Option<Photo> {
-    let canon = boxes(moov).into_iter().find(|(kind, body)| kind == b"uuid" && body.starts_with(&CANON_UUID))?.1;
+    let canon = boxes(moov)
+        .into_iter()
+        .find(|(kind, body)| kind == b"uuid" && body.starts_with(&CANON_UUID))?
+        .1;
     let inner = boxes(&canon[CANON_UUID.len()..]);
-    let part = |name: &[u8; 4]| inner.iter().find(|(kind, _)| kind == name).and_then(|(_, body)| Tiff::new(body));
+    let part = |name: &[u8; 4]| {
+        inner
+            .iter()
+            .find(|(kind, _)| kind == name)
+            .and_then(|(_, body)| Tiff::new(body))
+    };
     let mut photo = Photo::default();
     if let Some(t) = part(b"CMT1") {
         t.ifd0(&mut photo);
@@ -156,7 +171,11 @@ fn photo_from_canon(moov: &[u8]) -> Option<Photo> {
     }
     if photo.lens.is_empty() {
         if let Some(t) = part(b"CMT3") {
-            photo.lens = t.u32(4).and_then(|at| t.entries(at as usize).find(|e| e.tag == TAG_CANON_LENS)).map(|e| t.text(&e)).unwrap_or_default();
+            photo.lens = t
+                .u32(4)
+                .and_then(|at| t.entries(at as usize).find(|e| e.tag == TAG_CANON_LENS))
+                .map(|e| t.text(&e))
+                .unwrap_or_default();
         }
     }
     Some(photo)
@@ -168,7 +187,10 @@ fn boxes(mut b: &[u8]) -> Vec<([u8; 4], &[u8])> {
     while b.len() >= 8 {
         let size = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
         let (size, header) = if size == 1 {
-            match b.get(8..16).map(|s| u64::from_be_bytes(s.try_into().unwrap())) {
+            match b
+                .get(8..16)
+                .map(|s| u64::from_be_bytes(s.try_into().unwrap()))
+            {
                 Some(big) => (big as usize, 16),
                 None => break,
             }
@@ -219,32 +241,59 @@ impl<'a> Tiff<'a> {
     }
     fn u16(&self, at: usize) -> Option<u16> {
         let s = self.b.get(at..at.checked_add(2)?)?;
-        Some(if self.little { u16::from_le_bytes([s[0], s[1]]) } else { u16::from_be_bytes([s[0], s[1]]) })
+        Some(if self.little {
+            u16::from_le_bytes([s[0], s[1]])
+        } else {
+            u16::from_be_bytes([s[0], s[1]])
+        })
     }
     fn u32(&self, at: usize) -> Option<u32> {
         let s = self.b.get(at..at.checked_add(4)?)?;
-        Some(if self.little { u32::from_le_bytes([s[0], s[1], s[2], s[3]]) } else { u32::from_be_bytes([s[0], s[1], s[2], s[3]]) })
+        Some(if self.little {
+            u32::from_le_bytes([s[0], s[1], s[2], s[3]])
+        } else {
+            u32::from_be_bytes([s[0], s[1], s[2], s[3]])
+        })
     }
     // Sample input at an IFD: count(2) | per entry tag(2) type(2) count(4) value(4). An entry past the block ends the list.
     fn entries(&self, ifd: usize) -> impl Iterator<Item = Entry> + '_ {
         let count = self.u16(ifd).unwrap_or(0) as usize;
         (0..count).map_while(move |i| {
             let at = ifd.checked_add(2 + i * 12)?;
-            Some(Entry { tag: self.u16(at)?, ty: self.u16(at + 2)?, count: self.u32(at + 4)?, at: at + 8 })
+            Some(Entry {
+                tag: self.u16(at)?,
+                ty: self.u16(at + 2)?,
+                count: self.u32(at + 4)?,
+                at: at + 8,
+            })
         })
     }
     // A value of up to four bytes sits in the entry; a longer one sits where the entry points.
     fn data(&self, e: &Entry, len: usize) -> Option<&'a [u8]> {
-        let start = if len <= 4 { e.at } else { self.u32(e.at)? as usize };
+        let start = if len <= 4 {
+            e.at
+        } else {
+            self.u32(e.at)? as usize
+        };
         self.b.get(start..start.checked_add(len)?)
     }
     fn text(&self, e: &Entry) -> String {
         if e.ty != ASCII {
             return String::new();
         }
-        let Some(bytes) = self.data(e, e.count as usize) else { return String::new() };
+        let Some(bytes) = self.data(e, e.count as usize) else {
+            return String::new();
+        };
         let bytes = bytes.split(|b| *b == 0).next().unwrap_or(&[]);
-        String::from_utf8_lossy(bytes).chars().map(|c| if c.is_control() { ' ' } else { c }).take(MAX_TEXT + 64).collect::<String>().trim().chars().take(MAX_TEXT).collect()
+        String::from_utf8_lossy(bytes)
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .take(MAX_TEXT + 64)
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(MAX_TEXT)
+            .collect()
     }
     fn rational(&self, e: &Entry) -> (u32, u32) {
         if e.ty != RATIONAL || e.count != 1 {

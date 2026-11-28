@@ -41,11 +41,8 @@ fn presets_contexts_masks_and_empty_overrides() {
         "windowNew"
     );
     for preset in keys::PRESETS {
-        let mask = if preset == "windows" {
-            CONTROL | SHIFT
-        } else {
-            CONTROL
-        };
+        // Every preset binds the four view digits to Ctrl, Windows included since 73c88ebbb.
+        let mask = CONTROL;
         for (digit, view) in [
             ("1", "viewList"),
             ("2", "viewColumns"),

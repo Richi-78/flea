@@ -6,8 +6,8 @@ mod locale;
 pub mod plural;
 
 pub use catalog::substitute;
-pub use locale::Locale;
 use catalog::Catalog;
+pub use locale::Locale;
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -21,15 +21,25 @@ pub struct Paths {
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {
-    std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from)
+    std::env::var_os(key)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
-fn catalog_dirs(override_dir: Option<PathBuf>, exe: Option<&Path>, source: &Path, debug: bool) -> Vec<PathBuf> {
+fn catalog_dirs(
+    override_dir: Option<PathBuf>,
+    exe: Option<&Path>,
+    source: &Path,
+    debug: bool,
+) -> Vec<PathBuf> {
     let mut catalogs: Vec<PathBuf> = override_dir.into_iter().collect();
     if let Some(prefix) = exe.and_then(Path::parent).and_then(Path::parent) {
         catalogs.push(prefix.join("share/flea/i18n"));
     }
-    catalogs.extend([PathBuf::from("/usr/share/flea/i18n"), PathBuf::from("/usr/local/share/flea/i18n")]);
+    catalogs.extend([
+        PathBuf::from("/usr/share/flea/i18n"),
+        PathBuf::from("/usr/local/share/flea/i18n"),
+    ]);
     if debug || exe.is_some_and(|path| path.starts_with(source.join("target"))) {
         catalogs.push(source.join("i18n"));
     }
@@ -44,23 +54,39 @@ fn language_code(text: &str) -> &str {
 
 // Prefer Noctalia's explicit locale when set; settings.toml overrides user config.toml.
 fn noctalia_paths() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
-    let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".local/state"));
-    vec![config.join("noctalia/config.toml"), state.join("noctalia/settings.toml")]
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".local/state"));
+    vec![
+        config.join("noctalia/config.toml"),
+        state.join("noctalia/settings.toml"),
+    ]
 }
 
 fn noctalia_setting(key: &str) -> Option<String> {
     let mut value = None;
     for path in noctalia_paths() {
-        let Some(text) = catalog::read(&path) else { continue; };
+        let Some(text) = catalog::read(&path) else {
+            continue;
+        };
         let mut shell = false;
         for line in text.lines() {
             let line = line.split('#').next().unwrap_or("").trim();
-            if line.starts_with('[') { shell = line == "[shell]"; continue; }
+            if line.starts_with('[') {
+                shell = line == "[shell]";
+                continue;
+            }
             if shell {
                 if let Some((name, raw)) = line.split_once('=') {
-                    if name.trim() == key { value = Some(raw.trim().trim_matches('"').trim_matches('\'').to_owned()); }
+                    if name.trim() == key {
+                        value = Some(raw.trim().trim_matches('"').trim_matches('\'').to_owned());
+                    }
                 }
             }
         }
@@ -71,7 +97,8 @@ fn noctalia_setting(key: &str) -> Option<String> {
 // Prefer the standard locale precedence and reduce POSIX locale spellings (it_IT.UTF-8) to the
 // roster's BCP-47 form (it-IT); I18n::reload then falls back to the primary language if needed.
 fn system_language() -> String {
-    let value = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter()
+    let value = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
         .filter_map(std::env::var_os)
         .map(|value| value.to_string_lossy().into_owned())
         .find(|value| !value.is_empty());
@@ -89,30 +116,46 @@ fn system_language() -> String {
 
 impl Default for Paths {
     fn default() -> Self {
-        let config = env_path("XDG_CONFIG_HOME").or_else(|| env_path("HOME").map(|p| p.join(".config")));
+        let config =
+            env_path("XDG_CONFIG_HOME").or_else(|| env_path("HOME").map(|p| p.join(".config")));
         let language_file = env_path("FLEA_LANGUAGE_FILE").unwrap_or_else(|| {
-            config.unwrap_or_else(|| PathBuf::from("/nonexistent")).join("flea/language")
+            config
+                .unwrap_or_else(|| PathBuf::from("/nonexistent"))
+                .join("flea/language")
         });
         let exe = std::env::current_exe().ok();
-        let catalogs = catalog_dirs(env_path("FLEA_I18N"), exe.as_deref(), Path::new(env!("CARGO_MANIFEST_DIR")), cfg!(debug_assertions));
+        let catalogs = catalog_dirs(
+            env_path("FLEA_I18N"),
+            exe.as_deref(),
+            Path::new(env!("CARGO_MANIFEST_DIR")),
+            cfg!(debug_assertions),
+        );
         Self {
-            omarchy: env_path("OMARCHY_PATH").unwrap_or_else(|| PathBuf::from("/usr/share/omarchy")),
-            language_file, catalogs,
+            omarchy: env_path("OMARCHY_PATH")
+                .unwrap_or_else(|| PathBuf::from("/usr/share/omarchy")),
+            language_file,
+            catalogs,
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Stamp {
-    device: u64, inode: u64, length: u64,
-    modified: (i64, i64), changed: (i64, i64),
+    device: u64,
+    inode: u64,
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
 }
 
 fn stamp(path: &Path) -> Option<Stamp> {
     let m = std::fs::metadata(path).ok()?;
     Some(Stamp {
-        device: m.dev(), inode: m.ino(), length: m.len(),
-        modified: (m.mtime(), m.mtime_nsec()), changed: (m.ctime(), m.ctime_nsec()),
+        device: m.dev(),
+        inode: m.ino(),
+        length: m.len(),
+        modified: (m.mtime(), m.mtime_nsec()),
+        changed: (m.ctime(), m.ctime_nsec()),
     })
 }
 
@@ -141,15 +184,22 @@ pub struct I18n {
 }
 
 impl Default for I18n {
-    fn default() -> Self { Self::load(Paths::default()) }
+    fn default() -> Self {
+        Self::load(Paths::default())
+    }
 }
 
 impl I18n {
     pub fn load(paths: Paths) -> Self {
         let mut result = Self {
-            paths, roster: Vec::new(), locale: Locale::default(),
-            english: Catalog::new(), translated: Catalog::new(),
-            omarchy_english: HashMap::new(), omarchy_translated: HashMap::new(), watched: Vec::new(),
+            paths,
+            roster: Vec::new(),
+            locale: Locale::default(),
+            english: Catalog::new(),
+            translated: Catalog::new(),
+            omarchy_english: HashMap::new(),
+            omarchy_translated: HashMap::new(),
+            watched: Vec::new(),
             paragraphs: false,
             language_text: None,
         };
@@ -157,9 +207,15 @@ impl I18n {
         result
     }
 
-    pub fn language(&self) -> &str { &self.locale.code }
-    pub fn locale(&self) -> &Locale { &self.locale }
-    pub fn roster(&self) -> &[Locale] { &self.roster }
+    pub fn language(&self) -> &str {
+        &self.locale.code
+    }
+    pub fn locale(&self) -> &Locale {
+        &self.locale
+    }
+    pub fn roster(&self) -> &[Locale] {
+        &self.roster
+    }
 
     /// Every distinct character the roster's own names and this language's catalogs hold, so a font snapshot can resolve each script before it draws.
     pub fn held_text(&self) -> String {
@@ -192,17 +248,30 @@ impl I18n {
     }
 
     /// The GUI shapes each line as one bidi paragraph and asks for the locale's direction; the TUI never does.
-    pub fn mark_paragraphs(&mut self) { self.paragraphs = true; }
+    pub fn mark_paragraphs(&mut self) {
+        self.paragraphs = true;
+    }
 
     // An RTL line opening in Latin outside its placeholders ("Flea نے %1") reads right to left, as an RLM sets.
     fn paragraph(&self, template: &str, line: String) -> String {
-        if self.paragraphs && self.locale.right_to_left && opens_latin(template) { format!("\u{200f}{line}") } else { line }
+        if self.paragraphs && self.locale.right_to_left && opens_latin(template) {
+            format!("\u{200f}{line}")
+        } else {
+            line
+        }
     }
 
     // MIME owns descriptions unless this language explicitly overrides one; no English fallback here.
     pub fn mime_comment(&self, mime: &str) -> Option<&str> {
-        let key = match mime { "text/markdown" => "mime.markdown", "image/png" => "mime.png", _ => return None };
-        self.translated.get(key).and_then(crate::jsondoc::Json::as_str).filter(|value| !value.trim().is_empty())
+        let key = match mime {
+            "text/markdown" => "mime.markdown",
+            "image/png" => "mime.png",
+            _ => return None,
+        };
+        self.translated
+            .get(key)
+            .and_then(crate::jsondoc::Json::as_str)
+            .filter(|value| !value.trim().is_empty())
     }
 
     pub fn tr_args(&self, key: &str, args: &[&str]) -> String {
@@ -219,7 +288,9 @@ impl I18n {
     }
 
     // Count supplies %1; additional arguments start at %2.
-    pub fn trn(&self, key: &str, count: i64) -> String { self.trn_args(key, count, &[]) }
+    pub fn trn(&self, key: &str, count: i64) -> String {
+        self.trn_args(key, count, &[])
+    }
 
     pub fn trn_args(&self, key: &str, count: i64, args: &[&str]) -> String {
         let number = self.locale.format_count(count);
@@ -244,10 +315,18 @@ impl I18n {
     fn omarchy_word(&self, reference: &str, count: Option<i64>) -> Option<&str> {
         let (kind, key) = reference.split_once('.')?;
         catalog::lookup(
-            self.omarchy_english.get(kind)?, self.omarchy_translated.get(kind)?,
-            key, self.language(), count,
+            self.omarchy_english.get(kind)?,
+            self.omarchy_translated.get(kind)?,
+            key,
+            self.language(),
+            count,
         )
-        .or_else(|| OMARCHY_ENGLISH.iter().find(|(name, _)| *name == reference).map(|(_, word)| *word))
+        .or_else(|| {
+            OMARCHY_ENGLISH
+                .iter()
+                .find(|(name, _)| *name == reference)
+                .map(|(_, word)| *word)
+        })
     }
 
     // Includes missing files, so creation, removal, replacement and same-length edits all trigger reload.
@@ -303,13 +382,40 @@ impl I18n {
         self.roster = locale::parse(&roster_text, &registry);
         self.language_text = catalog::read(&language_file);
         let noctalia = noctalia_paths();
-        for path in &noctalia { self.watch(path.clone()); }
-        let follows_desktop = self.paths.language_file.file_name().is_some_and(|name| name == "language")
-            && self.paths.language_file.parent().and_then(Path::file_name).is_some_and(|name| name == "flea");
-        let requested = self.language_text.as_deref().map(language_code).filter(|code| !code.is_empty())
-            .map(str::to_owned).or_else(|| follows_desktop.then(|| noctalia_setting("lang")).flatten()).unwrap_or_else(|| {
-                if self.paths.language_file.file_name().is_some_and(|name| name == "language")
-                    && self.paths.language_file.parent().and_then(Path::file_name).is_some_and(|name| name == "flea") {
+        for path in &noctalia {
+            self.watch(path.clone());
+        }
+        let follows_desktop = self
+            .paths
+            .language_file
+            .file_name()
+            .is_some_and(|name| name == "language")
+            && self
+                .paths
+                .language_file
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "flea");
+        let requested = self
+            .language_text
+            .as_deref()
+            .map(language_code)
+            .filter(|code| !code.is_empty())
+            .map(str::to_owned)
+            .or_else(|| follows_desktop.then(|| noctalia_setting("lang")).flatten())
+            .unwrap_or_else(|| {
+                if self
+                    .paths
+                    .language_file
+                    .file_name()
+                    .is_some_and(|name| name == "language")
+                    && self
+                        .paths
+                        .language_file
+                        .parent()
+                        .and_then(Path::file_name)
+                        .is_some_and(|name| name == "flea")
+                {
                     system_language()
                 } else {
                     "en".into()
@@ -317,11 +423,23 @@ impl I18n {
             });
         let normalized = requested.replace('_', "-");
         let primary = normalized.split('-').next().unwrap_or("en");
-        self.locale = self.roster.iter().find(|l| l.code.eq_ignore_ascii_case(&normalized)).cloned()
-            .or_else(|| self.roster.iter().find(|l| l.code.eq_ignore_ascii_case(primary)).cloned())
+        self.locale = self
+            .roster
+            .iter()
+            .find(|l| l.code.eq_ignore_ascii_case(&normalized))
+            .cloned()
+            .or_else(|| {
+                self.roster
+                    .iter()
+                    .find(|l| l.code.eq_ignore_ascii_case(primary))
+                    .cloned()
+            })
             .unwrap_or_else(|| self.roster.iter().find(|l| l.code == "en").unwrap().clone());
         let code = self.locale.code.clone();
-        self.english = self.flea_catalog("en", catalog::parse(include_str!("../../i18n/en/flea.json"), false));
+        self.english = self.flea_catalog(
+            "en",
+            catalog::parse(include_str!("../../i18n/en/flea.json"), false),
+        );
         self.translated = self.flea_catalog(&code, Catalog::new());
         self.omarchy_english.clear();
         self.omarchy_translated.clear();
@@ -329,8 +447,10 @@ impl I18n {
             let root = self.paths.omarchy.join("default/i18n");
             let english = self.watch(root.join("en").join(format!("{kind}.json")));
             let translated = self.watch(root.join(&code).join(format!("{kind}.json")));
-            self.omarchy_english.insert(kind, catalog::load(&english, kind == "menu"));
-            self.omarchy_translated.insert(kind, catalog::load(&translated, kind == "menu"));
+            self.omarchy_english
+                .insert(kind, catalog::load(&english, kind == "menu"));
+            self.omarchy_translated
+                .insert(kind, catalog::load(&translated, kind == "menu"));
         }
     }
 }
@@ -338,13 +458,18 @@ impl I18n {
 // Placeholders and isolates are skipped: their text takes its own direction inside the line.
 fn opens_latin(template: &str) -> bool {
     const HEBREW_TO_ARABIC_EXTENDED: std::ops::RangeInclusive<char> = '\u{0590}'..='\u{08ff}';
-    const ALPHABETIC_AND_ARABIC_PRESENTATION: std::ops::RangeInclusive<char> = '\u{fb1d}'..='\u{fdff}';
+    const ALPHABETIC_AND_ARABIC_PRESENTATION: std::ops::RangeInclusive<char> =
+        '\u{fb1d}'..='\u{fdff}';
     const ARABIC_PRESENTATION_B: std::ops::RangeInclusive<char> = '\u{fe70}'..='\u{feff}';
     const HISTORIC_RTL: std::ops::RangeInclusive<char> = '\u{10800}'..='\u{10fff}';
     const MENDE_TO_ARABIC_MATH: std::ops::RangeInclusive<char> = '\u{1e800}'..='\u{1efff}';
-    let rtl = |c: char| HEBREW_TO_ARABIC_EXTENDED.contains(&c)
-        || ALPHABETIC_AND_ARABIC_PRESENTATION.contains(&c) || ARABIC_PRESENTATION_B.contains(&c)
-        || HISTORIC_RTL.contains(&c) || MENDE_TO_ARABIC_MATH.contains(&c);
+    let rtl = |c: char| {
+        HEBREW_TO_ARABIC_EXTENDED.contains(&c)
+            || ALPHABETIC_AND_ARABIC_PRESENTATION.contains(&c)
+            || ARABIC_PRESENTATION_B.contains(&c)
+            || HISTORIC_RTL.contains(&c)
+            || MENDE_TO_ARABIC_MATH.contains(&c)
+    };
     let (mut first, mut depth, mut chars) = (None, 0usize, template.chars().peekable());
     while let Some(c) = chars.next() {
         match c {
@@ -364,19 +489,19 @@ fn opens_latin(template: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
-pub(crate) mod test_catalogs;
-#[cfg(test)]
-mod plural_tests;
-#[cfg(test)]
-mod load_tests;
-#[cfg(test)]
 mod adv_c_tests;
 #[cfg(test)]
 mod gap64_tests;
+#[cfg(test)]
+mod load_tests;
+#[cfg(test)]
+mod plural_tests;
+#[cfg(test)]
+pub(crate) mod test_catalogs;
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
-mod opr_reds_tests;
-#[cfg(test)]
 mod ar_tui_copy_tests;
+#[cfg(test)]
+mod opr_reds_tests;

@@ -32,9 +32,13 @@ fn offload_requested(var: impl Fn(&str) -> Option<OsString>) -> bool {
 
 // Sample input: "/dev/dri/card1:/dev/dri/card0", or a udev link such as /dev/dri/intel-igpu. Unknown is never "other".
 fn primary_is_other(list: &OsString, drm: &Path) -> bool {
-    let Some(first) = std::env::split_paths(list).next() else { return false };
+    let Some(first) = std::env::split_paths(list).next() else {
+        return false;
+    };
     let resolved = std::fs::canonicalize(&first).unwrap_or(first);
-    let Some(name) = resolved.file_name().and_then(|name| name.to_str()) else { return false };
+    let Some(name) = resolved.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
     is_card(name) && card_vendor(drm, name).is_some_and(|vendor| vendor != PCI_VENDOR_NVIDIA)
 }
 
@@ -45,7 +49,9 @@ fn connected_vendors(drm: &Path) -> Option<(bool, bool)> {
     for entry in std::fs::read_dir(drm).ok()? {
         let name = entry.ok()?.file_name();
         let name = name.to_string_lossy();
-        let Some((card, _)) = name.split_once('-') else { continue };
+        let Some((card, _)) = name.split_once('-') else {
+            continue;
+        };
         if !is_card(card) {
             continue;
         }

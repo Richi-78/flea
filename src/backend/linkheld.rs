@@ -1,7 +1,7 @@
 //! Source identities captured at Copy and checked again by the journaled link worker.
-use flea::bytename::ExactText as _;
 use super::{opsreq::OpMsg, undo::ItemIdentity};
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::{path::PathBuf, sync::mpsc::Sender};
 
 #[derive(Clone)]

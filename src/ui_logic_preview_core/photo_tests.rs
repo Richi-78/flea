@@ -14,7 +14,10 @@ fn codecs_names_streams_as_the_card_writes_them() {
     // a codec the table does not know is upper-cased as ffprobe names it
     assert_eq!(codecs("prores", "pcm_s24le"), "PRORES \u{b7} PCM");
     // VP9 and AV1 keep their own names
-    assert_eq!(format!("{}|{}", codecs("vp9", "vorbis"), codecs("av1", "mp3")), "VP9 \u{b7} Vorbis|AV1 \u{b7} MP3");
+    assert_eq!(
+        format!("{}|{}", codecs("vp9", "vorbis"), codecs("av1", "mp3")),
+        "VP9 \u{b7} Vorbis|AV1 \u{b7} MP3"
+    );
 }
 
 #[test]
@@ -24,19 +27,37 @@ fn bit_rate_reads_decimal_prefixes() {
     assert_eq!(bit_rate(8_100_000.0, &i18n), "8.1 Mb/s");
     // the megabit edge rounds up into Mb/s and never reads 1000 kb/s
     assert_eq!(
-        format!("{}|{}|{}", bit_rate(999_499.0, &i18n), bit_rate(999_500.0, &i18n), bit_rate(1_000_000.0, &i18n)),
+        format!(
+            "{}|{}|{}",
+            bit_rate(999_499.0, &i18n),
+            bit_rate(999_500.0, &i18n),
+            bit_rate(1_000_000.0, &i18n)
+        ),
         "999 kb/s|1.0 Mb/s|1.0 Mb/s"
     );
     // a bit rate under a megabit is whole kb/s
     assert_eq!(
-        format!("{}|{}|{}", bit_rate(640_000.0, &i18n), bit_rate(1000.0, &i18n), bit_rate(128_400.0, &i18n)),
+        format!(
+            "{}|{}|{}",
+            bit_rate(640_000.0, &i18n),
+            bit_rate(1000.0, &i18n),
+            bit_rate(128_400.0, &i18n)
+        ),
         "640 kb/s|1 kb/s|128 kb/s"
     );
     // under a kilobit it is b/s
-    assert_eq!(format!("{}|{}", bit_rate(999.0, &i18n), bit_rate(8.0, &i18n)), "999 b/s|8 b/s");
+    assert_eq!(
+        format!("{}|{}", bit_rate(999.0, &i18n), bit_rate(8.0, &i18n)),
+        "999 b/s|8 b/s"
+    );
     // an unknown or zero bit rate names no value
     assert_eq!(
-        format!("{}|{}|{}", bit_rate(0.0, &i18n), bit_rate(f64::NAN, &i18n), bit_rate(-5.0, &i18n)),
+        format!(
+            "{}|{}|{}",
+            bit_rate(0.0, &i18n),
+            bit_rate(f64::NAN, &i18n),
+            bit_rate(-5.0, &i18n)
+        ),
         "||"
     );
 }
@@ -48,7 +69,10 @@ fn camera_leads_with_the_make_once() {
     // a model without its make gets it in front
     assert_eq!(camera("SONY", "ILCE-7M4"), "SONY ILCE-7M4");
     // a make alone and a model alone each stand
-    assert_eq!(format!("{}|{}", camera("Canon", ""), camera("", "X100V")), "Canon|X100V");
+    assert_eq!(
+        format!("{}|{}", camera("Canon", ""), camera("", "X100V")),
+        "Canon|X100V"
+    );
     // a make with a company suffix is not said twice when the model repeats its first word
     assert_eq!(
         format!(
@@ -61,7 +85,11 @@ fn camera_leads_with_the_make_once() {
     );
     // a make whose model never repeats its first word still leads
     assert_eq!(
-        format!("{}|{}", camera("SONY", "ILCE-7M4"), camera("OM Digital Solutions", "TG-7")),
+        format!(
+            "{}|{}",
+            camera("SONY", "ILCE-7M4"),
+            camera("OM Digital Solutions", "TG-7")
+        ),
         "SONY ILCE-7M4|OM Digital Solutions TG-7"
     );
 }
@@ -70,19 +98,30 @@ fn camera_leads_with_the_make_once() {
 fn exposure_writes_shutter_aperture_and_iso() {
     let i18n = super::english();
     // the exposure is shutter, aperture and ISO as the board writes it
-    assert_eq!(exposure(Some((1.0, 250.0)), Some((28.0, 10.0)), 400, &i18n), "1/250 s \u{b7} f/2.8 \u{b7} ISO 400");
+    assert_eq!(
+        exposure(Some((1.0, 250.0)), Some((28.0, 10.0)), 400, &i18n),
+        "1/250 s \u{b7} f/2.8 \u{b7} ISO 400"
+    );
     // a shutter that is not one over a whole number reads as the nearest 1/n
     assert_eq!(exposure(Some((10.0, 600.0)), None, 0, &i18n), "1/60 s");
     // a fast shutter no whole n divides reads as the nearest 1/n
     assert_eq!(exposure(Some((3.0, 1000.0)), None, 0, &i18n), "1/333 s");
     // a shutter that rounds to a second reads as one
     assert_eq!(
-        format!("{}|{}", exposure(Some((96.0, 100.0)), None, 0, &i18n), exposure(Some((99.0, 100.0)), None, 0, &i18n)),
+        format!(
+            "{}|{}",
+            exposure(Some((96.0, 100.0)), None, 0, &i18n),
+            exposure(Some((99.0, 100.0)), None, 0, &i18n)
+        ),
         "1 s|1 s"
     );
     // a shutter of a second or more is seconds
     assert_eq!(
-        format!("{}|{}", exposure(Some((2.0, 1.0)), None, 0, &i18n), exposure(Some((13.0, 10.0)), None, 0, &i18n)),
+        format!(
+            "{}|{}",
+            exposure(Some((2.0, 1.0)), None, 0, &i18n),
+            exposure(Some((13.0, 10.0)), None, 0, &i18n)
+        ),
         "2 s|1.3 s"
     );
     // a shutter under a second keeps its stored rational
@@ -138,7 +177,13 @@ fn taken_reads_minutes_of_the_card_stamp() {
     assert_eq!(taken("2026:09:12 18:31:07"), "2026-09-12 18:31");
     // a camera's blank or malformed stamp names no value; JS undefined maps to ""
     assert_eq!(
-        format!("{}|{}|{}|{}", taken("0000:00:00 00:00:00"), taken("yesterday"), taken(""), taken("")),
+        format!(
+            "{}|{}|{}|{}",
+            taken("0000:00:00 00:00:00"),
+            taken("yesterday"),
+            taken(""),
+            taken("")
+        ),
         "|||"
     );
 }

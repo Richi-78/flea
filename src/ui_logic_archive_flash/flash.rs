@@ -37,21 +37,41 @@ pub fn refused_hint_key(drive: &Drive) -> &'static str {
 
 // Sample input: a repeated "128GB" gains its kernel name; a model-named drive keeps it alone.
 pub fn drive_name(drive: &Drive, drives: &[Drive]) -> String {
-    let label = if drive.label.is_empty() { drive.model.clone() } else { drive.label.clone() };
+    let label = if drive.label.is_empty() {
+        drive.model.clone()
+    } else {
+        drive.label.clone()
+    };
     let twins = drives
         .iter()
         .filter(|other| {
-            let name = if other.label.is_empty() { &other.model } else { &other.label };
+            let name = if other.label.is_empty() {
+                &other.model
+            } else {
+                &other.label
+            };
             *name == label
         })
         .count();
-    if twins > 1 { format!("{label} ({})", drive.dev) } else { label }
+    if twins > 1 {
+        format!("{label} ({})", drive.dev)
+    } else {
+        label
+    }
 }
 
 // Sample input: the model beside its label; "" where the detail would repeat the label, twin suffix or not.
 pub fn drive_detail(drive: &Drive) -> String {
-    let label = if drive.label.is_empty() { &drive.model } else { &drive.label };
-    if drive.model == *label { String::new() } else { drive.model.clone() }
+    let label = if drive.label.is_empty() {
+        &drive.model
+    } else {
+        &drive.label
+    };
+    if drive.model == *label {
+        String::new()
+    } else {
+        drive.model.clone()
+    }
 }
 
 // Sample input: one fitting drive is chosen for you; two choose none.
@@ -145,7 +165,11 @@ pub fn rail_disk(device: &str) -> String {
     };
     let stripped = name.trim_end_matches(|c: char| c.is_ascii_digit());
     if stripped.len() < name.len() {
-        if stripped.ends_with('p') && stripped[..stripped.len() - 1].chars().any(|c| c.is_ascii_digit()) {
+        if stripped.ends_with('p')
+            && stripped[..stripped.len() - 1]
+                .chars()
+                .any(|c| c.is_ascii_digit())
+        {
             return stripped[..stripped.len() - 1].to_string();
         }
         for stem in ["sd", "vd", "hd", "xvd"] {
@@ -182,7 +206,14 @@ pub fn image_detail(i18n: &I18n, image: &Image) -> String {
 }
 
 // Sample input: the card's own reply fills its image; the pane's zip check leaves a null.
-pub fn image_from(current: Option<&Image>, path: &str, kind: &str, bytes: u64, unpacked: u64, known: bool) -> Option<Image> {
+pub fn image_from(
+    current: Option<&Image>,
+    path: &str,
+    kind: &str,
+    bytes: u64,
+    unpacked: u64,
+    known: bool,
+) -> Option<Image> {
     let current = current?;
     if current.path != path {
         return None;
@@ -202,5 +233,9 @@ pub fn step_role(running: bool, ending_role: Option<&str>) -> &str {
     if let Some(role) = ending_role {
         return role;
     }
-    if running { "foreground" } else { "error" }
+    if running {
+        "foreground"
+    } else {
+        "error"
+    }
 }

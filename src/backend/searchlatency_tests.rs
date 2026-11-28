@@ -6,13 +6,24 @@ fn search_match_scale_probe() {
     for count in [100_000, 1_000_000] {
         let (index, _) = super::fixture_tests::synthetic(count, false);
         let rows: Vec<_> = (0..index.len()).collect();
-        for query in ["render_frame.rs", "redner_frame.rs", "editor/src/components/render", ".svg", "archive/2024/client/reports/quarterly"] {
+        for query in [
+            "render_frame.rs",
+            "redner_frame.rs",
+            "editor/src/components/render",
+            ".svg",
+            "archive/2024/client/reports/quarterly",
+        ] {
             let matcher = crate::backend::searchmatch::Matcher::new(query);
             let start = std::time::Instant::now();
             let mut hits = score_all(&matcher, &rows, &index);
             let matches = hits.len();
             let window = matches.min(350);
-            let _rest = select_head(&mut hits, window, |hit| index.path_len(hit.1), |a, b| rank_cmp(&index, a, b));
+            let _rest = select_head(
+                &mut hits,
+                window,
+                |hit| index.path_len(hit.1),
+                |a, b| rank_cmp(&index, a, b),
+            );
             println!("SEARCH_MATCH_PROBE entries={count} query={query:?} matches={matches} core_us={:.3}", start.elapsed().as_secs_f64() * 1e6);
         }
     }
@@ -22,17 +33,28 @@ fn search_match_scale_probe() {
 #[test]
 #[ignore]
 fn search_fs2_query_phase_probe() {
-    let med = |mut v: Vec<f64>| { v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] };
+    let med = |mut v: Vec<f64>| {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        v[v.len() / 2]
+    };
     for count in [100_000, 1_000_000] {
         let (index, _) = super::fixture_tests::synthetic(count, false);
         let rows: Vec<_> = (0..index.len()).collect();
-        let (mut full_scratch, mut narrow_scratch) = (QueryScratch::default(), QueryScratch::default());
-        for query in ["render_frame.rs", "redner_frame.rs", "editor/src/components/render", ".svg", "archive/2024/client/reports/quarterly"] {
+        let (mut full_scratch, mut narrow_scratch) =
+            (QueryScratch::default(), QueryScratch::default());
+        for query in [
+            "render_frame.rs",
+            "redner_frame.rs",
+            "editor/src/components/render",
+            ".svg",
+            "archive/2024/client/reports/quarterly",
+        ] {
             let mut previous: Option<Vec<usize>> = None;
             for end in 1..=query.len() {
                 let text = &query[..end];
                 let matcher = crate::backend::searchmatch::Matcher::new(text);
-                let (mut score, mut select, mut clone, mut narrow) = (vec![], vec![], vec![], vec![]);
+                let (mut score, mut select, mut clone, mut narrow) =
+                    (vec![], vec![], vec![], vec![]);
                 let mut full_ids = vec![];
                 let mut narrow_ids = vec![];
                 for _ in 0..7 {
@@ -44,7 +66,12 @@ fn search_fs2_query_phase_probe() {
                     clone.push(t.elapsed().as_secs_f64() * 1e3);
                     let window = hits.len().min(350);
                     let t = std::time::Instant::now();
-                    let _rest = select_head(&mut hits, window, |hit| index.path_len(hit.1), |a, b| rank_cmp(&index, a, b));
+                    let _rest = select_head(
+                        &mut hits,
+                        window,
+                        |hit| index.path_len(hit.1),
+                        |a, b| rank_cmp(&index, a, b),
+                    );
                     select.push(t.elapsed().as_secs_f64() * 1e3);
                     full_ids = all;
                     if let Some(prev) = &previous {
@@ -57,7 +84,11 @@ fn search_fs2_query_phase_probe() {
                 let (mut a, mut b) = (full_ids.clone(), narrow_ids.clone());
                 a.sort_unstable();
                 b.sort_unstable();
-                let lost = if previous.is_some() { a.iter().filter(|r| b.binary_search(r).is_err()).count() } else { 0 };
+                let lost = if previous.is_some() {
+                    a.iter().filter(|r| b.binary_search(r).is_err()).count()
+                } else {
+                    0
+                };
                 println!("FS2_QPROBE entries={count} query={text:?} can_narrow_now={} hits={} score_ms={:.3} clone_ms={:.3} select_ms={:.3} narrow_score_ms={} narrow_lost={lost}",
                     previous.is_some() && crate::backend::searchmatch::Matcher::can_narrow(&query[..end - 1], text),
                     full_ids.len(), med(score), med(clone), med(select),
@@ -83,19 +114,41 @@ fn l_search_tail_probe() {
     let scope = dir.path().to_str().unwrap();
     for count in [4902, 100_000, 1_000_000] {
         let start = std::time::Instant::now();
-        let index = if count == 4902 { l_search_source_index() } else { super::fixture_tests::synthetic(count, false).0 };
+        let index = if count == 4902 {
+            l_search_source_index()
+        } else {
+            super::fixture_tests::synthetic(count, false).0
+        };
         let index_ms = start.elapsed().as_secs_f64() * 1000.0;
         let mut session = Session::open_sync(scope, scope, false);
         session.priors = None;
         session.score_scratch.pinned_cores = Some(2);
         *session.index.lock().unwrap() = index;
         let ready = l_search_resources();
-        println!("L_SEARCH_INDEX entries={count} index_ms={index_ms:.3} pss_kib={}", ready.1);
+        println!(
+            "L_SEARCH_INDEX entries={count} index_ms={index_ms:.3} pss_kib={}",
+            ready.1
+        );
         let mut gen = 0;
         for round in 0..7 {
             let before = l_search_resources();
-            let queries = if count == 4902 { ["fuzzy.rs", "fzuzy.rs", "backend/searchindex", ".qml", "src/backend/searchw"] }
-                else { ["render_frame.rs", "redner_frame.rs", "editor/src/components/render", ".svg", "archive/2024/client/reports/quarterly"] };
+            let queries = if count == 4902 {
+                [
+                    "fuzzy.rs",
+                    "fzuzy.rs",
+                    "backend/searchindex",
+                    ".qml",
+                    "src/backend/searchw",
+                ]
+            } else {
+                [
+                    "render_frame.rs",
+                    "redner_frame.rs",
+                    "editor/src/components/render",
+                    ".svg",
+                    "archive/2024/client/reports/quarterly",
+                ]
+            };
             for query in queries {
                 session.last_query.clear();
                 for end in 1..=query.len() {
@@ -122,16 +175,27 @@ fn l_search_tail_probe() {
                 }
             }
             let after = l_search_resources();
-            println!("L_SEARCH_CHAIN entries={count} round={round} cpu_ticks={} pss_kib={}", after.0 - before.0, after.1);
+            println!(
+                "L_SEARCH_CHAIN entries={count} round={round} cpu_ticks={} pss_kib={}",
+                after.0 - before.0,
+                after.1
+            );
         }
     }
 }
 
 fn l_search_source_index() -> Index {
-    let manifest = crate::jsondoc::parse(include_str!("../../tools/flea-searchbench/source-manifest.json")).unwrap();
+    let manifest = crate::jsondoc::parse(include_str!(
+        "../../tools/flea-searchbench/source-manifest.json"
+    ))
+    .unwrap();
     let mut index = Index::new();
     let entries = manifest.as_array().unwrap();
-    assert_eq!(entries.len(), 4902, "the certified source inventory must stay fixed");
+    assert_eq!(
+        entries.len(),
+        4902,
+        "the certified source inventory must stay fixed"
+    );
     for entry in entries {
         let entry = entry.as_array().unwrap();
         assert!(index.push(entry[0].as_str().unwrap(), entry[1].as_str() == Some("d")));
@@ -145,11 +209,24 @@ fn l_search_source_index() -> Index {
 fn l_search_resources() -> (u64, u64) {
     // Sample input: "123 (flea-test) R 1 123 123 0 -1 0 0 0 0 0 17 5" gives 22 CPU ticks.
     let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
-    let fields: Vec<_> = stat.rsplit_once(')').unwrap().1.split_whitespace().collect();
+    let fields: Vec<_> = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .collect();
     let ticks = fields[11].parse::<u64>().unwrap() + fields[12].parse::<u64>().unwrap();
     // Sample input: "Pss:                1234 kB\n" gives 1234 KiB.
     let memory = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap();
-    let pss = memory.lines().find(|line| line.starts_with("Pss:")).unwrap().split_whitespace().nth(1).unwrap().parse().unwrap();
+    let pss = memory
+        .lines()
+        .find(|line| line.starts_with("Pss:"))
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse()
+        .unwrap();
     (ticks, pss)
 }
 
@@ -239,18 +316,41 @@ fn l_search_tail_heldout_probe() {
     for profile in ["native", "fresh", "rich", "equal-history"] {
         let (index, mut inventory) = super::fixture_tests::synthetic(100_000, true);
         inventory.sort();
-        let targets: std::collections::BTreeSet<_> = L_SEARCH_HELDOUT.iter().map(|(_, target)| target.as_bytes()).collect();
-        assert!(targets.iter().all(|target| inventory.iter().any(|(path, kind)| path == target && !kind)));
+        let targets: std::collections::BTreeSet<_> = L_SEARCH_HELDOUT
+            .iter()
+            .map(|(_, target)| target.as_bytes())
+            .collect();
+        assert!(targets
+            .iter()
+            .all(|target| inventory.iter().any(|(path, kind)| path == target && !kind)));
         let (files, folders) = match profile {
-            "rich" => (targets.iter().map(|path| absolute(path)).collect(), Vec::new()),
+            "rich" => (
+                targets.iter().map(|path| absolute(path)).collect(),
+                Vec::new(),
+            ),
             "equal-history" => (
-                inventory.iter().filter(|(path, dir)| !dir && !targets.contains(path.as_slice())).take(32).map(|(path, _)| absolute(path)).collect(),
-                inventory.iter().filter(|(_, dir)| *dir).take(16).map(|(path, _)| absolute(path)).collect()),
+                inventory
+                    .iter()
+                    .filter(|(path, dir)| !dir && !targets.contains(path.as_slice()))
+                    .take(32)
+                    .map(|(path, _)| absolute(path))
+                    .collect(),
+                inventory
+                    .iter()
+                    .filter(|(_, dir)| *dir)
+                    .take(16)
+                    .map(|(path, _)| absolute(path))
+                    .collect(),
+            ),
             _ => (Vec::new(), Vec::new()),
         };
         let priors = fixture_priors(files, folders);
         let mut session = Session::open_sync(scope, scope, false);
-        session.priors = if priors.is_empty() { None } else { Some(Box::leak(Box::new(priors))) };
+        session.priors = if priors.is_empty() {
+            None
+        } else {
+            Some(Box::leak(Box::new(priors)))
+        };
         session.score_scratch.pinned_cores = Some(2);
         *session.index.lock().unwrap() = index;
         let (mut gen, mut first, mut censored) = (0, 0, 0);
@@ -259,8 +359,17 @@ fn l_search_tail_heldout_probe() {
             for end in 1..=query.len() {
                 gen += 1;
                 let answer = session.query(gen, &query[..end], 350).unwrap();
-                let rank = answer.rows.iter().position(|(path, _)| path == target).map_or(-1, |at| at as i32 + 1);
-                let file_rank = answer.rows.iter().filter(|(_, dir)| !dir).position(|(path, _)| path == target).map_or(-1, |at| at as i32 + 1);
+                let rank = answer
+                    .rows
+                    .iter()
+                    .position(|(path, _)| path == target)
+                    .map_or(-1, |at| at as i32 + 1);
+                let file_rank = answer
+                    .rows
+                    .iter()
+                    .filter(|(_, dir)| !dir)
+                    .position(|(path, _)| path == target)
+                    .map_or(-1, |at| at as i32 + 1);
                 first += usize::from(file_rank == 1);
                 censored += usize::from(rank == -1);
                 let mut digest = std::collections::hash_map::DefaultHasher::new();
@@ -286,14 +395,36 @@ fn l_search_tail_paired_probe() {
     let scope = dir.path().to_str().unwrap();
     for count in [4902, 100_000, 1_000_000] {
         let started = std::time::Instant::now();
-        let index = if count == 4902 { l_search_source_index() } else { super::fixture_tests::synthetic(count, false).0 };
-        println!("L_SEARCH_PAIR_INDEX entries={count} index_ms={:.4}", started.elapsed().as_secs_f64() * 1000.0);
+        let index = if count == 4902 {
+            l_search_source_index()
+        } else {
+            super::fixture_tests::synthetic(count, false).0
+        };
+        println!(
+            "L_SEARCH_PAIR_INDEX entries={count} index_ms={:.4}",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
         let mut session = Session::open_sync(scope, scope, false);
         session.priors = None;
         session.score_scratch.pinned_cores = Some(2);
         *session.index.lock().unwrap() = index;
-        let queries = if count == 4902 { ["fuzzy.rs", "fzuzy.rs", "backend/searchindex", ".qml", "src/backend/searchw"] }
-            else { ["render_frame.rs", "redner_frame.rs", "editor/src/components/render", ".svg", "archive/2024/client/reports/quarterly"] };
+        let queries = if count == 4902 {
+            [
+                "fuzzy.rs",
+                "fzuzy.rs",
+                "backend/searchindex",
+                ".qml",
+                "src/backend/searchw",
+            ]
+        } else {
+            [
+                "render_frame.rs",
+                "redner_frame.rs",
+                "editor/src/components/render",
+                ".svg",
+                "archive/2024/client/reports/quarterly",
+            ]
+        };
         let mut gen = 0;
         for pair in 0..36 {
             let phase = if pair < 6 { "noise" } else { "measured" };
@@ -327,7 +458,10 @@ fn l_search_tail_paired_probe() {
                     values[values.len() / 2], values[(values.len() * 95).div_ceil(100) - 1],
                     after.0 - before.0, after.1, digests[arm]);
             }
-            assert_eq!(digests[0], digests[1], "{count} pair={pair}: every prefix's count and ranked head must match");
+            assert_eq!(
+                digests[0], digests[1],
+                "{count} pair={pair}: every prefix's count and ranked head must match"
+            );
         }
     }
     parent_score(true);

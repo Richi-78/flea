@@ -94,7 +94,11 @@ fn contended_push_stays_shared_and_retries_without_losing_order() {
     assert!(a.shared.is_some() && a.has_pending());
     drop(lock);
     a.push(creation(&second));
-    assert_eq!(a.pending.len(), 2, "a push behind a queued entry waits even once the lock is free");
+    assert_eq!(
+        a.pending.len(),
+        2,
+        "a push behind a queued entry waits even once the lock is free"
+    );
     a.retry_pending();
     assert!(!a.has_pending() && a.shared.is_some());
     b.push(creation(&later));

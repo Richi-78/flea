@@ -17,14 +17,17 @@ pub fn trashable(path: &Path) -> bool {
 // Sample input: "mtp:host=SAMSUNG_Android", a type of letters, digits and hyphens before the first colon.
 fn names_a_mount(name: &str) -> bool {
     match name.find(':') {
-        Some(end) if end > 0 => name[..end].chars().all(|c| c.is_ascii_alphanumeric() || c == '-'),
+        Some(end) if end > 0 => name[..end]
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-'),
         _ => false,
     }
 }
 
 // Encodes a Trash file name or path for its URI or record: every raw byte outside the unreserved set rides as one uppercase %XX triplet, with / kept literal.
 pub(crate) fn percent_encode(s: &[u8]) -> String {
-    const UNRESERVED: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~/";
+    const UNRESERVED: &[u8] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~/";
     let mut out = String::with_capacity(s.len());
     for b in s {
         if UNRESERVED.contains(b) {
@@ -57,25 +60,37 @@ pub(crate) fn home_trash_root() -> Option<PathBuf> {
     #[cfg(test)]
     return None;
     #[cfg(not(test))]
-    return crate::userfile::data_home().ok().map(|home| home.join("Trash"));
+    return crate::userfile::data_home()
+        .ok()
+        .map(|home| home.join("Trash"));
 }
 
 // The whole sentence a home Trash move that failed for any reason refuses with.
-pub(crate) const HOME_TRASH_FAILED: &str = "the item already there could not be moved to the home Trash, so nothing was replaced";
+pub(crate) const HOME_TRASH_FAILED: &str =
+    "the item already there could not be moved to the home Trash, so nothing was replaced";
 // The whole sentence a home Trash move refuses with when the home Trash's filesystem has no room left.
 pub(crate) const HOME_TRASH_FULL: &str = "there is not enough room in the home Trash for the item already there, so nothing was replaced";
 // The whole sentence a home Trash move refuses with when the original folder came away only in part.
-pub(crate) const HOME_TRASH_PARTIAL: &str = "the folder was only partly removed from its place, and its complete copy is in the home Trash";
+pub(crate) const HOME_TRASH_PARTIAL: &str =
+    "the folder was only partly removed from its place, and its complete copy is in the home Trash";
 
 // Names the refusal for a failed copy once the free room on the home Trash's filesystem is known.
 pub(crate) fn sentence_after_copy(free_bytes: u64) -> &'static str {
-    if free_bytes == 0 { HOME_TRASH_FULL } else { HOME_TRASH_FAILED }
+    if free_bytes == 0 {
+        HOME_TRASH_FULL
+    } else {
+        HOME_TRASH_FAILED
+    }
 }
 
 // Names the refusal for a filesystem call that failed directly, where the errno is in hand.
 pub(crate) fn sentence_for_io(error: &std::io::Error) -> &'static str {
     const ENOSPC: i32 = 28;
-    if error.raw_os_error() == Some(ENOSPC) { HOME_TRASH_FULL } else { HOME_TRASH_FAILED }
+    if error.raw_os_error() == Some(ENOSPC) {
+        HOME_TRASH_FULL
+    } else {
+        HOME_TRASH_FAILED
+    }
 }
 
 pub(crate) use crate::backend::trashdate::deletion_date_local;
@@ -94,10 +109,17 @@ pub(crate) fn test_set_free(at: Option<(std::path::PathBuf, u64)>) {
 // Reads the free room on the home Trash's filesystem through the one statfs reader, so a failed copy on a full one says so.
 fn free_bytes(dir: &Path) -> u64 {
     #[cfg(test)]
-    if let Some(free) = TEST_FREE.with(|v| v.borrow().as_ref().filter(|(at, _)| at == dir).map(|(_, f)| *f)) {
+    if let Some(free) = TEST_FREE.with(|v| {
+        v.borrow()
+            .as_ref()
+            .filter(|(at, _)| at == dir)
+            .map(|(_, f)| *f)
+    }) {
         return free;
     }
-    crate::backend::fsinfo::read(dir).map(|info| info.free).unwrap_or(u64::MAX)
+    crate::backend::fsinfo::read(dir)
+        .map(|info| info.free)
+        .unwrap_or(u64::MAX)
 }
 
 // Suffixes 2 up to one below this are tried; past them every Trash name counts as taken, so the reserve gives up instead of looping for good.
@@ -106,12 +128,18 @@ const SUFFIX_LIMIT: usize = 1000;
 fn candidate_names(file_name: &OsStr) -> Vec<OsString> {
     let plain = file_name.as_bytes();
     let mut out = vec![file_name.to_os_string()];
-    let (stem, ext) = match plain.iter().rposition(|b| *b == b'.').filter(|dot| *dot > 0) {
+    let (stem, ext) = match plain
+        .iter()
+        .rposition(|b| *b == b'.')
+        .filter(|dot| *dot > 0)
+    {
         Some(dot) => plain.split_at(dot),
         None => (plain, &b""[..]),
     };
     for n in 2..SUFFIX_LIMIT {
-        out.push(OsString::from_vec([stem, format!(".{n}").as_bytes(), ext].concat()));
+        out.push(OsString::from_vec(
+            [stem, format!(".{n}").as_bytes(), ext].concat(),
+        ));
     }
     out
 }
@@ -138,7 +166,10 @@ fn sync_tree(root: &Path) -> std::io::Result<()> {
 pub(crate) fn trash_dirs(root: &Path) -> std::io::Result<(PathBuf, PathBuf)> {
     let (files, info) = (root.join("files"), root.join("info"));
     for dir in [&files, &info] {
-        std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .recursive(true)
+            .create(dir)?;
     }
     Ok((files, info))
 }
@@ -153,7 +184,12 @@ pub(crate) fn reserve(
 ) -> std::io::Result<(OsString, PathBuf)> {
     for candidate in candidate_names(name) {
         let info_path = info.join(info_name(&candidate));
-        let mut info_file = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&info_path) {
+        let mut info_file = match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&info_path)
+        {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -163,8 +199,18 @@ pub(crate) fn reserve(
             let _ = std::fs::remove_file(&info_path);
             continue;
         }
-        let body = format!("[Trash Info]\nPath={}\nDeletionDate={}\n", percent_encode(original.as_os_str().as_bytes()), deletion_date_local());
-        if let Err(e) = std::io::Write::write_all(&mut info_file, body.as_bytes()).and_then(|()| if sync { sync_record(&info_file) } else { Ok(()) }) {
+        let body = format!(
+            "[Trash Info]\nPath={}\nDeletionDate={}\n",
+            percent_encode(original.as_os_str().as_bytes()),
+            deletion_date_local()
+        );
+        if let Err(e) = std::io::Write::write_all(&mut info_file, body.as_bytes()).and_then(|()| {
+            if sync {
+                sync_record(&info_file)
+            } else {
+                Ok(())
+            }
+        }) {
             let _ = std::fs::remove_file(&info_path);
             return Err(e);
         }
@@ -200,7 +246,12 @@ pub(crate) fn info_name(name: &OsStr) -> OsString {
 
 // The entry a home Trash move answers, under the file name it took.
 fn home_entry(original: &Path, candidate: &OsStr) -> Entry {
-    Entry { original: original.to_path_buf(), uri: format!("trash:///{}", percent_encode(candidate.as_bytes())), before: Vec::new(), trashed_at: String::new() }
+    Entry {
+        original: original.to_path_buf(),
+        uri: format!("trash:///{}", percent_encode(candidate.as_bytes())),
+        before: Vec::new(),
+        trashed_at: String::new(),
+    }
 }
 
 // Moves one replaced item into the home Trash the freedesktop way and answers its trash:/// entry.
@@ -209,16 +260,24 @@ pub(crate) fn trash_to_home(original: &Path, cancel: &AtomicBool) -> Result<Entr
     if cancel.load(Ordering::Relaxed) {
         return Err(crate::backend::collide::CANCELLED.to_string());
     }
-    let Some(root) = home_trash_root() else { return Err(HOME_TRASH_FAILED.to_string()) };
+    let Some(root) = home_trash_root() else {
+        return Err(HOME_TRASH_FAILED.to_string());
+    };
     let (files, info) = trash_dirs(&root).map_err(|e| sentence_for_io(&e).to_string())?;
-    let Some(name) = original.file_name() else { return Err(HOME_TRASH_FAILED.to_string()) };
-    let (candidate, info_path) = reserve(&files, &info, original, name, true).map_err(|e| sentence_for_io(&e).to_string())?;
+    let Some(name) = original.file_name() else {
+        return Err(HOME_TRASH_FAILED.to_string());
+    };
+    let (candidate, info_path) = reserve(&files, &info, original, name, true)
+        .map_err(|e| sentence_for_io(&e).to_string())?;
     let files_path = files.join(&candidate);
     if let Err(reason) = place_copy(original, &files_path, &files, cancel) {
         drop_orphan(&files_path, &info_path);
         return Err(reason);
     }
-    if let Err(e) = sync_tree(&files_path).and(sync_dir(&files)).and(sync_dir(&info)) {
+    if let Err(e) = sync_tree(&files_path)
+        .and(sync_dir(&files))
+        .and(sync_dir(&info))
+    {
         drop_orphan(&files_path, &info_path);
         return Err(sentence_for_io(&e).to_string());
     }
@@ -244,12 +303,19 @@ fn same_filesystem(original: &Path, root: &Path) -> bool {
     if OTHER_FS.with(|v| v.get()) {
         return false;
     }
-    let Some(parent) = original.parent().and_then(|p| p.metadata().ok()) else { return false };
+    let Some(parent) = original.parent().and_then(|p| p.metadata().ok()) else {
+        return false;
+    };
     // GLib reads the item's own device, so a mounted or nested volume under a shared parent still goes to gio.
-    if original.symlink_metadata().is_ok_and(|own| own.dev() != parent.dev()) {
+    if original
+        .symlink_metadata()
+        .is_ok_and(|own| own.dev() != parent.dev())
+    {
         return false;
     }
-    root.ancestors().find_map(|at| at.metadata().ok()).is_some_and(|trash| trash.dev() == parent.dev())
+    root.ancestors()
+        .find_map(|at| at.metadata().ok())
+        .is_some_and(|trash| trash.dev() == parent.dev())
 }
 
 // The home Trash and the item's file name when the item may be renamed into it in-process; an item inside the Trash itself, or on another filesystem, is left to gio.
@@ -280,7 +346,11 @@ pub(crate) fn test_vanish_on_rename(path: Option<PathBuf>) {
 }
 
 // Renames one item into the home Trash on its own filesystem, as gio does there; None means nothing moved and gio still runs.
-pub(crate) fn rename_to_home(original: &Path, unsynced: &mut std::collections::BTreeSet<PathBuf>, durable: &mut Option<bool>) -> Option<Result<Entry, String>> {
+pub(crate) fn rename_to_home(
+    original: &Path,
+    unsynced: &mut std::collections::BTreeSet<PathBuf>,
+    durable: &mut Option<bool>,
+) -> Option<Result<Entry, String>> {
     let (root, name) = rename_target(original)?;
     #[cfg(test)]
     if VANISH.with(|slot| slot.borrow().as_deref() == Some(original)) {
@@ -288,16 +358,26 @@ pub(crate) fn rename_to_home(original: &Path, unsynced: &mut std::collections::B
     }
     let (files, info) = trash_dirs(&root).ok()?;
     // A drive Flea confirms syncs each record before its item moves; a fixed disk writes it as gio does, unsynced.
-    let confirm = *durable.get_or_insert_with(|| original.parent().is_some_and(crate::backend::durable::dest_is_durable));
+    let confirm = *durable.get_or_insert_with(|| {
+        original
+            .parent()
+            .is_some_and(crate::backend::durable::dest_is_durable)
+    });
     let (candidate, info_path) = reserve(&files, &info, original, name, confirm).ok()?;
-    if let Err(e) = crate::backend::renamecompat::rename_noreplace(original, &files.join(&candidate)) {
+    if let Err(e) =
+        crate::backend::renamecompat::rename_noreplace(original, &files.join(&candidate))
+    {
         let _ = std::fs::remove_file(&info_path);
         // An item gone before its move is the Issue 88 refusal; any other failure (EXDEV, EBUSY, a taken name) keeps gio.
         let gone = e.kind() == std::io::ErrorKind::NotFound && original.symlink_metadata().is_err();
         return gone.then(|| Err(crate::backend::collide::TRASH_REFUSED.to_string()));
     }
     // The batch syncs the three folders once at its end, not once per item.
-    unsynced.extend([files, info].into_iter().chain(original.parent().map(Path::to_path_buf)));
+    unsynced.extend(
+        [files, info]
+            .into_iter()
+            .chain(original.parent().map(Path::to_path_buf)),
+    );
     Some(Ok(home_entry(original, &candidate)))
 }
 
@@ -325,14 +405,28 @@ pub(crate) fn sync_folders(unsynced: &mut std::collections::BTreeSet<PathBuf>) {
 }
 
 // Copies the original into the Trash files folder whole, a symlink as a link and never followed.
-fn place_copy(original: &Path, files_path: &Path, room: &Path, cancel: &AtomicBool) -> Result<(), String> {
+fn place_copy(
+    original: &Path,
+    files_path: &Path,
+    room: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
     let mut sink = |_: u64, _: u64| {};
-    let mut progress = crate::backend::copyfile::Progress { cancel, on_bytes: &mut sink, tree: None,
-        partial: None, manifest: None, durability: None, for_move: false };
+    let mut progress = crate::backend::copyfile::Progress {
+        cancel,
+        on_bytes: &mut sink,
+        tree: None,
+        partial: None,
+        manifest: None,
+        durability: None,
+        for_move: false,
+    };
     match crate::backend::copyfile::copy_any(original, files_path, &mut progress) {
         Ok(()) => Ok(()),
         // A cancel keeps its own word, which is what the transfer counts it by; copy_any already removed the partial.
-        Err(_) if cancel.load(Ordering::Relaxed) => Err(crate::backend::collide::CANCELLED.to_string()),
+        Err(_) if cancel.load(Ordering::Relaxed) => {
+            Err(crate::backend::collide::CANCELLED.to_string())
+        }
         // The room is read off the Trash folder itself, which stands whatever the copy left behind.
         Err(_) => Err(sentence_after_copy(free_bytes(room)).to_string()),
     }
@@ -359,8 +453,15 @@ fn drop_orphan(files_path: &Path, info_path: &Path) {
 
 // Removes the original only after its copy synced, keeping a half-removed folder's copy for its owner.
 fn take_original(original: &Path, files_path: &Path, info_path: &Path) -> Result<(), String> {
-    let is_dir = original.symlink_metadata().map(|m| m.is_dir() && !m.file_type().is_symlink()).unwrap_or(false);
-    let removed = if is_dir { std::fs::remove_dir_all(original).map(|_| ()) } else { std::fs::remove_file(original) };
+    let is_dir = original
+        .symlink_metadata()
+        .map(|m| m.is_dir() && !m.file_type().is_symlink())
+        .unwrap_or(false);
+    let removed = if is_dir {
+        std::fs::remove_dir_all(original).map(|_| ())
+    } else {
+        std::fs::remove_file(original)
+    };
     match removed {
         Ok(()) => Ok(()),
         Err(e) if !is_dir && original.symlink_metadata().is_ok() => {
@@ -368,7 +469,9 @@ fn take_original(original: &Path, files_path: &Path, info_path: &Path) -> Result
             Err(sentence_for_io(&e).to_string())
         }
         // A folder that came away only in part keeps its complete Trash copy, which stays restorable.
-        Err(_) if is_dir && original.symlink_metadata().is_ok() => Err(HOME_TRASH_PARTIAL.to_string()),
+        Err(_) if is_dir && original.symlink_metadata().is_ok() => {
+            Err(HOME_TRASH_PARTIAL.to_string())
+        }
         Err(e) => Err(sentence_for_io(&e).to_string()),
     }
 }

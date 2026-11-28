@@ -9,7 +9,16 @@ pub const NAME_LINE_BYTES: usize = 256;
 pub const SCRATCH_STEM: &str = "flea-rename-";
 
 pub fn apply_find_replace(old_names: &[String], find: &str, replace: &str) -> Vec<String> {
-    old_names.iter().map(|name| if find.is_empty() { name.clone() } else { name.replace(find, replace) }).collect()
+    old_names
+        .iter()
+        .map(|name| {
+            if find.is_empty() {
+                name.clone()
+            } else {
+                name.replace(find, replace)
+            }
+        })
+        .collect()
 }
 
 /// Why one new name cannot be used, or None when it can.
@@ -50,7 +59,10 @@ pub fn reason_text(i18n: &I18n, reason: Reason) -> String {
         Reason::Slash => i18n.tr("dialogs.file.bulk.reason_slash"),
         Reason::Invalid => i18n.tr("dialogs.file.bulk.reason_invalid"),
         Reason::TooLong => i18n.tr("dialogs.file.bulk.reason_long"),
-        Reason::Same(line) => i18n.tr_args("dialogs.file.bulk.reason_same", &[&i18n.locale().format_count(line as i64 + 1)]),
+        Reason::Same(line) => i18n.tr_args(
+            "dialogs.file.bulk.reason_same",
+            &[&i18n.locale().format_count(line as i64 + 1)],
+        ),
     }
 }
 
@@ -79,7 +91,13 @@ pub fn counts(old_names: &[String], new_names: &[String], reasons: &[Option<Reas
 /// The summary drops the invalid count; a clash is said once under the new names instead.
 pub fn footer(i18n: &I18n, counts: Counts) -> String {
     let locale = i18n.locale();
-    i18n.tr_args("dialogs.file.bulk.footer", &[&locale.format_count(counts.renamed as i64), &locale.format_count(counts.unchanged as i64)])
+    i18n.tr_args(
+        "dialogs.file.bulk.footer",
+        &[
+            &locale.format_count(counts.renamed as i64),
+            &locale.format_count(counts.unchanged as i64),
+        ],
+    )
 }
 
 /// The one error line under the new names, held empty until two names clash.
@@ -96,7 +114,10 @@ pub fn rename_label(i18n: &I18n, renamed: usize) -> String {
     if renamed == 0 {
         i18n.tr("dialogs.file.bulk.rename")
     } else {
-        i18n.tr_args("dialogs.file.bulk.rename_count", &[&i18n.locale().format_count(renamed as i64)])
+        i18n.tr_args(
+            "dialogs.file.bulk.rename_count",
+            &[&i18n.locale().format_count(renamed as i64)],
+        )
     }
 }
 
@@ -136,7 +157,13 @@ pub fn next_stop(current: Option<Stop>, back: bool, lines: usize) -> Stop {
     let stops = focus_stops(lines);
     let len = stops.len();
     match current.and_then(|c| stops.iter().position(|s| *s == c)) {
-        None => if back { stops[len - 1] } else { stops[0] },
+        None => {
+            if back {
+                stops[len - 1]
+            } else {
+                stops[0]
+            }
+        }
         Some(at) => stops[(at + if back { len - 1 } else { 1 }) % len],
     }
 }
@@ -175,14 +202,30 @@ pub fn is_scratch_dir(base: &str, dir: &str) -> bool {
     if base.is_empty() || dir.len() <= base.len() + SCRATCH_STEM.len() + 1 {
         return false;
     }
-    let Some(leaf) = dir.strip_prefix(base).and_then(|rest| rest.strip_prefix('/')) else { return false };
+    let Some(leaf) = dir
+        .strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('/'))
+    else {
+        return false;
+    };
     !leaf.contains('/') && !leaf.contains("..") && leaf.starts_with(SCRATCH_STEM)
 }
 
 /// The editor's argv: the file rides as an argument and never inside the shell string.
 pub fn editor_argv(folder: &str, editor: &str, file: &str) -> Vec<String> {
-    ["xdg-terminal-exec", &format!("--dir={folder}"), "--", "/bin/sh", "-c", &format!("exec {editor} \"$1\""), "flea-bulk-rename", file]
-        .iter().map(|s| s.to_string()).collect()
+    [
+        "xdg-terminal-exec",
+        &format!("--dir={folder}"),
+        "--",
+        "/bin/sh",
+        "-c",
+        &format!("exec {editor} \"$1\""),
+        "flea-bulk-rename",
+        file,
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 /// The folder the batch lives in, "/" for a root entry.
@@ -197,5 +240,9 @@ pub fn request(paths: &[String], names: &[String]) -> Option<String> {
     if paths.is_empty() || paths.len() != names.len() {
         return None;
     }
-    Some(format!(r#"{{"c":"bulkrename","paths":{},"names":{}}}"#, crate::json::string_array(paths), crate::json::string_array(names)))
+    Some(format!(
+        r#"{{"c":"bulkrename","paths":{},"names":{}}}"#,
+        crate::json::string_array(paths),
+        crate::json::string_array(names)
+    ))
 }

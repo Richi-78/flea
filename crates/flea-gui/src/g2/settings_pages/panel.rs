@@ -138,12 +138,27 @@ impl Panel {
         if section == "about" {
             if let Some(language) = rows.iter_mut().find(|row| row.id == "language") {
                 language.kind = Kind::Choice;
-                language.values = self.catalog.roster().iter().map(|locale| locale.code.clone()).collect();
-                language.labels = self.catalog.roster().iter().map(|locale| Text::data(locale.name.clone())).collect();
+                language.values = self
+                    .catalog
+                    .roster()
+                    .iter()
+                    .map(|locale| locale.code.clone())
+                    .collect();
+                language.labels = self
+                    .catalog
+                    .roster()
+                    .iter()
+                    .map(|locale| Text::data(locale.name.clone()))
+                    .collect();
                 language.selected = self.catalog.language().to_owned();
-                language.value = Text::data(self.catalog.roster().iter()
-                    .find(|locale| locale.code == language.selected)
-                    .map(|locale| locale.name.clone()).unwrap_or_else(|| "English".into()));
+                language.value = Text::data(
+                    self.catalog
+                        .roster()
+                        .iter()
+                        .find(|locale| locale.code == language.selected)
+                        .map(|locale| locale.name.clone())
+                        .unwrap_or_else(|| "English".into()),
+                );
             }
         }
         rows

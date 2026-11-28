@@ -28,7 +28,11 @@ impl Aligned {
     pub(crate) fn new(len: usize) -> Aligned {
         let backing = vec![0u8; len + DIRECT_ALIGN];
         let start = (DIRECT_ALIGN - backing.as_ptr() as usize % DIRECT_ALIGN) % DIRECT_ALIGN;
-        Aligned { backing, start, len }
+        Aligned {
+            backing,
+            start,
+            len,
+        }
     }
 
     pub(crate) fn bytes(&mut self) -> &mut [u8] {
@@ -55,7 +59,11 @@ pub(crate) fn set_direct(file: &std::fs::File, on: bool) {
     if flags < 0 {
         return;
     }
-    let next = if on { flags | O_DIRECT } else { flags & !O_DIRECT };
+    let next = if on {
+        flags | O_DIRECT
+    } else {
+        flags & !O_DIRECT
+    };
     if next != flags {
         unsafe { fcntl(file.as_raw_fd(), F_SETFL, next) };
     }
@@ -68,12 +76,22 @@ pub(crate) fn no_space(err: &std::io::Error) -> bool {
 pub(crate) fn full_pwrite(fd: c_int, buf: &[u8], offset: u64) -> std::io::Result<()> {
     let mut at = 0;
     while at < buf.len() {
-        let n = unsafe { pwrite(fd, buf[at..].as_ptr() as *const c_void, buf.len() - at, (offset + at as u64) as i64) };
+        let n = unsafe {
+            pwrite(
+                fd,
+                buf[at..].as_ptr() as *const c_void,
+                buf.len() - at,
+                (offset + at as u64) as i64,
+            )
+        };
         if n < 0 {
             return Err(std::io::Error::last_os_error());
         }
         if n == 0 {
-            return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "no progress writing the drive"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WriteZero,
+                "no progress writing the drive",
+            ));
         }
         at += n as usize;
     }
@@ -83,7 +101,14 @@ pub(crate) fn full_pwrite(fd: c_int, buf: &[u8], offset: u64) -> std::io::Result
 pub(crate) fn full_pread(fd: c_int, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
     let mut at = 0;
     while at < buf.len() {
-        let n = unsafe { pread(fd, buf[at..].as_mut_ptr() as *mut c_void, buf.len() - at, (offset + at as u64) as i64) };
+        let n = unsafe {
+            pread(
+                fd,
+                buf[at..].as_mut_ptr() as *mut c_void,
+                buf.len() - at,
+                (offset + at as u64) as i64,
+            )
+        };
         if n < 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -109,5 +134,9 @@ pub(crate) fn write_at(dest: &std::fs::File, buf: &[u8], offset: u64) -> std::io
 
 // The final flush: fsync on the block device sends the drive its cache flush.
 pub(crate) fn flush(dest: &std::fs::File) -> std::io::Result<()> {
-    if unsafe { fsync(dest.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
+    if unsafe { fsync(dest.as_raw_fd()) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
 }

@@ -63,14 +63,25 @@ pub(crate) fn ftyp() -> Vec<u8> {
 
 // The picture's width and height read back from its SOF0, so a header field never disagrees with the JPEG it precedes.
 fn dims(jpeg: &[u8]) -> (u16, u16) {
-    let i = jpeg.windows(2).position(|w| w == [0xFF, 0xC0]).expect("a baseline JPEG");
-    (u16::from_be_bytes([jpeg[i + 7], jpeg[i + 8]]), u16::from_be_bytes([jpeg[i + 5], jpeg[i + 6]]))
+    let i = jpeg
+        .windows(2)
+        .position(|w| w == [0xFF, 0xC0])
+        .expect("a baseline JPEG");
+    (
+        u16::from_be_bytes([jpeg[i + 7], jpeg[i + 8]]),
+        u16::from_be_bytes([jpeg[i + 5], jpeg[i + 6]]),
+    )
 }
 
 // Sample input after the usertype: 0, 1, PRVW size, "PRVW", 0, u16 1, width, height, u16 1, JPEG length, then the JPEG.
 pub(crate) fn prvw_payload(jpeg: &[u8]) -> Vec<u8> {
     let (w, h) = dims(jpeg);
-    let mut p = [0u32.to_be_bytes(), 1u32.to_be_bytes(), (jpeg.len() as u32 + 24).to_be_bytes()].concat();
+    let mut p = [
+        0u32.to_be_bytes(),
+        1u32.to_be_bytes(),
+        (jpeg.len() as u32 + 24).to_be_bytes(),
+    ]
+    .concat();
     p.extend_from_slice(b"PRVW");
     p.extend_from_slice(&0u32.to_be_bytes());
     for v in [1u16, w, h, 1] {
@@ -131,7 +142,11 @@ fn a_cr3_yields_the_prvw_pixels_and_the_cmt_facts() {
     };
     let pv = preview.expect("PRVW wins over THMB");
     assert_eq!((pv.width, pv.height), (1620, 1080));
-    assert_eq!((pv.offset, pv.length), (at(&f, &big), big.len() as u64), "the span is the JPEG, not the header before it");
+    assert_eq!(
+        (pv.offset, pv.length),
+        (at(&f, &big), big.len() as u64),
+        "the span is the JPEG, not the header before it"
+    );
     assert_eq!(facts.make.as_deref(), Some("Canon"));
     assert_eq!(facts.model.as_deref(), Some("EOS R6"));
     assert_eq!(facts.exposure, Some((1, 250)));
@@ -150,8 +165,16 @@ fn without_prvw_the_thmb_is_the_preview() {
     let (preview, facts) = rawembed::inspect(&p).expect("inspects");
     let pv = preview.expect("THMB is the only candidate");
     assert_eq!((pv.width, pv.height), (160, 120));
-    assert_eq!((pv.offset, pv.length), (at(&f, &small), small.len() as u64), "the span is the JPEG, not the 16 bytes before it");
-    assert_eq!(facts.make.as_deref(), Some("C"), "the CMT1 in the same uuid is read too");
+    assert_eq!(
+        (pv.offset, pv.length),
+        (at(&f, &small), small.len() as u64),
+        "the span is the JPEG, not the 16 bytes before it"
+    );
+    assert_eq!(
+        facts.make.as_deref(),
+        Some("C"),
+        "the CMT1 in the same uuid is read too"
+    );
 }
 
 #[test]
@@ -164,7 +187,10 @@ fn a_prvw_header_names_the_jpeg_span_and_a_wrong_one_is_refused() {
     padded.extend_from_slice(&[0u8; 40]);
     f.extend_from_slice(&uuid(&PRVW, &padded));
     let (preview, _) = rawembed::inspect(&write(&d, "padded.cr3", &f)).expect("inspects");
-    assert_eq!(preview.map(|v| (v.offset, v.length)), Some((at(&f, &big), big.len() as u64)));
+    assert_eq!(
+        preview.map(|v| (v.offset, v.length)),
+        Some((at(&f, &big), big.len() as u64))
+    );
     // The length field sits at payload offset 28; past the box, or zero, there is no preview.
     for bad in [padded.len() as u32 - 31, 0] {
         let mut payload = padded.clone();
@@ -194,14 +220,22 @@ fn a_non_crx_brand_is_not_a_cr3() {
     let mut f = bx(b"ftyp", b"isom\0\0\0\0\0\0\0\0");
     f.extend_from_slice(&prvw_box(&jpeg(640, 480)));
     let p = write(&d, "a.cr3", &f);
-    assert!(rawembed::inspect(&p).is_none(), "an isom file is refused, not misread");
+    assert!(
+        rawembed::inspect(&p).is_none(),
+        "an isom file is refused, not misread"
+    );
 }
 
 #[test]
 fn truncated_boxes_never_panic_and_a_largesize_box_walks() {
     let d = TestDir::new("rawboxtrunc");
     let big = jpeg(640, 480);
-    let full = cr3(&big, &jpeg(80, 60), &tiff(&[(0x010F, 2, b"C\0")]), &tiff(&[]));
+    let full = cr3(
+        &big,
+        &jpeg(80, 60),
+        &tiff(&[(0x010F, 2, b"C\0")]),
+        &tiff(&[]),
+    );
     for cut in (0..full.len()).step_by(16) {
         let p = write(&d, &format!("cut{}.cr3", cut), &full[..cut]);
         let _ = rawembed::inspect(&p);

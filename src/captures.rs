@@ -22,12 +22,24 @@ pub struct Capture {
 
 // Directive 59: which kinds the tray lists is Settings' own answer, so the caller names them.
 pub fn newest(count: usize, screenshots: bool, recordings: bool) -> Vec<Capture> {
-    newest_in(&screenshot_dir(), &recording_dir(), count, screenshots, recordings)
+    newest_in(
+        &screenshot_dir(),
+        &recording_dir(),
+        count,
+        screenshots,
+        recordings,
+    )
 }
 
 // The gate itself, with both directories handed in, so a test drives the kinds rule rather than
 // this box's own Pictures and Videos.
-pub fn newest_in(shots: &Path, clips: &Path, count: usize, screenshots: bool, recordings: bool) -> Vec<Capture> {
+pub fn newest_in(
+    shots: &Path,
+    clips: &Path,
+    count: usize,
+    screenshots: bool,
+    recordings: bool,
+) -> Vec<Capture> {
     let mut found = Vec::new();
     if screenshots {
         collect(shots, SCREENSHOT_PREFIX, SCREENSHOT_SUFFIX, &mut found);
@@ -40,7 +52,11 @@ pub fn newest_in(shots: &Path, clips: &Path, count: usize, screenshots: bool, re
 
 // The merge and the cut, kept apart from the filesystem so a test can hand it its own entries.
 pub fn newest_of(mut found: Vec<Capture>, count: usize) -> Vec<Capture> {
-    found.sort_by(|a, b| b.mtime_ms.cmp(&a.mtime_ms).then_with(|| a.path.cmp(&b.path)));
+    found.sort_by(|a, b| {
+        b.mtime_ms
+            .cmp(&a.mtime_ms)
+            .then_with(|| a.path.cmp(&b.path))
+    });
     found.truncate(count.min(MAX_CAPTURES));
     found
 }
@@ -69,7 +85,10 @@ pub fn collect(dir: &Path, prefix: &str, suffix: &str, found: &mut Vec<Capture>)
             .and_then(|at| at.duration_since(UNIX_EPOCH).ok())
             .map(|since| since.as_millis() as u64)
             .unwrap_or(0);
-        found.push(Capture { path: entry.path().to_string_lossy().to_string(), mtime_ms });
+        found.push(Capture {
+            path: entry.path().to_string_lossy().to_string(),
+            mtime_ms,
+        });
     }
 }
 
@@ -96,7 +115,8 @@ fn resolve(own: &str, xdg: &str, fallback: &str) -> PathBuf {
 }
 
 fn read_user_dirs(home: &str) -> String {
-    let dir = crate::userfile::config_home().unwrap_or_else(|_| PathBuf::from(home).join(".config"));
+    let dir =
+        crate::userfile::config_home().unwrap_or_else(|_| PathBuf::from(home).join(".config"));
     fs::read_to_string(dir.join("user-dirs.dirs")).unwrap_or_default()
 }
 
@@ -121,7 +141,9 @@ pub fn user_dirs_entry(text: &str, key: &str, home: &str) -> Option<String> {
         if trimmed.starts_with('#') {
             continue;
         }
-        let Some((name, _)) = trimmed.split_once('=') else { continue };
+        let Some((name, _)) = trimmed.split_once('=') else {
+            continue;
+        };
         if name.trim() != key {
             continue;
         }
@@ -141,14 +163,20 @@ pub fn command(rest: &[String]) -> i32 {
             // Refused rather than defaulted: a word here would slide the kinds argument along and
             // answer with both kinds at the default count, which is not what was asked for.
             Err(_) => {
-                eprintln!("flea: shelf captures takes a count first, and {} is not one", asked);
+                eprintln!(
+                    "flea: shelf captures takes a count first, and {} is not one",
+                    asked
+                );
                 return 2;
             }
         },
     };
     let kinds = rest.get(1).map(String::as_str).unwrap_or("both");
     if !matches!(kinds, "both" | "screenshots" | "recordings") {
-        eprintln!("flea: shelf captures takes both, screenshots or recordings, and {} is none of them", kinds);
+        eprintln!(
+            "flea: shelf captures takes both, screenshots or recordings, and {} is none of them",
+            kinds
+        );
         return 2;
     }
     let screenshots = kinds == "both" || kinds == "screenshots";

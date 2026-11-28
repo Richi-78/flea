@@ -87,27 +87,33 @@ fn i50_font_held_text_holds_every_formatted_number_mark() {
 }
 
 fn wide_object(count: usize, duplicate: bool) -> String {
-    let entries: Vec<String> = (0..count).map(|n| {
-        let key = if duplicate { 0 } else { n };
-        format!("\"k{key:06}\":\"x\"")
-    }).collect();
+    let entries: Vec<String> = (0..count)
+        .map(|n| {
+            let key = if duplicate { 0 } else { n };
+            format!("\"k{key:06}\":\"x\"")
+        })
+        .collect();
     format!("{{{}}}", entries.join(","))
 }
 
 // A complete-language budget of 4096 labels, errors and plural messages, rather than tiny values.
 fn realistic_language_catalog() -> String {
-    let pairs = (0..4096).map(|n| {
-        let value = if n % 4 == 0 {
-            Json::Obj(vec![
-                ("one".into(), Json::Str("%1 item selected in %2".into())),
-                ("many".into(), Json::Str("%1 items selected in %2".into())),
-                ("other".into(), Json::Str("%1 items selected in %2".into())),
-            ])
-        } else {
-            Json::Str("Could not open %1 in %2. Check the file permissions and try again.".into())
-        };
-        (format!("surface.{:02}.action.{:02}", n / 64, n % 64), value)
-    }).collect();
+    let pairs = (0..4096)
+        .map(|n| {
+            let value = if n % 4 == 0 {
+                Json::Obj(vec![
+                    ("one".into(), Json::Str("%1 item selected in %2".into())),
+                    ("many".into(), Json::Str("%1 items selected in %2".into())),
+                    ("other".into(), Json::Str("%1 items selected in %2".into())),
+                ])
+            } else {
+                Json::Str(
+                    "Could not open %1 in %2. Check the file permissions and try again.".into(),
+                )
+            };
+            (format!("surface.{:02}.action.{:02}", n / 64, n % 64), value)
+        })
+        .collect();
     jsondoc::render(&Json::Obj(pairs))
 }
 
@@ -127,32 +133,73 @@ fn linear_document_keeps_json_values_escapes_and_last_duplicate_without_member_r
     assert!(text.len() < document::MAX_BYTES);
     let catalog = catalog::parse_checked(&text, false).unwrap();
     assert_eq!(catalog.len(), 4096);
-    assert_eq!(catalog["surface.00.action.00"].get("other").and_then(Json::as_str), Some("%1 items selected in %2"));
+    assert_eq!(
+        catalog["surface.00.action.00"]
+            .get("other")
+            .and_then(Json::as_str),
+        Some("%1 items selected in %2")
+    );
 }
 
 #[test]
 fn bounded_document_rejects_wide_nested_duplicate_and_array_work() {
     let accepted = wide_object(document::MAX_ENTRIES, false);
-    assert_eq!(catalog::parse_checked(&accepted, false).unwrap().len(), document::MAX_ENTRIES);
+    assert_eq!(
+        catalog::parse_checked(&accepted, false).unwrap().len(),
+        document::MAX_ENTRIES
+    );
     for duplicate in [false, true] {
         let text = wide_object(document::MAX_ENTRIES + 1, duplicate);
         assert!(text.len() < document::MAX_BYTES);
-        assert!(catalog::parse_checked(&text, false).unwrap_err().contains("exceeds 16384 entries"));
+        assert!(catalog::parse_checked(&text, false)
+            .unwrap_err()
+            .contains("exceeds 16384 entries"));
         let nested = format!("{{\"nested\":{text}}}");
-        assert!(document::parse(&nested).unwrap_err().contains("exceeds 16384 entries"));
+        assert!(document::parse(&nested)
+            .unwrap_err()
+            .contains("exceeds 16384 entries"));
     }
-    let array = format!("{{\"nested\":[{}]}}", vec!["0"; document::MAX_ENTRIES].join(","));
-    assert!(document::parse(&array).unwrap_err().contains("exceeds 16384 entries"));
-    let too_deep = format!("{}0{}", "[".repeat(jsondoc::MAX_DEPTH), "]".repeat(jsondoc::MAX_DEPTH));
-    assert!(document::parse(&too_deep).unwrap_err().contains("nesting limit"));
+    let array = format!(
+        "{{\"nested\":[{}]}}",
+        vec!["0"; document::MAX_ENTRIES].join(",")
+    );
+    assert!(document::parse(&array)
+        .unwrap_err()
+        .contains("exceeds 16384 entries"));
+    let too_deep = format!(
+        "{}0{}",
+        "[".repeat(jsondoc::MAX_DEPTH),
+        "]".repeat(jsondoc::MAX_DEPTH)
+    );
+    assert!(document::parse(&too_deep)
+        .unwrap_err()
+        .contains("nesting limit"));
 }
 
 #[test]
 fn bounded_document_rejects_oversize_and_malformed_json_with_clear_errors() {
     let oversized = " ".repeat(document::MAX_BYTES + 1);
-    assert_eq!(document::parse(&oversized).unwrap_err(), "document exceeds 1048576 bytes");
-    for text in ["", "{", "[1,]", "{\"a\":1,}", "{\"a\" 1}", "true false", "01", "1e400", "\"\\q\"", "\"\\u+041\"", "\"raw\nline\""] {
-        assert!(document::parse(text).is_err(), "accepted invalid JSON: {text}");
+    assert_eq!(
+        document::parse(&oversized).unwrap_err(),
+        "document exceeds 1048576 bytes"
+    );
+    for text in [
+        "",
+        "{",
+        "[1,]",
+        "{\"a\":1,}",
+        "{\"a\" 1}",
+        "true false",
+        "01",
+        "1e400",
+        "\"\\q\"",
+        "\"\\u+041\"",
+        "\"raw\nline\"",
+    ] {
+        assert!(
+            document::parse(text).is_err(),
+            "accepted invalid JSON: {text}"
+        );
     }
 }
 
@@ -174,7 +221,10 @@ fn runtime_load_refuses_entry_and_byte_limits_without_accepting_partial_catalogs
     let i = I18n::load(f.paths());
     assert_eq!(i.tr("k000000"), "k000000");
     assert_eq!(i.tr("folder.empty"), "This folder is empty");
-    f.write("omarchy/default/i18n/locales.json", &wide_object(40_000, false));
+    f.write(
+        "omarchy/default/i18n/locales.json",
+        &wide_object(40_000, false),
+    );
     let i = I18n::load(f.paths());
     assert_eq!(i.roster().len(), 1);
     assert_eq!(i.language(), "en");
@@ -183,15 +233,25 @@ fn runtime_load_refuses_entry_and_byte_limits_without_accepting_partial_catalogs
 #[test]
 fn shared_clock_preserves_trash_timestamp_and_localized_date_fields() {
     let before = crate::backend::trashdate::deletion_date_local();
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-    let locale = Locale { glibc_locale: "C".into(), ..Locale::default() };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let locale = Locale {
+        glibc_locale: "C".into(),
+        ..Locale::default()
+    };
     let date = locale.format_date(now).unwrap();
     let after = crate::backend::trashdate::deletion_date_local();
     assert_eq!(before.len(), 19);
     assert_eq!(after.len(), 19);
     assert_eq!(&before[10..11], "T");
     assert_eq!(&after[10..11], "T");
-    assert!([before[..16].replace('T', " "), after[..16].replace('T', " ")].contains(&date));
+    assert!([
+        before[..16].replace('T', " "),
+        after[..16].replace('T', " ")
+    ]
+    .contains(&date));
     assert!(crate::backend::trashdate::local_time(i64::MAX).is_none());
 }
 
@@ -211,9 +271,18 @@ fn release_realistic_catalog_public_load_stays_below_250ms_in_three_runs() {
         let i = I18n::load(f.paths());
         let time = start.elapsed();
         assert_eq!(i.language(), "de");
-        assert_eq!(i.trn_args("surface.00.action.00", 2, &["Work"]), "2 items selected in Work");
-        assert_eq!(i.tr("surface.63.action.63"), "Could not open %1 in %2. Check the file permissions and try again.");
-        assert!(time < Duration::from_millis(250), "full-language load exceeded 250 ms: {time:?}");
+        assert_eq!(
+            i.trn_args("surface.00.action.00", 2, &["Work"]),
+            "2 items selected in Work"
+        );
+        assert_eq!(
+            i.tr("surface.63.action.63"),
+            "Could not open %1 in %2. Check the file permissions and try again."
+        );
+        assert!(
+            time < Duration::from_millis(250),
+            "full-language load exceeded 250 ms: {time:?}"
+        );
         elapsed.push(time.as_secs_f64() * 1000.0);
     }
     elapsed.sort_by(f64::total_cmp);
@@ -227,7 +296,10 @@ fn release_realistic_catalog_public_load_stays_below_250ms_in_three_runs() {
         let time = start.elapsed();
         assert_eq!(i.tr("k000000"), "k000000");
         assert_eq!(i.tr("folder.empty"), "This folder is empty");
-        assert!(time < Duration::from_millis(250), "oversize refusal exceeded 250 ms: {time:?}");
+        assert!(
+            time < Duration::from_millis(250),
+            "oversize refusal exceeded 250 ms: {time:?}"
+        );
         elapsed.push(time.as_secs_f64() * 1000.0);
     }
     elapsed.sort_by(f64::total_cmp);

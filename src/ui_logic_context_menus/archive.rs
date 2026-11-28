@@ -2,7 +2,16 @@
 use crate::ui_logic_preview_core::kinds::is_archive;
 
 // Tails 7-Zip opens that bsdtar does not, and the disk images that only list.
-const SEVEN_TAILS: &[&str] = &[".appimage", ".cpio", ".cab", ".jar", ".apk", ".rpm", ".deb", ".iso"];
+const SEVEN_TAILS: &[&str] = &[
+    ".appimage",
+    ".cpio",
+    ".cab",
+    ".jar",
+    ".apk",
+    ".rpm",
+    ".deb",
+    ".iso",
+];
 const LIST_ONLY: &[&str] = &[".iso"];
 
 /// The tools a backend reported in its formats reply's extract object.
@@ -58,7 +67,11 @@ mod tests {
 
     #[test]
     fn each_tail_reads_its_own_tool_and_a_disk_image_never_extracts() {
-        let only = |archive, seven_zip, zip| Extraction { archive, seven_zip, zip };
+        let only = |archive, seven_zip, zip| Extraction {
+            archive,
+            seven_zip,
+            zip,
+        };
         assert!(can_extract("a.tar.gz", only(true, false, false)));
         assert!(!can_extract("a.tar.gz", only(false, true, true)));
         assert!(can_extract("A.ZIP", only(false, false, true)));

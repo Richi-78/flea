@@ -31,7 +31,11 @@ pub fn text(value: &Json, key: &str) -> Option<String> {
 }
 
 pub fn count(value: &Json, key: &str) -> Option<u64> {
-    value.get(key).and_then(Json::as_f64).filter(|n| *n >= 0. && n.fract() == 0.).map(|n| n as u64)
+    value
+        .get(key)
+        .and_then(Json::as_f64)
+        .filter(|n| *n >= 0. && n.fract() == 0.)
+        .map(|n| n as u64)
 }
 
 pub fn flag(value: &Json, key: &str) -> bool {
@@ -39,7 +43,14 @@ pub fn flag(value: &Json, key: &str) -> bool {
 }
 
 pub fn texts(value: &Json, key: &str) -> Vec<String> {
-    value.get(key).and_then(Json::as_array).unwrap_or(&[]).iter().filter_map(Json::as_str).map(String::from).collect()
+    value
+        .get(key)
+        .and_then(Json::as_array)
+        .unwrap_or(&[])
+        .iter()
+        .filter_map(Json::as_str)
+        .map(String::from)
+        .collect()
 }
 
 impl Thumbnail {
@@ -111,7 +122,13 @@ impl Reply {
     }
 
     pub fn rows(&self) -> Option<Vec<TrashRow>> {
-        self.body.get("rows").and_then(Json::as_array).unwrap_or(&[]).iter().map(TrashRow::read).collect()
+        self.body
+            .get("rows")
+            .and_then(Json::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .map(TrashRow::read)
+            .collect()
     }
 }
 
@@ -136,11 +153,18 @@ impl Line {
         self
     }
     pub fn texts(mut self, key: &str, values: &[String]) -> Self {
-        self.0.push_str(&format!(r#","{key}":{}"#, crate::json::string_array(values)));
+        self.0.push_str(&format!(
+            r#","{key}":{}"#,
+            crate::json::string_array(values)
+        ));
         self
     }
     pub fn numbers(mut self, key: &str, values: &[u64]) -> Self {
-        let joined = values.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
+        let joined = values
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
         self.0.push_str(&format!(r#","{key}":[{joined}]"#));
         self
     }

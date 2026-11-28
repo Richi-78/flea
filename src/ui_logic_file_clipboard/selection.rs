@@ -68,7 +68,11 @@ impl Queue {
         view: View<'_>,
     ) -> TakeOut {
         if paths.is_none() && view.paths_busy {
-            return TakeOut::Busy(Said { text: words::resolving(i18n), error: false, paste_hint: false });
+            return TakeOut::Busy(Said {
+                text: words::resolving(i18n),
+                error: false,
+                paste_hint: false,
+            });
         }
         self.sequence += 1;
         let request = Request {
@@ -100,7 +104,11 @@ impl Queue {
             }
             if first.path != view.path || first.listing != view.listing || view.list_in_flight {
                 self.queue.remove(0);
-                return TakeOut::Busy(Said { text: words::stale(i18n), error: false, paste_hint: false });
+                return TakeOut::Busy(Said {
+                    text: words::stale(i18n),
+                    error: false,
+                    paste_hint: false,
+                });
             }
             self.pending = Some(first.clone());
             return TakeOut::AskPaths(first.rows);
@@ -109,14 +117,21 @@ impl Queue {
     }
 
     // The backend answered askPaths: only the newest choice publishes, as publish refuses a superseded sequence, and a landing whose listing moved or is reloading is dropped with the backend's stale refusal, as v0.3.12 says it for a sent request; the host calls step after either to serve what is queued.
-    pub fn resolved(&mut self, i18n: &I18n, list: Vec<String>, view: View<'_>) -> Option<Result<Publish, Said>> {
+    pub fn resolved(
+        &mut self,
+        i18n: &I18n,
+        list: Vec<String>,
+        view: View<'_>,
+    ) -> Option<Result<Publish, Said>> {
         let pending = self.pending.take()?;
         if pending.sequence != self.sequence {
-            self.queue.retain(|request| request.sequence != pending.sequence);
+            self.queue
+                .retain(|request| request.sequence != pending.sequence);
             return None;
         }
         if pending.path != view.path || pending.listing != view.listing || view.list_in_flight {
-            self.queue.retain(|request| request.sequence != pending.sequence);
+            self.queue
+                .retain(|request| request.sequence != pending.sequence);
             return Some(Err(words::landed_stale(i18n)));
         }
         let found = self
@@ -124,12 +139,16 @@ impl Queue {
             .iter_mut()
             .find(|request| request.sequence == pending.sequence)?;
         found.paths = Some(list.clone());
-        Some(Ok(Publish { paths: list, moving: found.moving }))
+        Some(Ok(Publish {
+            paths: list,
+            moving: found.moving,
+        }))
     }
 
     pub fn failed(&mut self) {
         if let Some(pending) = self.pending.take() {
-            self.queue.retain(|request| request.sequence != pending.sequence);
+            self.queue
+                .retain(|request| request.sequence != pending.sequence);
         }
     }
 }

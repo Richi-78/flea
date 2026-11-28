@@ -28,15 +28,30 @@ fn replaced_child(link: bool) {
             sandbox.assert_contains(&child);
             sandbox.assert_contains(&saved);
             std::fs::rename(&child, &saved).unwrap();
-            if link { symlink(&outside, &child).unwrap(); }
-            else {
+            if link {
+                symlink(&outside, &child).unwrap();
+            } else {
                 std::fs::create_dir(&child).unwrap();
                 sandbox.file("root/child/replacement", &"x".repeat(1_000_000));
             }
         }
     };
-    let tally = walk_counted(&root, &|| false, Some(Progress { every: Duration::ZERO, report: &mut |_| {}, entering: Some(&entering) }));
+    let tally = walk_counted(
+        &root,
+        &|| false,
+        Some(Progress {
+            every: Duration::ZERO,
+            report: &mut |_| {},
+            entering: Some(&entering),
+        }),
+    );
     assert!(changed.get(), "the test must replace a queued descendant");
-    assert!(tally.partial, "a replaced child cannot be an exact total: {tally:?}");
-    assert!(tally.bytes < 1_000_000, "the replacement's payload was read: {tally:?}");
+    assert!(
+        tally.partial,
+        "a replaced child cannot be an exact total: {tally:?}"
+    );
+    assert!(
+        tally.bytes < 1_000_000,
+        "the replacement's payload was read: {tally:?}"
+    );
 }

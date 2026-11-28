@@ -8,7 +8,11 @@ const TAKEN: &str = "already exists";
 
 // Sample input: "1 0 0:3 / /tmp/x rw - nfs4 192.168.0.21:/v/x rw", the line a kernel nfs4 mount leaves in mountinfo.
 fn mountinfo(root: &Path, fstype: &str) -> String {
-    format!("1 0 0:3 / {} rw - {} 192.168.0.21:/v/x rw\n", root.display(), fstype)
+    format!(
+        "1 0 0:3 / {} rw - {} 192.168.0.21:/v/x rw\n",
+        root.display(),
+        fstype
+    )
 }
 
 // One rename as a kernel without the flag answers it, and the inode it left behind, so a copy cannot pass for a rename.
@@ -28,10 +32,19 @@ fn an_nfs_mount_never_takes_the_copy_fallback() {
     let invalid = io::Error::from_raw_os_error(EINVAL);
     for fstype in ["nfs", "nfs4"] {
         let info = mountinfo(d.path(), fstype);
-        assert!(!needs_fuse_fallback_in(&folder, &invalid, &info), "{fstype} folder must not become a network copy");
-        assert!(!needs_fuse_fallback_in(&file, &invalid, &info), "{fstype} file must not become a network copy");
+        assert!(
+            !needs_fuse_fallback_in(&folder, &invalid, &info),
+            "{fstype} folder must not become a network copy"
+        );
+        assert!(
+            !needs_fuse_fallback_in(&file, &invalid, &info),
+            "{fstype} file must not become a network copy"
+        );
     }
-    assert!(needs_fuse_fallback_in(&folder, &invalid, &mountinfo(d.path(), "fuse.rclone")), "the copy fallback still claims rclone");
+    assert!(
+        needs_fuse_fallback_in(&folder, &invalid, &mountinfo(d.path(), "fuse.rclone")),
+        "the copy fallback still claims rclone"
+    );
 }
 
 #[test]
@@ -43,8 +56,15 @@ fn an_einval_folder_rename_is_a_plain_rename() {
     let (outcome, inode) = renamed_on_einval(&from, &to);
     outcome.expect("a folder renames through the flagless fallback");
     assert!(from.symlink_metadata().is_err(), "the source name is gone");
-    assert_eq!(std::fs::read_to_string(to.join("inside.txt")).unwrap(), "body");
-    assert_eq!(Some(to.metadata().unwrap().ino()), inode, "one inode moved, nothing was copied");
+    assert_eq!(
+        std::fs::read_to_string(to.join("inside.txt")).unwrap(),
+        "body"
+    );
+    assert_eq!(
+        Some(to.metadata().unwrap().ino()),
+        inode,
+        "one inode moved, nothing was copied"
+    );
 }
 
 #[test]
@@ -56,7 +76,11 @@ fn an_einval_file_rename_keeps_its_inode() {
     outcome.expect("a file renames through the flagless fallback");
     assert!(from.symlink_metadata().is_err(), "the source name is gone");
     assert_eq!(std::fs::read_to_string(&to).unwrap(), "body");
-    assert_eq!(Some(to.metadata().unwrap().ino()), inode, "one inode moved, nothing was copied");
+    assert_eq!(
+        Some(to.metadata().unwrap().ino()),
+        inode,
+        "one inode moved, nothing was copied"
+    );
 }
 
 #[test]
@@ -69,13 +93,30 @@ fn an_einval_rename_onto_a_taken_name_refuses_every_kind() {
     let empty = d.dir("empty");
     let full = d.dir("full");
     std::fs::write(full.join("keep.txt"), "full body").unwrap();
-    for (from, to) in [(&folder, &empty), (&folder, &full), (&file, &empty), (&file, &d.file("taken.txt", "taken body"))] {
+    for (from, to) in [
+        (&folder, &empty),
+        (&folder, &full),
+        (&file, &empty),
+        (&file, &d.file("taken.txt", "taken body")),
+    ] {
         let (outcome, _) = renamed_on_einval(from, to);
         let error = outcome.expect_err("a taken name is refused, never replaced");
         assert_eq!(error.msg, TAKEN, "{} onto {}", from.display(), to.display());
-        assert!(from.symlink_metadata().is_ok(), "the refused source stays where it was");
+        assert!(
+            from.symlink_metadata().is_ok(),
+            "the refused source stays where it was"
+        );
     }
-    assert!(empty.is_dir() && std::fs::read_dir(&empty).unwrap().next().is_none(), "the empty folder was not replaced");
-    assert_eq!(std::fs::read_to_string(full.join("keep.txt")).unwrap(), "full body");
-    assert_eq!(std::fs::read_to_string(folder.join("keep.txt")).unwrap(), "folder body");
+    assert!(
+        empty.is_dir() && std::fs::read_dir(&empty).unwrap().next().is_none(),
+        "the empty folder was not replaced"
+    );
+    assert_eq!(
+        std::fs::read_to_string(full.join("keep.txt")).unwrap(),
+        "full body"
+    );
+    assert_eq!(
+        std::fs::read_to_string(folder.join("keep.txt")).unwrap(),
+        "folder body"
+    );
 }

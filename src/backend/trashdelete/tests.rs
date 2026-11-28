@@ -8,7 +8,13 @@ fn fixture(d: &TestDir) -> (PathBuf, Reviewed) {
     let meta = path.symlink_metadata().unwrap();
     let mut reviewed =
         Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
-    reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &Cancellation::default()).unwrap();
+    reviewed
+        .snapshot(
+            &mut Manifest::new(d.path()).unwrap(),
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
     (path, reviewed)
 }
 fn guard(d: &TestDir, path: &Path) {
@@ -21,9 +27,14 @@ fn guard(d: &TestDir, path: &Path) {
 }
 fn restore_fixture(d: &TestDir, original: &Path) -> (PathBuf, Reviewed) {
     let (path, _) = fixture(d);
-    std::fs::write(d.join("info/item.trashinfo"), format!("[Trash Info]\nPath={}\n", original.display())).unwrap();
+    std::fs::write(
+        d.join("info/item.trashinfo"),
+        format!("[Trash Info]\nPath={}\n", original.display()),
+    )
+    .unwrap();
     let meta = path.symlink_metadata().unwrap();
-    let reviewed = Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
+    let reviewed =
+        Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
     (path, reviewed)
 }
 #[test]
@@ -50,13 +61,18 @@ fn restore_replacement_between_check_and_claim_is_preserved() {
     let (path, reviewed) = restore_fixture(&d, &original);
     guard(&d, &path);
     guard(&d, &original);
-    assert!(reviewed.restore_after(&original, d.path(), || {
-        std::fs::rename(&path, d.join("files/old-reviewed")).unwrap();
-        std::fs::write(&path, "replacement").unwrap();
-    }).is_err());
+    assert!(reviewed
+        .restore_after(&original, d.path(), || {
+            std::fs::rename(&path, d.join("files/old-reviewed")).unwrap();
+            std::fs::write(&path, "replacement").unwrap();
+        })
+        .is_err());
     assert!(!original.exists());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "replacement");
-    assert_eq!(std::fs::read_to_string(d.join("files/old-reviewed")).unwrap(), "payload");
+    assert_eq!(
+        std::fs::read_to_string(d.join("files/old-reviewed")).unwrap(),
+        "payload"
+    );
     assert!(d.join("info/item.trashinfo").exists());
 }
 #[test]
@@ -80,13 +96,26 @@ fn restore_recreates_a_missing_parent_and_a_mismatched_original_preserves_trash(
 #[test]
 fn original_paths_decode_escaping_and_volume_relative_metadata() {
     let d = TestDir::new("trash-restore-metadata");
-    let encoded = d.file("metadata", "[Trash Info]\nPath=folder/photo%20one+two.jpg\n");
+    let encoded = d.file(
+        "metadata",
+        "[Trash Info]\nPath=folder/photo%20one+two.jpg\n",
+    );
     let root = d.join(".Trash-1000");
-    assert_eq!(original_path(&File::open(&encoded).unwrap(), &root).unwrap(), d.join("folder/photo one+two.jpg"));
+    assert_eq!(
+        original_path(&File::open(&encoded).unwrap(), &root).unwrap(),
+        d.join("folder/photo one+two.jpg")
+    );
     let root = d.join(".Trash/1000");
-    assert_eq!(original_path(&File::open(&encoded).unwrap(), &root).unwrap(), d.join("folder/photo one+two.jpg"));
+    assert_eq!(
+        original_path(&File::open(&encoded).unwrap(), &root).unwrap(),
+        d.join("folder/photo one+two.jpg")
+    );
     std::fs::write(&encoded, "[Trash Info]\nPath=/x/caf%E9.txt\n").unwrap();
-    assert_eq!(original_path(&File::open(&encoded).unwrap(), &root).unwrap(), Path::new(OsStr::from_bytes(b"/x/caf\xe9.txt")), "a name that is not UTF-8 keeps its bytes");
+    assert_eq!(
+        original_path(&File::open(&encoded).unwrap(), &root).unwrap(),
+        Path::new(OsStr::from_bytes(b"/x/caf\xe9.txt")),
+        "a name that is not UTF-8 keeps its bytes"
+    );
     std::fs::write(&encoded, "[Trash Info]\nPath=../escape\n").unwrap();
     assert!(original_path(&File::open(&encoded).unwrap(), &root).is_err());
     std::fs::write(&encoded, "[Trash Info]\nPath=/one\nPath=/two\n").unwrap();
@@ -112,19 +141,37 @@ fn a_locked_directory_fails_with_the_reason_spelled_by_io_message() {
     d.dir("info");
     let path = d.dir("files/locked");
     d.file("files/locked/child.txt", "survive");
-    d.file("info/locked.trashinfo", "[Trash Info]\nPath=/original/locked\n");
+    d.file(
+        "info/locked.trashinfo",
+        "[Trash Info]\nPath=/original/locked\n",
+    );
     guard(&d, &path);
     // Locked before the review, as the ui case locks the backing before it opens the confirmation, because the mode is part of the identity.
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o555)).unwrap();
     let meta = path.symlink_metadata().unwrap();
-    let mut reviewed = Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
-    reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &Cancellation::default()).unwrap();
+    let mut reviewed =
+        Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
+    reviewed
+        .snapshot(
+            &mut Manifest::new(d.path()).unwrap(),
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
     let refused = reviewed.delete(d.path());
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     // ui/TrashView.qml puts "<name> failed: " before this, so the name is the view's and the reason is io_message's for EACCES.
-    assert_eq!(refused.map_err(|error| error.shown()),
-        Err("Could not prepare the deletion, so nothing was deleted: permission denied.".to_string()));
-    assert_eq!(std::fs::read_to_string(path.join("child.txt")).unwrap(), "survive");
+    assert_eq!(
+        refused.map_err(|error| error.shown()),
+        Err(
+            "Could not prepare the deletion, so nothing was deleted: permission denied."
+                .to_string()
+        )
+    );
+    assert_eq!(
+        std::fs::read_to_string(path.join("child.txt")).unwrap(),
+        "survive"
+    );
 }
 #[test]
 fn changed_identity_or_size_is_never_deleted() {
@@ -141,7 +188,8 @@ fn unreviewed_contents_are_never_deleted() {
     let d = TestDir::new("trash-delete-unreviewed");
     let (path, _) = fixture(&d);
     let meta = path.symlink_metadata().unwrap();
-    let unreviewed = Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
+    let unreviewed =
+        Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
     guard(&d, &path);
     assert!(unreviewed.delete(d.path()).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "payload");
@@ -156,7 +204,9 @@ fn changed_metadata_is_never_deleted() {
     guard(&d, &path);
     assert!(reviewed.delete(d.path()).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "payload");
-    assert!(std::fs::read_to_string(info).unwrap().contains("/new-original"));
+    assert!(std::fs::read_to_string(info)
+        .unwrap()
+        .contains("/new-original"));
 }
 #[test]
 fn backing_paths_must_name_a_trash_payload() {
@@ -192,7 +242,13 @@ fn directory_contents_are_removed_but_symlinks_never_followed() {
     let meta = path.symlink_metadata().unwrap();
     let mut reviewed =
         Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
-    reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &Cancellation::default()).unwrap();
+    reviewed
+        .snapshot(
+            &mut Manifest::new(d.path()).unwrap(),
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
     guard(&d, &path);
     reviewed.delete(d.path()).unwrap();
     assert!(!path.exists());
@@ -207,10 +263,22 @@ fn directory_child_changes_invalidate_review() {
     let child = d.file("files/item/child", "reviewed");
     let path = d.join("files/item");
     let meta = path.symlink_metadata().unwrap();
-    let mut reviewed = Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
-    assert_eq!(reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &Cancellation::default()).unwrap(), 8);
+    let mut reviewed =
+        Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
+    assert_eq!(
+        reviewed
+            .snapshot(
+                &mut Manifest::new(d.path()).unwrap(),
+                d.path(),
+                &Cancellation::default()
+            )
+            .unwrap(),
+        8
+    );
     std::fs::write(&child, "changed size").unwrap();
-    assert!(!reviewed.contents_unchanged(&Cancellation::default()).unwrap());
+    assert!(!reviewed
+        .contents_unchanged(&Cancellation::default())
+        .unwrap());
     guard(&d, &path);
     assert!(reviewed.delete(d.path()).is_err());
     assert_eq!(std::fs::read_to_string(child).unwrap(), "changed size");
@@ -224,28 +292,59 @@ fn directory_arrival_after_claim_survives() {
     d.file("files/item/child", "reviewed");
     let path = d.join("files/item");
     let meta = path.symlink_metadata().unwrap();
-    let mut reviewed = Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
-    reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &Cancellation::default()).unwrap();
+    let mut reviewed =
+        Reviewed::inspect(path.clone(), &format!("l{}:{}", meta.dev(), meta.ino())).unwrap();
+    reviewed
+        .snapshot(
+            &mut Manifest::new(d.path()).unwrap(),
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
     guard(&d, &path);
     let walks = match_walks();
-    let result = reviewed.delete_with(d.path(), || {}, |claimed| {
-        std::fs::write(claimed.join("new-arrival"), "keep").unwrap();
-    });
-    assert_eq!(match_walks() - walks, 1, "one delete runs exactly one matches() walk");
+    let result = reviewed.delete_with(
+        d.path(),
+        || {},
+        |claimed| {
+            std::fs::write(claimed.join("new-arrival"), "keep").unwrap();
+        },
+    );
+    assert_eq!(
+        match_walks() - walks,
+        1,
+        "one delete runs exactly one matches() walk"
+    );
     assert!(result.is_err());
-    assert_eq!(std::fs::read_to_string(path.join("new-arrival")).unwrap(), "keep");
-    assert_eq!(std::fs::read_to_string(path.join("child")).unwrap(), "reviewed");
+    assert_eq!(
+        std::fs::read_to_string(path.join("new-arrival")).unwrap(),
+        "keep"
+    );
+    assert_eq!(
+        std::fs::read_to_string(path.join("child")).unwrap(),
+        "reviewed"
+    );
 }
 #[test]
 fn deleting_a_reviewed_child_does_not_remove_unreviewed_siblings() {
     let d = TestDir::new("trash-delete-member-set");
     let directory = d.dir("directory");
     let path = d.file("directory/reviewed", "delete");
-    let node = Node { relative: PathBuf::new(), identity: identity(&path).unwrap(), children: 0 };
+    let node = Node {
+        relative: PathBuf::new(),
+        identity: identity(&path).unwrap(),
+        children: 0,
+    };
     let later = d.file("directory/later", "keep");
     let quarantine = d.dir("quarantine");
     guard(&d, &path);
-    node.claim_remove(&open_dir(&directory).unwrap(), OsStr::new("reviewed"), &open_dir(&quarantine).unwrap(), 0).unwrap();
+    node.claim_remove(
+        &open_dir(&directory).unwrap(),
+        OsStr::new("reviewed"),
+        &open_dir(&quarantine).unwrap(),
+        0,
+    )
+    .unwrap();
     assert!(!path.exists());
     assert_eq!(std::fs::read_to_string(later).unwrap(), "keep");
 }
@@ -256,7 +355,9 @@ fn cancelled_snapshot_never_leaves_an_actionable_review() {
     let cancellation = Cancellation::default();
     let old = cancellation.next();
     cancellation.next();
-    assert!(reviewed.snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &old).is_err());
+    assert!(reviewed
+        .snapshot(&mut Manifest::new(d.path()).unwrap(), d.path(), &old)
+        .is_err());
     guard(&d, &path);
     assert!(reviewed.delete(d.path()).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "payload");
@@ -266,11 +367,17 @@ fn saved_reviews_keep_original_identities_and_manifest_ranges() {
     let d = TestDir::new("trash-review-record");
     let (path, mut reviewed) = fixture(&d);
     let mut manifest = Manifest::new(d.path()).unwrap();
-    reviewed.snapshot(&mut manifest, d.path(), &Cancellation::default()).unwrap();
+    reviewed
+        .snapshot(&mut manifest, d.path(), &Cancellation::default())
+        .unwrap();
     let restored = Reviewed::from_saved(&reviewed.saved().unwrap(), &manifest).unwrap();
-    assert!(restored.contents_unchanged(&Cancellation::default()).unwrap());
+    assert!(restored
+        .contents_unchanged(&Cancellation::default())
+        .unwrap());
     std::fs::write(&path, "different").unwrap();
-    assert!(!restored.contents_unchanged(&Cancellation::default()).unwrap());
+    assert!(!restored
+        .contents_unchanged(&Cancellation::default())
+        .unwrap());
     guard(&d, &path);
     assert!(restored.delete(d.path()).is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "different");
@@ -280,15 +387,26 @@ fn ordinary_path_review_refuses_a_replacement_during_claim() {
     let d = TestDir::new("path-delete-race");
     let path = d.file("selected", "reviewed");
     let mut manifest = Manifest::new(d.path()).unwrap();
-    let (reviewed, bytes) = PathReview::prepare(path.clone(), &mut manifest, d.path(), &Cancellation::default()).unwrap();
+    let (reviewed, bytes) = PathReview::prepare(
+        path.clone(),
+        &mut manifest,
+        d.path(),
+        &Cancellation::default(),
+    )
+    .unwrap();
     assert_eq!(bytes, 8);
     guard(&d, &path);
-    assert!(reviewed.delete_after(d.path(), || {
-        std::fs::rename(&path, d.join("old-selected")).unwrap();
-        std::fs::write(&path, "replacement").unwrap();
-    }).is_err());
+    assert!(reviewed
+        .delete_after(d.path(), || {
+            std::fs::rename(&path, d.join("old-selected")).unwrap();
+            std::fs::write(&path, "replacement").unwrap();
+        })
+        .is_err());
     assert_eq!(std::fs::read_to_string(path).unwrap(), "replacement");
-    assert_eq!(std::fs::read_to_string(d.join("old-selected")).unwrap(), "reviewed");
+    assert_eq!(
+        std::fs::read_to_string(d.join("old-selected")).unwrap(),
+        "reviewed"
+    );
 }
 #[test]
 fn iterative_review_deletes_deep_trees_without_following_symlinks() {
@@ -303,7 +421,13 @@ fn iterative_review_deletes_deep_trees_without_following_symlinks() {
     let outside = d.file("outside", "keep");
     std::os::unix::fs::symlink(&outside, deepest.join("link")).unwrap();
     let mut manifest = Manifest::new(d.path()).unwrap();
-    let (reviewed, _) = PathReview::prepare(root.clone(), &mut manifest, d.path(), &Cancellation::default()).unwrap();
+    let (reviewed, _) = PathReview::prepare(
+        root.clone(),
+        &mut manifest,
+        d.path(),
+        &Cancellation::default(),
+    )
+    .unwrap();
     assert!(reviewed.unchanged(&Cancellation::default()).unwrap());
     guard(&d, &root);
     reviewed.delete(d.path()).unwrap();

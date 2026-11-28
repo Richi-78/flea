@@ -1,7 +1,7 @@
 use super::*;
-use std::path::Path;
 use crate::backend::actionmanifest::Manifest;
 use crate::backend::testdir::TestDir;
+use std::path::Path;
 
 fn preview(run: Vec<String>, input: &Path, slot: &str) -> String {
     let action = Action {
@@ -42,7 +42,8 @@ fn multicall_preview_keeps_its_invocation_name() {
     let path = program(alias.to_str().unwrap()).expect("the alias resolves");
     assert_eq!(path.file_name().unwrap(), "xzcat");
     assert!(
-        path.symlink_metadata().unwrap().file_type().is_symlink() && path.canonicalize().unwrap() == real,
+        path.symlink_metadata().unwrap().file_type().is_symlink()
+            && path.canonicalize().unwrap() == real,
         "the fixture must be a multicall alias whatever the host's xzcat is"
     );
     let input = root.file("input.txt", "preview contents\n");

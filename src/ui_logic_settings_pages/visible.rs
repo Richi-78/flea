@@ -12,7 +12,10 @@ pub const CHIP_GAP: f32 = 4.;
 
 // SettingsGrammar rule 1, from the caller's shaped widths: a segment when every option fits beside the label, else the chevron walk.
 pub fn segment_fits(label_width: f32, option_widths: &[f32], row_width: f32) -> bool {
-    let chips: f32 = option_widths.iter().map(|width| (width + 2. * CHIP_PAD + 2.).max(CHIP_MIN)).sum();
+    let chips: f32 = option_widths
+        .iter()
+        .map(|width| (width + 2. * CHIP_PAD + 2.).max(CHIP_MIN))
+        .sum();
     let gaps = CHIP_GAP * option_widths.len().saturating_sub(1) as f32;
     chips + gaps + label_width + SEGMENT_CHROME <= row_width
 }
@@ -31,7 +34,13 @@ pub fn texts(row: &Row, segment: bool) -> Vec<Text> {
         }
     };
     match row.kind {
-        Kind::Ruler => return row.stops.iter().map(|stop| Text::data(stop.to_string())).collect(),
+        Kind::Ruler => {
+            return row
+                .stops
+                .iter()
+                .map(|stop| Text::data(stop.to_string()))
+                .collect()
+        }
         Kind::KeyPreview => {
             for item in &row.items {
                 push(&Text::data(item.keys.clone()));
@@ -65,7 +74,10 @@ pub fn texts(row: &Row, segment: bool) -> Vec<Text> {
 }
 
 pub fn said(row: &Row, segment: bool, i18n: &I18n) -> Vec<String> {
-    texts(row, segment).iter().map(|text| text.resolve(i18n)).collect()
+    texts(row, segment)
+        .iter()
+        .map(|text| text.resolve(i18n))
+        .collect()
 }
 
 #[cfg(test)]

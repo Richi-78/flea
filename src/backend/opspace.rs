@@ -29,36 +29,88 @@ pub(super) struct Sampled {
 
 impl Pace {
     pub(super) fn new() -> Self {
-        Pace { last: Cell::new(None), live: Cell::new((usize::MAX, 0)), copied: Cell::new(0), counted: Cell::new(0), sent: Cell::new(None), ended: RefCell::new(None) }
+        Pace {
+            last: Cell::new(None),
+            live: Cell::new((usize::MAX, 0)),
+            copied: Cell::new(0),
+            counted: Cell::new(0),
+            sent: Cell::new(None),
+            ended: RefCell::new(None),
+        }
     }
 
     // One byte report of the item in flight, on the wire when its window is open.
-    pub(super) fn report(&self, tx: &Sender<OpMsg>, id: usize, (index, name): (usize, &str), (done, total): (u64, u64), settled: &AtomicU64) {
-        let Some(line) = self.sample(now(), index, done, total) else { return };
+    pub(super) fn report(
+        &self,
+        tx: &Sender<OpMsg>,
+        id: usize,
+        (index, name): (usize, &str),
+        (done, total): (u64, u64),
+        settled: &AtomicU64,
+    ) {
+        let Some(line) = self.sample(now(), index, done, total) else {
+            return;
+        };
         let scanned = settled.load(Ordering::Relaxed);
         if let Some((owed_index, owed_name, bytes)) = line.owed {
-            let _ = tx.send(OpMsg::Progress { id, index: owed_index, name: owed_name, bytes, total: 0, scanned });
+            let _ = tx.send(OpMsg::Progress {
+                id,
+                index: owed_index,
+                name: owed_name,
+                bytes,
+                total: 0,
+                scanned,
+            });
         }
-        let _ = tx.send(OpMsg::Progress { id, index, name: name.to_string(), bytes: line.bytes, total: line.total, scanned });
+        let _ = tx.send(OpMsg::Progress {
+            id,
+            index,
+            name: name.to_string(),
+            bytes: line.bytes,
+            total: line.total,
+            scanned,
+        });
     }
 
     // The bytes still unreported after the last item go out under that item, ahead of the drive flush the card shows as copied.
     pub(super) fn close(&self, tx: &Sender<OpMsg>, id: usize, settled: &AtomicU64) {
         if let Some((index, name, bytes)) = self.take_owed() {
-            let _ = tx.send(OpMsg::Progress { id, index, name, bytes, total: 0, scanned: settled.load(Ordering::Relaxed) });
+            let _ = tx.send(OpMsg::Progress {
+                id,
+                index,
+                name,
+                bytes,
+                total: 0,
+                scanned: settled.load(Ordering::Relaxed),
+            });
         }
     }
 
     // What to put on the wire now, or None while the window is open: the bytes skipped items left unreported go first, under the item that ended last, then the item's own.
-    pub(super) fn sample(&self, now: Instant, index: usize, done: u64, total: u64) -> Option<Sampled> {
+    pub(super) fn sample(
+        &self,
+        now: Instant,
+        index: usize,
+        done: u64,
+        total: u64,
+    ) -> Option<Sampled> {
         self.live.set((index, done));
-        if self.last.get().is_some_and(|last| now.saturating_duration_since(last) < PROGRESS_EVERY) {
+        if self
+            .last
+            .get()
+            .is_some_and(|last| now.saturating_duration_since(last) < PROGRESS_EVERY)
+        {
             return None;
         }
         self.last.set(Some(now));
         let owed = self.take_owed();
-        self.sent.set(Some((index, if total > 0 { total } else { done })));
-        Some(Sampled { owed, bytes: done, total })
+        self.sent
+            .set(Some((index, if total > 0 { total } else { done })));
+        Some(Sampled {
+            owed,
+            bytes: done,
+            total,
+        })
     }
 
     // The item is over, whatever it ended in: its bytes join the totals on both sides, and a short one counts whole where its line named a total.

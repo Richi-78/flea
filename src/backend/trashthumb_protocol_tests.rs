@@ -20,7 +20,19 @@ fn wire(line: &str, st: &mut State, tb: &Tables, pool: &Pool, cache: &Cache) -> 
             line,
             &mut out,
             st,
-            RequestContext { tb, pool, cache, ops: &mut ops, flash: &mut flash, watch: &mut watch, peeks: &mut peeks, fsinfo: &mut fsinfo, poller: &poller, loop_tx: &events, gate: &mut gate }
+            RequestContext {
+                tb,
+                pool,
+                cache,
+                ops: &mut ops,
+                flash: &mut flash,
+                watch: &mut watch,
+                peeks: &mut peeks,
+                fsinfo: &mut fsinfo,
+                poller: &poller,
+                loop_tx: &events,
+                gate: &mut gate
+            }
         ) == Control::Continue
     );
     out
@@ -54,8 +66,11 @@ fn fixture(d: &TestDir) -> (State, Tables, Pool, Cache) {
             "[Thumbnailer Entry]\nExec=/usr/bin/false %i %o\nMimeType=image/jpeg;\n".into(),
         )],
         &tb.aliases,
-    )).into();
-    let st = State::new(super::super::dirsizeworker::Worker::new(crate::backend::events::channel().0));
+    ))
+    .into();
+    let st = State::new(super::super::dirsizeworker::Worker::new(
+        crate::backend::events::channel().0,
+    ));
     (st, tb, Pool::idle(), Cache::at(d.join("cache")))
 }
 
@@ -111,7 +126,8 @@ fn advloop_f1_protocol_reuses_cancelled_id_and_shares_the_running_job() {
         &mut out,
         &mut st,
         &pool,
-        super::super::thumbs::Done { replies: None,
+        super::super::thumbs::Done {
+            replies: None,
             path: running.path,
             mtime: running.mtime,
             trash_identity: running.trash_identity,
@@ -168,7 +184,8 @@ fn advloop_f1_protocol_keeps_live_duplicates_and_requeues_a_different_cancelled_
         &mut out,
         &mut st,
         &pool,
-        super::super::thumbs::Done { replies: None,
+        super::super::thumbs::Done {
+            replies: None,
             path: old.path,
             mtime: old.mtime,
             trash_identity: old.trash_identity,
@@ -187,7 +204,8 @@ fn advloop_f1_protocol_keeps_live_duplicates_and_requeues_a_different_cancelled_
         &mut out,
         &mut st,
         &pool,
-        super::super::thumbs::Done { replies: None,
+        super::super::thumbs::Done {
+            replies: None,
             path: new.path,
             mtime: new.mtime,
             trash_identity: new.trash_identity,

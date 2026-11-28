@@ -18,12 +18,18 @@ pub struct Ink {
 impl Ink {
     /// The role or material colour as the lit end and its OKLCH shade as the dark end.
     pub fn from_lit(lit: Rgb) -> Self {
-        Self { lit, shade: shade_of(lit) }
+        Self {
+            lit,
+            shade: shade_of(lit),
+        }
     }
 
     /// Both ends eased halfway to the ground, the dimmer pair the layers below a G-code cursor draw in.
     pub fn dimmed(self, ground: Rgb) -> Self {
-        Self { lit: mix(self.lit, ground, DIM_MIX), shade: mix(self.shade, ground, DIM_MIX) }
+        Self {
+            lit: mix(self.lit, ground, DIM_MIX),
+            shade: mix(self.shade, ground, DIM_MIX),
+        }
     }
 
     /// The tone for a face whose normal makes `light` with the light, `color-mix(lit p%, shade)` in 10% steps.
@@ -50,7 +56,11 @@ pub fn tone_index(light: f32) -> Option<usize> {
 
 /// `color-mix(in srgb, a (1-t), b t)`: a straight mix of the encoded channels.
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
-    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
 }
 
 /// The colour `SHADE_DROP` lower in OKLCH lightness, hue and chroma kept, clipped into sRGB.
@@ -61,12 +71,20 @@ pub fn shade_of(color: Rgb) -> Rgb {
 }
 
 fn to_linear(c: f32) -> f32 {
-    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn to_encoded(c: f32) -> f32 {
     let c = c.clamp(0., 1.);
-    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1. / 2.4) - 0.055 }
+    if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1. / 2.4) - 0.055
+    }
 }
 
 /// Björn Ottosson's OKLab from encoded sRGB.

@@ -37,7 +37,11 @@ pub(crate) fn icd_library(body: &str) -> Option<String> {
     }
     let library = crate::jsonmembers::only(crate::jsonmembers::only(body, "ICD")?, "library_path")?;
     // The loader opens the path up to its first NUL, so a path holding one names a library this cannot tell.
-    crate::jsondoc::parse(library).ok()?.as_str().filter(|path| !path.contains('\0')).map(str::to_owned)
+    crate::jsondoc::parse(library)
+        .ok()?
+        .as_str()
+        .filter(|path| !path.contains('\0'))
+        .map(str::to_owned)
 }
 
 // Mesa's hasvk drives Gen7 and Gen8 Intel (Ivy Bridge to Broadwell, Bay Trail), whose ids all sit below this one.
@@ -98,9 +102,17 @@ mod tests {
         let body = "{\n    \"file_format_version\" : \"1.0.1\",\n    \"ICD\": {\n        \"library_path\": \"libGLX_nvidia.so.0\",\n        \"api_version\" : \"1.4.341\"\n    }\n}\n";
         assert_eq!(icd_library(body).as_deref(), Some("libGLX_nvidia.so.0"));
         let lower = "{\"icd\":{\"Library_Path\":\"libvulkan_radeon.so\"}}";
-        assert_eq!(icd_library(lower).as_deref(), Some("libvulkan_radeon.so"), "cJSON matches either key in any case");
+        assert_eq!(
+            icd_library(lower).as_deref(),
+            Some("libvulkan_radeon.so"),
+            "cJSON matches either key in any case"
+        );
         let metadata = "{\"comment\":\"library_path caf\\u00e9\",\"ICD\":{\"library_path\":\"libvulkan_radeon.so\",\"note\":\"library_path\"}}";
-        assert_eq!(icd_library(metadata).as_deref(), Some("libvulkan_radeon.so"), "only the two keys can be ambiguous");
+        assert_eq!(
+            icd_library(metadata).as_deref(),
+            Some("libvulkan_radeon.so"),
+            "only the two keys can be ambiguous"
+        );
         for ambiguous in [
             "{\"ICD\":{\"Library_Path\":\"libvulkan_radeon.so\",\"library_path\":\"libGLX_nvidia.so.0\"}}",
             "{\"ICD\":{\"library_path\":\"libvulkan_radeon.so\",\"library_path\":\"libGLX_nvidia.so.0\"}}",
@@ -119,10 +131,22 @@ mod tests {
         assert!(is_hasvk_intel((PCI_VENDOR_INTEL, 0x0412)), "Haswell GT2");
         assert!(is_hasvk_intel((PCI_VENDOR_INTEL, 0x0166)), "Ivy Bridge GT2");
         assert!(is_hasvk_intel((PCI_VENDOR_INTEL, 0x0f31)), "Bay Trail");
-        assert!(is_hasvk_intel((PCI_VENDOR_INTEL, 0x1616)), "Broadwell GT2, Gen8");
-        assert!(is_hasvk_intel((PCI_VENDOR_INTEL, 0x22b0)), "Cherryview, Gen8 above the ceiling");
-        assert!(!is_hasvk_intel((PCI_VENDOR_INTEL, 0x0a84)), "Broxton, Gen9 below the ceiling");
-        assert!(!is_hasvk_intel((PCI_VENDOR_INTEL, 0x1916)), "Skylake GT2, Gen9");
+        assert!(
+            is_hasvk_intel((PCI_VENDOR_INTEL, 0x1616)),
+            "Broadwell GT2, Gen8"
+        );
+        assert!(
+            is_hasvk_intel((PCI_VENDOR_INTEL, 0x22b0)),
+            "Cherryview, Gen8 above the ceiling"
+        );
+        assert!(
+            !is_hasvk_intel((PCI_VENDOR_INTEL, 0x0a84)),
+            "Broxton, Gen9 below the ceiling"
+        );
+        assert!(
+            !is_hasvk_intel((PCI_VENDOR_INTEL, 0x1916)),
+            "Skylake GT2, Gen9"
+        );
         assert!(!is_hasvk_intel((PCI_VENDOR_INTEL, 0xa788)), "a modern iGPU");
         assert!(!is_hasvk_intel((PCI_VENDOR_INTEL, 0x1800)));
         assert!(!is_hasvk_intel((PCI_VENDOR_NVIDIA, 0x0412)));

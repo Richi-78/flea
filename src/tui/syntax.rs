@@ -37,9 +37,25 @@ pub fn request(m: &mut Model, wire: &mut Wire) -> io::Result<()> {
         return Ok(());
     }
     let code = &m.preview_state.code;
-    let (Some(top), Some(bottom)) = (code.parts.first().map(|part| part.0), code.parts.last().map(|part| part.0)) else { return Ok(()) };
-    let covered = code.token != 0 && code.generation == m.preview_generation && top >= code.asked && bottom < code.asked + WINDOW;
-    let Some(name) = super::pane_state::content(m).or_else(|| super::trashview::content(m)).and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned())) else { return Ok(()) };
+    let (Some(top), Some(bottom)) = (
+        code.parts.first().map(|part| part.0),
+        code.parts.last().map(|part| part.0),
+    ) else {
+        return Ok(());
+    };
+    let covered = code.token != 0
+        && code.generation == m.preview_generation
+        && top >= code.asked
+        && bottom < code.asked + WINDOW;
+    let Some(name) = super::pane_state::content(m)
+        .or_else(|| super::trashview::content(m))
+        .and_then(|path| {
+            path.file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+    else {
+        return Ok(());
+    };
     if covered {
         return Ok(());
     }
@@ -65,7 +81,11 @@ pub fn request(m: &mut Model, wire: &mut Wire) -> io::Result<()> {
 // Sample input: {"t":"code","token":4,"slot":"tui","state":"styled","first":1,"total":2,"lines":[[5,"fn",0," main"],[]]}
 pub fn receive(m: &mut Model, value: &Json) {
     let code = &mut m.preview_state.code;
-    if text(value, "slot") != SLOT || count(value, "token") != code.token || code.token == 0 || code.generation != m.preview_generation {
+    if text(value, "slot") != SLOT
+        || count(value, "token") != code.token
+        || code.token == 0
+        || code.generation != m.preview_generation
+    {
         return;
     }
     code.first = count(value, "first").max(1);
@@ -79,22 +99,38 @@ pub fn receive(m: &mut Model, value: &Json) {
         let mut spelled = String::new();
         let parts = reply.as_array().unwrap_or(&[]);
         for pair in parts.chunks(2) {
-            let (Some(Json::Num(role)), Some(Json::Str(run))) = (pair.first(), pair.get(1)) else { break };
+            let (Some(Json::Num(role)), Some(Json::Str(run))) = (pair.first(), pair.get(1)) else {
+                break;
+            };
             let role = role.parse::<u8>().unwrap_or(0).min(SYNTAX_INKS as u8);
-            let role = if role == KEYWORD_ROLE && operator(run) { 0 } else { role };
+            let role = if role == KEYWORD_ROLE && operator(run) {
+                0
+            } else {
+                role
+            };
             runs.push((role, run.len()));
             spelled.push_str(run);
         }
-        code.lines.push(if spelled == line { runs } else { Vec::new() });
+        code.lines
+            .push(if spelled == line { runs } else { Vec::new() });
     }
 }
 
 // A laid-out text row in its syntax inks, fitted to width; a row without verified runs draws in foreground.
 pub fn paint(m: &Model, index: usize, row: &str, width: usize, theme: &Theme) -> String {
     let code = &m.preview_state.code;
-    let runs = code.parts.get(index)
+    let runs = code
+        .parts
+        .get(index)
         .filter(|_| code.generation == m.preview_generation)
-        .and_then(|(source, offset)| Some((source.checked_sub(code.first).and_then(|i| code.lines.get(i))?, *offset)));
+        .and_then(|(source, offset)| {
+            Some((
+                source
+                    .checked_sub(code.first)
+                    .and_then(|i| code.lines.get(i))?,
+                *offset,
+            ))
+        });
     let mut out = theme.foreground.clone();
     let mut used = 0;
     let mut role = 0;
@@ -107,7 +143,11 @@ pub fn paint(m: &Model, index: usize, row: &str, width: usize, theme: &Theme) ->
             let next = role_at(runs, offset + at);
             if next != role {
                 role = next;
-                out.push_str(if role == 0 { &theme.foreground } else { &theme.syntax[role as usize - 1] });
+                out.push_str(if role == 0 {
+                    &theme.foreground
+                } else {
+                    &theme.syntax[role as usize - 1]
+                });
             }
         }
         out.push(c);
@@ -122,7 +162,10 @@ pub fn paint(m: &Model, index: usize, row: &str, width: usize, theme: &Theme) ->
 const KEYWORD_ROLE: u8 = 5;
 // An operator alone keeps the foreground, as the tui-list-code board draws `=` (CTL2 ruling Q2, 2026-10-30).
 fn operator(run: &str) -> bool {
-    run.chars().any(|c| !c.is_whitespace()) && run.chars().all(|c| c.is_whitespace() || "=+-*%<>!&|^~?:".contains(c))
+    run.chars().any(|c| !c.is_whitespace())
+        && run
+            .chars()
+            .all(|c| c.is_whitespace() || "=+-*%<>!&|^~?:".contains(c))
 }
 
 fn role_at(runs: &[(u8, usize)], at: usize) -> u8 {

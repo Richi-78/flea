@@ -34,21 +34,42 @@ fn a_merge_lands_a_new_name_inside_the_folder_under_its_renamed_form() {
     d.file("from/trip/sub: a/b?.txt", "deeper");
     d.dir("to/trip");
     d.file("to/trip/ok.txt", "there");
-    let _stood = StoodFat::at(&to, &[("clip: x.mp4", EINVAL), ("sub: a", EINVAL), ("b?.txt", EINVAL)]);
-    let ask = Ask { word: Some("merge".to_string()), id: 7, inner: Some("keep".to_string()), fat: Some(Choice::Rename) };
+    let _stood = StoodFat::at(
+        &to,
+        &[
+            ("clip: x.mp4", EINVAL),
+            ("sub: a", EINVAL),
+            ("b?.txt", EINVAL),
+        ],
+    );
+    let ask = Ask {
+        word: Some("merge".to_string()),
+        id: 7,
+        inner: Some("keep".to_string()),
+        fat: Some(Choice::Rename),
+    };
     let policy = ask.policy(Some(question_for(7, &[&trip], &to)), &to);
     let (ok, failed, _, errors, _, _, _, _) = transfer(false, &[&trip], &to, policy);
     assert_eq!((ok, failed), (1, 0), "{errors:?}");
     assert_eq!(text(&to.join("trip/clip_ x.mp4")), "inside");
     assert_eq!(text(&to.join("trip/sub_ a/b_.txt")), "deeper");
-    assert_eq!(text(&to.join("trip/ok.txt")), "there", "the name both sides hold takes the second card's answer");
-    assert!(to.join("trip/clip: x.mp4").symlink_metadata().is_err(), "no raw name landed");
+    assert_eq!(
+        text(&to.join("trip/ok.txt")),
+        "there",
+        "the name both sides hold takes the second card's answer"
+    );
+    assert!(
+        to.join("trip/clip: x.mp4").symlink_metadata().is_err(),
+        "no raw name landed"
+    );
 }
 
 // The next question a thread asked, landed on ops the way the loop does, and the line it wrote.
 fn next_line(ops: &mut Ops, rx: &Receiver<OpMsg>) -> String {
     loop {
-        let msg = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("a question answer");
+        let msg = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("a question answer");
         if matches!(msg, OpMsg::Asked { .. }) {
             let mut out = Vec::new();
             crate::backend::opsdispatch::report_op(&mut out, ops, msg);
@@ -69,19 +90,46 @@ fn a_renamed_name_that_meets_an_existing_one_gets_the_second_cards_question() {
     let _stood = StoodFat::at(&to, &[("clip: x.mp4", EINVAL)]);
     let (tx, rx) = channel();
     let mut ops = Ops::new(tx);
-    let (db, icons) = (Arc::new(crate::backend::mime::Db::load()), Arc::new(crate::backend::icons::Names::load()));
+    let (db, icons) = (
+        Arc::new(crate::backend::mime::Db::load()),
+        Arc::new(crate::backend::icons::Names::load()),
+    );
     let dest = to.to_string_lossy().to_string();
-    crate::backend::collide::ask_beside(&mut ops, 7, 0, owned(&[&trip]), &dest, Some(Choice::Rename), (&db, &icons));
+    crate::backend::collide::ask_beside(
+        &mut ops,
+        7,
+        0,
+        owned(&[&trip]),
+        &dest,
+        Some(Choice::Rename),
+        (&db, &icons),
+    );
     next_line(&mut ops, &rx);
     ask_beside(&mut ops, 7, 0, owned(&[&trip]), &dest, &db, &icons);
     let line = next_line(&mut ops, &rx);
-    assert!(line.contains(r#""total":1,"names":[{"n":"clip_ x.mp4""#), "the renamed name meets the one there: {line}");
-    let ask = Ask { word: Some("merge".to_string()), id: 7, inner: Some("keep".to_string()), fat: Some(Choice::Rename) };
+    assert!(
+        line.contains(r#""total":1,"names":[{"n":"clip_ x.mp4""#),
+        "the renamed name meets the one there: {line}"
+    );
+    let ask = Ask {
+        word: Some("merge".to_string()),
+        id: 7,
+        inner: Some("keep".to_string()),
+        fat: Some(Choice::Rename),
+    };
     let policy = ask.policy(ops.question.take(), &to);
     let (ok, failed, _, errors, _, _, kept, _) = transfer(false, &[&trip], &to, policy);
     assert_eq!((ok, failed, kept), (1, 0, 1), "{errors:?}");
-    assert_eq!(text(&to.join("trip/clip_ x.mp4")), "there", "the name there is kept");
-    assert_eq!(std::fs::read_dir(to.join("trip")).unwrap().count(), 2, "the second card's Keep both landed the other beside it");
+    assert_eq!(
+        text(&to.join("trip/clip_ x.mp4")),
+        "there",
+        "the name there is kept"
+    );
+    assert_eq!(
+        std::fs::read_dir(to.join("trip")).unwrap().count(),
+        2,
+        "the second card's Keep both landed the other beside it"
+    );
 }
 
 // Sample input: trip merges into to/trip while a.txt and A.txt take one name in a folding to, which the first card asked about.
@@ -96,13 +144,23 @@ fn the_merge_card_keeps_the_twins_the_first_card_asked_about() {
     crate::backend::fatnames::casefold::test_stand_folding(&to, true);
     let (tx, rx) = channel();
     let mut ops = Ops::new(tx);
-    let (db, icons) = (Arc::new(crate::backend::mime::Db::load()), Arc::new(crate::backend::icons::Names::load()));
-    let (dest, paths) = (to.to_string_lossy().to_string(), owned(&[&trip, &lower, &upper]));
+    let (db, icons) = (
+        Arc::new(crate::backend::mime::Db::load()),
+        Arc::new(crate::backend::icons::Names::load()),
+    );
+    let (dest, paths) = (
+        to.to_string_lossy().to_string(),
+        owned(&[&trip, &lower, &upper]),
+    );
     crate::backend::collide::ask_beside(&mut ops, 9, 0, paths.clone(), &dest, None, (&db, &icons));
     next_line(&mut ops, &rx);
     ask_beside(&mut ops, 9, 0, paths, &dest, &db, &icons);
     next_line(&mut ops, &rx);
     crate::backend::fatnames::casefold::test_stand_folding(&to, false);
     let question = ops.question.take().expect("the merge card's question");
-    assert_eq!(question.twins.iter().collect::<Vec<_>>(), vec![&upper], "the merge card answers the twin too");
+    assert_eq!(
+        question.twins.iter().collect::<Vec<_>>(),
+        vec![&upper],
+        "the merge card answers the twin too"
+    );
 }

@@ -117,17 +117,27 @@ fn status_reader(fd: OwnedFd, out: Arc<AtomicI32>) {
 }
 
 // Sample argv: ["prlimit","bwrap","--json-status-fd","7",...] with STATUS_FD open.
-pub fn spawn_jailed(full: &[String], setup: impl FnOnce(&mut std::process::Command)) -> std::io::Result<Jailed> {
+pub fn spawn_jailed(
+    full: &[String],
+    setup: impl FnOnce(&mut std::process::Command),
+) -> std::io::Result<Jailed> {
     if full.is_empty() {
         return Err(std::io::Error::other("empty jail argv"));
     }
     let launcher = launcher_path(&full[0])?;
     // Our prlimit wrappers attach limit values to their flags; the first non-option is the launcher.
     let nested = if std::path::Path::new(&full[0]).file_name()
-        == Some(std::ffi::OsStr::new(crate::backend::sandbox::PRLIMIT)) {
-        full.iter().enumerate().skip(1).find(|(_, arg)| !arg.starts_with('-'))
-            .map(|(at, program)| launcher_path(program).map(|path| (at, path))).transpose()?
-    } else { None };
+        == Some(std::ffi::OsStr::new(crate::backend::sandbox::PRLIMIT))
+    {
+        full.iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, arg)| !arg.starts_with('-'))
+            .map(|(at, program)| launcher_path(program).map(|path| (at, path)))
+            .transpose()?
+    } else {
+        None
+    };
     let mut fds = [0, 0];
     if unsafe { pipe2(fds.as_mut_ptr(), O_CLOEXEC) } != 0 {
         return Err(std::io::Error::last_os_error());
@@ -176,11 +186,19 @@ pub fn spawn_jailed(full: &[String], setup: impl FnOnce(&mut std::process::Comma
         .spawn(move || status_reader(read_fd, reader_pid))
         .is_err()
     {
-        let mut jailed = Jailed { child, sandbox_pid: pid };
+        let mut jailed = Jailed {
+            child,
+            sandbox_pid: pid,
+        };
         kill_tree(&mut jailed);
-        return Err(std::io::Error::other("the jail status reader could not start"));
+        return Err(std::io::Error::other(
+            "the jail status reader could not start",
+        ));
     }
-    Ok(Jailed { child, sandbox_pid: pid })
+    Ok(Jailed {
+        child,
+        sandbox_pid: pid,
+    })
 }
 
 fn launcher_path(program: &str) -> std::io::Result<std::path::PathBuf> {

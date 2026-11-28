@@ -1,10 +1,10 @@
 // Rename work and ordered journal publication never wait on the request dispatcher.
-use flea::bytename::ExactText as _;
 use super::opsdispatch::{forget_pending, Ops, SlowClaim};
 use super::opsreq::{renamed_line, OpMsg};
 use super::proto::error_line;
 use super::undo::{Entry, Journal, Step};
 use crate::error::FleaError;
+use flea::bytename::ExactText as _;
 use std::io::Write;
 use std::path::PathBuf;
 use std::time::Duration;

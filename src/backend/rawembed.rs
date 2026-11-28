@@ -165,7 +165,8 @@ fn sof_first(r: &mut BufReader<std::io::Take<&mut File>>) -> Option<(u8, u32, u3
 // A candidate is valid only if its first frame is Huffman-coded (SOF0, SOF1, SOF2); SOF3 and the arithmetic frames hold raw sensor data.
 pub(crate) fn preview_dims(ctx: &mut Ctx, off: u64, len: u64) -> Option<(u32, u32)> {
     // A span running past the end of the file is a cut file, not a preview.
-    if len < 20 || ctx.sof_left == 0 || !matches!(off.checked_add(len), Some(end) if end <= ctx.len) {
+    if len < 20 || ctx.sof_left == 0 || !matches!(off.checked_add(len), Some(end) if end <= ctx.len)
+    {
         return None;
     }
     let span = len.min(JPEG_PREFIX).min(ctx.sof_left as u64);
@@ -241,11 +242,11 @@ pub fn inspect(path: &Path) -> Option<(Option<Preview>, RawFacts)> {
 }
 
 #[cfg(test)]
-#[path = "rawembed_tests.rs"]
-mod tests;
+#[path = "rawhard_tests.rs"]
+mod hard_tests;
 #[cfg(test)]
 #[path = "rawshape_tests.rs"]
 mod shape_tests;
 #[cfg(test)]
-#[path = "rawhard_tests.rs"]
-mod hard_tests;
+#[path = "rawembed_tests.rs"]
+mod tests;

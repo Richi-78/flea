@@ -1,6 +1,9 @@
 //! The DEVICES half of the rail: one lsblk listing turned into disk and volume rows.
-use super::lsblk::{bytes, children, device_path, has, is_true, mount_of, mountpoints, parse_hex, parse_nodes, raw_name, text};
 use super::encrypted::is_container;
+use super::lsblk::{
+    bytes, children, device_path, has, is_true, mount_of, mountpoints, parse_hex, parse_nodes,
+    raw_name, text,
+};
 use super::{Group, Kind, RailEntry};
 use crate::jsondoc::Json;
 
@@ -15,7 +18,9 @@ pub const LSBLK_ARGV: &[&str] = &[
 
 /// One disk row for the disk carrying /, then a volume row per browsable volume; an unparsable body is no rows.
 pub fn parse_devices(body: &str, unmounted: bool) -> Vec<RailEntry> {
-    let Some(nodes) = parse_nodes(body) else { return Vec::new() };
+    let Some(nodes) = parse_nodes(body) else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     if let Some(system) = nodes.iter().find(|n| has(n, "name") && holds_root(n)) {
         out.push(RailEntry {
@@ -34,7 +39,12 @@ pub fn parse_devices(body: &str, unmounted: bool) -> Vec<RailEntry> {
         if !has(node, "name") || is_pseudo(node) {
             continue;
         }
-        let walk = Walk { unmounted, removable_disk: unpluggable(node), holder: "", under_loop: false };
+        let walk = Walk {
+            unmounted,
+            removable_disk: unpluggable(node),
+            holder: "",
+            under_loop: false,
+        };
         collect_volumes(std::slice::from_ref(node), "", false, &mut out, &walk);
     }
     dedupe(out)
@@ -62,17 +72,38 @@ struct Walk<'a> {
     under_loop: bool,
 }
 
-fn collect_volumes(nodes: &[Json], model: &str, unplugs: bool, out: &mut Vec<RailEntry>, walk: &Walk) {
+fn collect_volumes(
+    nodes: &[Json],
+    model: &str,
+    unplugs: bool,
+    out: &mut Vec<RailEntry>,
+    walk: &Walk,
+) {
     for n in nodes {
         let kids = children(n);
-        let own = if has(n, "model") { text(n, "model") } else { model.to_string() };
+        let own = if has(n, "model") {
+            text(n, "model")
+        } else {
+            model.to_string()
+        };
         let pulls = unpluggable(n) || (unplugs && text(n, "type") == "part");
         let loop_here = walk.under_loop || text(n, "name").starts_with("loop");
         let mounted = !mount_of(n).is_empty();
         let windows_data = text(n, "fstype").to_lowercase() == "ntfs";
-        let wanted = pulls || mounted || ((walk.unmounted || windows_data) && browsable(n) && !loop_here) || is_locked_node(n);
-        if has(n, "name") && (kids.is_empty() || mounted) && !hidden(n) && !holds_root(n) && wanted {
-            out.push(volume_row(n, &own, pulls, walk.removable_disk, walk.holder, loop_here));
+        let wanted = pulls
+            || mounted
+            || ((walk.unmounted || windows_data) && browsable(n) && !loop_here)
+            || is_locked_node(n);
+        if has(n, "name") && (kids.is_empty() || mounted) && !hidden(n) && !holds_root(n) && wanted
+        {
+            out.push(volume_row(
+                n,
+                &own,
+                pulls,
+                walk.removable_disk,
+                walk.holder,
+                loop_here,
+            ));
         }
         let holder = container_name(n);
         let next = Walk {
@@ -97,7 +128,9 @@ pub fn hidden(n: &Json) -> bool {
     if is_container(&fs) {
         return false;
     }
-    (is_firmware_part(n) && !is_isohybrid_keep(n)) || is_recovery_label(n) || is_system_mount_only(n)
+    (is_firmware_part(n) && !is_isohybrid_keep(n))
+        || is_recovery_label(n)
+        || is_system_mount_only(n)
 }
 
 fn is_firmware_part(n: &Json) -> bool {
@@ -123,8 +156,8 @@ const GPT_HIDDEN: &[&str] = &[
 ];
 
 const MBR_HIDDEN: &[i64] = &[
-    0x0, 0x5, 0xf, 0x85, 0x11, 0x12, 0x14, 0x16, 0x17, 0x1b, 0x1c, 0x1e, 0x27, 0x3d, 0x84, 0x8d, 0x8e, 0x90, 0x91,
-    0x92, 0x93, 0x97, 0x98, 0x9a, 0x9b, 0xab, 0xbb, 0xc2, 0xc3, 0xdd, 0xef, 0xfd,
+    0x0, 0x5, 0xf, 0x85, 0x11, 0x12, 0x14, 0x16, 0x17, 0x1b, 0x1c, 0x1e, 0x27, 0x3d, 0x84, 0x8d,
+    0x8e, 0x90, 0x91, 0x92, 0x93, 0x97, 0x98, 0x9a, 0x9b, 0xab, 0xbb, 0xc2, 0xc3, 0xdd, 0xef, 0xfd,
 ];
 
 fn is_isohybrid_keep(n: &Json) -> bool {
@@ -144,8 +177,21 @@ fn is_isohybrid_keep(n: &Json) -> bool {
 }
 
 const RECOVERY_LABELS: &[&str] = &[
-    "Recovery", "RECOVERY", "Lenovo_Recovery", "HP_RECOVERY", "Recovery_Partition", "DellUtility", "DellRestore",
-    "IBM_SERVICE", "SERVICEV001", "SERVICEV002", "SYSTEM_RESERVED", "System_Reserved", "WINRE_DRV", "DIAGS", "IntelRST",
+    "Recovery",
+    "RECOVERY",
+    "Lenovo_Recovery",
+    "HP_RECOVERY",
+    "Recovery_Partition",
+    "DellUtility",
+    "DellRestore",
+    "IBM_SERVICE",
+    "SERVICEV001",
+    "SERVICEV002",
+    "SYSTEM_RESERVED",
+    "System_Reserved",
+    "WINRE_DRV",
+    "DIAGS",
+    "IntelRST",
 ];
 
 fn is_recovery_label(n: &Json) -> bool {
@@ -156,15 +202,50 @@ fn is_recovery_label(n: &Json) -> bool {
 
 /// Every real mountpoint is a system path, and there is at least one.
 pub fn is_system_mount_only(n: &Json) -> bool {
-    let points: Vec<String> = mountpoints(n).into_iter().filter(|p| p.starts_with('/')).collect();
+    let points: Vec<String> = mountpoints(n)
+        .into_iter()
+        .filter(|p| p.starts_with('/'))
+        .collect();
     !points.is_empty() && points.iter().all(|p| is_system_path(p))
 }
 
 const SYSTEM_EXACT: &[&str] = &[
-    "/bin", "/boot", "/compat/linux/proc", "/compat/linux/sys", "/etc", "/home", "/lib", "/lib64", "/libexec",
-    "/live/cow", "/live/image", "/media", "/mnt", "/net", "/opt", "/rescue", "/root", "/run", "/sbin", "/srv", "/tmp",
-    "/usr", "/usr/X11R6", "/usr/local", "/usr/obj", "/usr/ports", "/usr/src", "/usr/xobj", "/var", "/var/crash",
-    "/var/local", "/var/log", "/var/log/audit", "/var/mail", "/var/run", "/var/tmp",
+    "/bin",
+    "/boot",
+    "/compat/linux/proc",
+    "/compat/linux/sys",
+    "/etc",
+    "/home",
+    "/lib",
+    "/lib64",
+    "/libexec",
+    "/live/cow",
+    "/live/image",
+    "/media",
+    "/mnt",
+    "/net",
+    "/opt",
+    "/rescue",
+    "/root",
+    "/run",
+    "/sbin",
+    "/srv",
+    "/tmp",
+    "/usr",
+    "/usr/X11R6",
+    "/usr/local",
+    "/usr/obj",
+    "/usr/ports",
+    "/usr/src",
+    "/usr/xobj",
+    "/var",
+    "/var/crash",
+    "/var/local",
+    "/var/log",
+    "/var/log/audit",
+    "/var/mail",
+    "/var/run",
+    "/var/tmp",
 ];
 
 /// glib's system path list: exact names, a hidden segment, or anything under /dev, /proc and /sys.
@@ -172,7 +253,10 @@ pub fn is_system_path(p: &str) -> bool {
     if p == "/" || p.contains("/.") || p == "/dev" || p == "/proc" || p == "/sys" {
         return true;
     }
-    p.starts_with("/dev/") || p.starts_with("/proc/") || p.starts_with("/sys/") || SYSTEM_EXACT.contains(&p)
+    p.starts_with("/dev/")
+        || p.starts_with("/proc/")
+        || p.starts_with("/sys/")
+        || SYSTEM_EXACT.contains(&p)
 }
 
 /// One row per device path and per btrfs uuid; a mounted duplicate replaces an unmounted one in place.
@@ -180,8 +264,13 @@ pub fn dedupe(rows: Vec<RailEntry>) -> Vec<RailEntry> {
     let mut head: Vec<RailEntry> = Vec::new();
     let mut at: Vec<(String, usize)> = Vec::new();
     let mut by_uuid: Vec<(String, usize)> = Vec::new();
-    let find = |list: &Vec<(String, usize)>, key: &str| list.iter().find(|(k, _)| k == key).map(|(_, i)| *i);
-    let set = |list: &mut Vec<(String, usize)>, key: &str, index: usize| match list.iter_mut().find(|(k, _)| k == key) {
+    let find = |list: &Vec<(String, usize)>, key: &str| {
+        list.iter().find(|(k, _)| k == key).map(|(_, i)| *i)
+    };
+    let set = |list: &mut Vec<(String, usize)>, key: &str, index: usize| match list
+        .iter_mut()
+        .find(|(k, _)| k == key)
+    {
         Some(slot) => slot.1 = index,
         None => list.push((key.to_string(), index)),
     };
@@ -243,7 +332,14 @@ pub fn container_name(n: &Json) -> String {
     String::new()
 }
 
-fn volume_row(n: &Json, model: &str, unplugs: bool, removable_disk: bool, holder: &str, loop_device: bool) -> RailEntry {
+fn volume_row(
+    n: &Json,
+    model: &str,
+    unplugs: bool,
+    removable_disk: bool,
+    holder: &str,
+    loop_device: bool,
+) -> RailEntry {
     let path = mount_of(n);
     let crypt = text(n, "type") == "crypt";
     let label = if crypt && !holder.is_empty() {
@@ -256,7 +352,11 @@ fn volume_row(n: &Json, model: &str, unplugs: bool, removable_disk: bool, holder
         raw_name(n)
     };
     let fstype = text(n, "fstype");
-    let uuid = if fstype.to_lowercase() == "btrfs" && has(n, "uuid") { text(n, "uuid") } else { String::new() };
+    let uuid = if fstype.to_lowercase() == "btrfs" && has(n, "uuid") {
+        text(n, "uuid")
+    } else {
+        String::new()
+    };
     RailEntry {
         kind: Kind::Volume,
         group: Group::Device,
@@ -281,5 +381,9 @@ fn volume_row(n: &Json, model: &str, unplugs: bool, removable_disk: bool, holder
 /// The machine's row reads the hostname alone; the kernel name stays for a box with none.
 pub fn host_label(fallback: &str, hostname_file: &str) -> String {
     let host = hostname_file.trim();
-    if host.is_empty() { fallback.to_string() } else { host.to_string() }
+    if host.is_empty() {
+        fallback.to_string()
+    } else {
+        host.to_string()
+    }
 }

@@ -1,7 +1,7 @@
 use super::*;
-use std::path::Path;
 use crate::backend::{gitfixture::Fixture, gitstatus};
 use crate::json::{field_bool, field_str, field_usize};
+use std::path::Path;
 
 fn ask(session: &mut Session, command: &str, d: &Fixture, extra: &str) -> String {
     session.answer(&format!(

@@ -24,7 +24,10 @@ pub fn truthy(value: &Json) -> bool {
     match value {
         Json::Null => false,
         Json::Bool(b) => *b,
-        Json::Num(n) => n.parse::<f64>().map(|v| v != 0.0 && !v.is_nan()).unwrap_or(true),
+        Json::Num(n) => n
+            .parse::<f64>()
+            .map(|v| v != 0.0 && !v.is_nan())
+            .unwrap_or(true),
         Json::Str(s) => !s.is_empty(),
         Json::Arr(_) | Json::Obj(_) => true,
     }
@@ -47,7 +50,9 @@ pub fn children(node: &Json) -> &[Json] {
 
 /// Each mountpoint, a null one as "".
 pub fn mountpoints(node: &Json) -> Vec<String> {
-    let Some(points) = node.get("mountpoints").and_then(Json::as_array) else { return Vec::new() };
+    let Some(points) = node.get("mountpoints").and_then(Json::as_array) else {
+        return Vec::new();
+    };
     points
         .iter()
         .map(|p| match p {
@@ -62,7 +67,10 @@ pub fn mountpoints(node: &Json) -> Vec<String> {
 
 /// The first mountpoint that is a real path; swap and an unmounted volume answer "".
 pub fn mount_of(node: &Json) -> String {
-    mountpoints(node).into_iter().find(|p| p.starts_with('/')).unwrap_or_default()
+    mountpoints(node)
+        .into_iter()
+        .find(|p| p.starts_with('/'))
+        .unwrap_or_default()
 }
 
 /// lsblk's own PATH, else /dev/ and the kernel name.
@@ -87,7 +95,9 @@ pub fn raw_name(node: &Json) -> String {
 
 /// A capacity that is a safe non-negative integer, else absent.
 pub fn bytes(node: &Json) -> Option<u64> {
-    let Some(Json::Num(_)) = node.get("size") else { return None };
+    let Some(Json::Num(_)) = node.get("size") else {
+        return None;
+    };
     let value = node.get("size")?.as_f64()?;
     let safe = value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0;
     (safe && value >= 0.0).then_some(value as u64)
@@ -96,7 +106,12 @@ pub fn bytes(node: &Json) -> Option<u64> {
 /// The top-level nodes of a listing, or None when the body is not JSON at all.
 pub fn parse_nodes(body: &str) -> Option<Vec<Json>> {
     let tree = crate::jsondoc::parse(body).ok()?;
-    Some(tree.get("blockdevices").and_then(Json::as_array).map(<[Json]>::to_vec).unwrap_or_default())
+    Some(
+        tree.get("blockdevices")
+            .and_then(Json::as_array)
+            .map(<[Json]>::to_vec)
+            .unwrap_or_default(),
+    )
 }
 
 /// parseInt(text, 16): leading space, an optional sign and 0x, then hex digits; None when none lead.
@@ -107,7 +122,10 @@ pub fn parse_hex(text: &str) -> Option<i64> {
         Some(b'+') => (false, &trimmed[1..]),
         _ => (false, trimmed),
     };
-    let rest = rest.strip_prefix("0x").or_else(|| rest.strip_prefix("0X")).unwrap_or(rest);
+    let rest = rest
+        .strip_prefix("0x")
+        .or_else(|| rest.strip_prefix("0X"))
+        .unwrap_or(rest);
     let digits: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
     if digits.is_empty() {
         return None;

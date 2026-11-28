@@ -310,7 +310,7 @@ fn trash_font_an_unreadable_input_does_not_spend_the_patient_retry() {
     let fixture = Fixture::new("trash-font-unreadable");
     // One byte past the input cap: the launch counts the file absent and every live read refuses it.
     fixture.write(
-        &fixture.path().join(".config/omarchy/shell.toml"),
+        &fixture.path().join("state/flea/theme/shell.toml"),
         vec![b'#'; INPUT_CAP + 1],
     );
     fixture.write(&fixture.path().join("expected"), "TRASH FONT Late Mono");

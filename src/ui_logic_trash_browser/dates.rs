@@ -82,12 +82,18 @@ pub fn parse_ms(text: &str) -> Option<i64> {
     let year = number(parts.next()?, 4)? as i64;
     let month = number(parts.next()?, 2)?;
     let day = number(parts.next()?, 2)?;
-    if parts.next().is_some() || !(1..=12).contains(&month) || day == 0 || day > days_in(year, month) {
+    if parts.next().is_some()
+        || !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in(year, month)
+    {
         return None;
     }
     let zone_at = rest.find(['Z', '+', '-']).unwrap_or(rest.len());
     let (clock, zone) = rest.split_at(zone_at);
-    let (clock, fraction) = clock.split_once('.').map_or((clock, None), |(c, f)| (c, Some(f)));
+    let (clock, fraction) = clock
+        .split_once('.')
+        .map_or((clock, None), |(c, f)| (c, Some(f)));
     let mut fields = clock.split(':');
     let hour = number(fields.next()?, 2)?;
     let minute = number(fields.next()?, 2)?;
@@ -96,7 +102,9 @@ pub fn parse_ms(text: &str) -> Option<i64> {
         return None;
     }
     let millis = match fraction {
-        Some(f) if !f.is_empty() && f.len() <= 9 && f.bytes().all(|b| b.is_ascii_digit()) => format!("{f:0<3}")[..3].parse::<i64>().ok()?,
+        Some(f) if !f.is_empty() && f.len() <= 9 && f.bytes().all(|b| b.is_ascii_digit()) => {
+            format!("{f:0<3}")[..3].parse::<i64>().ok()?
+        }
         Some(_) => return None,
         None => 0,
     };
@@ -123,7 +131,8 @@ pub fn parse_ms(text: &str) -> Option<i64> {
                     sign * (h * 3600 + m * 60)
                 }
             };
-            days_from_civil(year, month, day) * 86_400 + (hour * 3600 + minute * 60 + second) as i64 - offset
+            days_from_civil(year, month, day) * 86_400 + (hour * 3600 + minute * 60 + second) as i64
+                - offset
         }
     };
     Some(seconds * 1000 + millis)

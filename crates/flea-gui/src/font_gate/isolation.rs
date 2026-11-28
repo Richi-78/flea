@@ -24,12 +24,27 @@ pub(super) fn enter(test: &str, script: &str) -> bool {
     let helper = root.join("bin/fc-match");
     fixture.write(&helper, script);
     fixture.executable(&helper);
+    // The gate's premise is that only the faces it registers shape its runs. A host with Noto
+    // installed would otherwise resolve the About page's language labels through system fallback,
+    // whose face ids the recorder cannot map, and report a family failure the product never had.
+    let fonts = root.join("fonts");
+    fixture.mkdir(&fonts);
+    let fontconfig = root.join("fontconfig/fonts.conf");
+    fixture.write(
+        &fontconfig,
+        format!(
+            "<fontconfig><dir>{}</dir><cachedir>{}</cachedir></fontconfig>",
+            fonts.display(),
+            root.join("cache/fontconfig").display()
+        ),
+    );
     let output = Command::new("/usr/bin/setsid")
         .arg("-w")
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .env_clear()
         .env("FONT_GATE_ROOT", root)
+        .env("FONTCONFIG_FILE", &fontconfig)
         .env("HOME", root)
         .env("XDG_CONFIG_HOME", root.join("config"))
         .env("XDG_DATA_HOME", root.join("data"))

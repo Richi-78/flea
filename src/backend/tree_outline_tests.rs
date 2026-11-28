@@ -155,7 +155,10 @@ fn tree_outline_session_retains_nested_expansions_and_rejects_stale_rows() {
     state.listing = listed(&dir, &["A"], "").listing;
     outline::request(&mut state, &[1], None, true, None, 32).unwrap();
     outline::request(&mut state, &[0], None, false, None, 32).unwrap();
-    assert!(!state.outline.open.contains(&dir.join("A")), "a collapse closes the folder");
+    assert!(
+        !state.outline.open.contains(&dir.join("A")),
+        "a collapse closes the folder"
+    );
     assert!(state.outline.open.contains(&dir.join("A/full")));
     outline::request(&mut state, &[0], None, true, None, 32).unwrap();
     outline::request(&mut state, &[], None, false, Some(false), 32).unwrap();
@@ -164,7 +167,11 @@ fn tree_outline_session_retains_nested_expansions_and_rejects_stale_rows() {
     outline::request(&mut state, &[], None, false, Some(true), 32).unwrap();
     assert!(state.outline.list(&last).contains("A/full"));
     assert!(rowguard::refusal(r#"{"c":"outline","row":0,"listing":1}"#, 2).is_some());
-    assert!(rowguard::refusal(r#"{"c":"outline","rows":[0,1],"open":true,"anchor":0,"listing":1}"#, 2).is_some());
+    assert!(rowguard::refusal(
+        r#"{"c":"outline","rows":[0,1],"open":true,"anchor":0,"listing":1}"#,
+        2
+    )
+    .is_some());
 }
 
 #[test]
@@ -196,7 +203,9 @@ fn tree_outline_unreadable_child_stays_closed_and_the_listing_still_lands() {
     if readable {
         return;
     }
-    let names: Vec<_> = (0..done.listing.len()).map(|i| done.listing.name(i).to_owned()).collect();
+    let names: Vec<_> = (0..done.listing.len())
+        .map(|i| done.listing.name(i).to_owned())
+        .collect();
     assert_eq!(names, ["A", "B", "B/visible"]);
     assert!(!done.listing.outline_open.contains("A"));
     assert!(done.listing.outline_open.contains("B"));
@@ -294,9 +303,15 @@ fn tree_outline_refused_child_watch_is_detected_and_the_folder_still_opens() {
     assert_eq!(done.listing.outline_watches, [-1]);
     assert!(done.listing.outline_open.contains("A"));
     assert_eq!(done.listing.name(1), "A/inside");
-    assert!(crate::backend::outline::watch_refused(plain.as_raw_fd(), -1));
+    assert!(crate::backend::outline::watch_refused(
+        plain.as_raw_fd(),
+        -1
+    ));
     assert!(!crate::backend::outline::watch_refused(-1, -1));
-    assert!(!crate::backend::outline::watch_refused(plain.as_raw_fd(), 3));
+    assert!(!crate::backend::outline::watch_refused(
+        plain.as_raw_fd(),
+        3
+    ));
 }
 
 #[test]
@@ -310,16 +325,33 @@ fn tree_outline_size_sort_seeds_each_folder_size_at_its_outline_row() {
     dir.file("C/small", "x");
     let mut listing = listed(&dir, &["A"], "").listing;
     let line = r#"{"c":"sort","by":"size","desc":true}"#;
-    let (_, _, sized) = crate::backend::ordering::request(&mut listing, dir.path(), &Db::load(), line).unwrap();
-    assert_eq!(sized.len(), listing.len(), "one seed per row of the outline numbering");
-    let row = |name: &str| (0..listing.len()).find(|&r| listing.name(r) == name).unwrap();
+    let (_, _, sized) =
+        crate::backend::ordering::request(&mut listing, dir.path(), &Db::load(), line).unwrap();
+    assert_eq!(
+        sized.len(),
+        listing.len(),
+        "one seed per row of the outline numbering"
+    );
+    let row = |name: &str| {
+        (0..listing.len())
+            .find(|&r| listing.name(r) == name)
+            .unwrap()
+    };
     let size = |name: &str| sized[row(name)].unwrap().bytes;
-    assert!(size("A") > size("A/B") && size("A/B") > size("C"), "each folder's own walked size sits at its own row");
+    assert!(
+        size("A") > size("A/B") && size("A/B") > size("C"),
+        "each folder's own walked size sits at its own row"
+    );
 }
 
 #[test]
 fn tree_outline_requests_reach_the_list_parser_and_refusals_name_their_cause() {
-    use crate::backend::{dirsizeworker::Worker, outline, proto::{parse_request, Request}, state::State};
+    use crate::backend::{
+        dirsizeworker::Worker,
+        outline,
+        proto::{parse_request, Request},
+        state::State,
+    };
     let dir = TestDir::new("tree-outline-wire");
     dir.dir("A \"quoted\"");
     dir.file("f.txt", "f");
@@ -332,14 +364,29 @@ fn tree_outline_requests_reach_the_list_parser_and_refusals_name_their_cause() {
     let folder = dir.join("A \"quoted\"").to_string_lossy().into_owned();
     let opened = outline::request(&mut state, &[0], None, true, None, 32).unwrap();
     let line = state.outline.list(&opened);
-    let Request::List { path, first, .. } = parse_request(&line) else { panic!("not a list request: {line}") };
+    let Request::List { path, first, .. } = parse_request(&line) else {
+        panic!("not a list request: {line}")
+    };
     assert_eq!((path.as_str(), first), (base.as_str(), 32));
-    assert_eq!(crate::json::field_str_array(&line, "outlinePaths"), std::slice::from_ref(&folder));
+    assert_eq!(
+        crate::json::field_str_array(&line, "outlinePaths"),
+        std::slice::from_ref(&folder)
+    );
     assert_eq!(crate::json::field_str(&line, "select"), Some(folder));
     let toggled = outline::request(&mut state, &[], None, false, Some(false), 32).unwrap();
-    assert_eq!(crate::json::field_str(&toggled, "select"), None, "a view toggle carries no select from the last listing");
-    assert_eq!(outline::request(&mut state, &[1], None, true, None, 32), Err("row 1 is not a folder in this listing".into()));
-    assert_eq!(outline::request(&mut state, &[], None, false, None, 32), Err("an outline request names a row or enabled".into()));
+    assert_eq!(
+        crate::json::field_str(&toggled, "select"),
+        None,
+        "a view toggle carries no select from the last listing"
+    );
+    assert_eq!(
+        outline::request(&mut state, &[1], None, true, None, 32),
+        Err("row 1 is not a folder in this listing".into())
+    );
+    assert_eq!(
+        outline::request(&mut state, &[], None, false, None, 32),
+        Err("an outline request names a row or enabled".into())
+    );
 }
 
 #[test]
@@ -355,9 +402,16 @@ fn tree_outline_a_link_inside_an_open_folder_stays_a_link_through_a_sort() {
     let names: Vec<&str> = (0..listing.len()).map(|row| listing.name(row)).collect();
     let mut every = names.clone();
     every.sort();
-    assert_eq!((names[0], every), ("A", vec!["A", "A/link", "A/plain", "A/target"]), "rows keep their full names under their parent");
+    assert_eq!(
+        (names[0], every),
+        ("A", vec!["A", "A/link", "A/plain", "A/target"]),
+        "rows keep their full names under their parent"
+    );
     let link = names.iter().position(|&name| name == "A/link").unwrap();
-    assert!(listing.spans[link].is_symlink, "the copied row keeps the link bit through expand and the group sort");
+    assert!(
+        listing.spans[link].is_symlink,
+        "the copied row keeps the link bit through expand and the group sort"
+    );
     assert!(!listing.spans[names.iter().position(|&name| name == "A/plain").unwrap()].is_symlink);
 }
 

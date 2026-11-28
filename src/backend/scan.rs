@@ -14,7 +14,12 @@ pub fn scan(path: &str, hidden: bool) -> Result<(Listing, f64), FleaError> {
     if !super::gvfslist::is_gvfs(&flea::bytename::view(path)) {
         return scan_with(path, hidden, None, "gio");
     }
-    scan_with(path, hidden, crate::gvfsprefetch::env_prefetch(), &super::gvfslist::gio_bin())
+    scan_with(
+        path,
+        hidden,
+        crate::gvfsprefetch::env_prefetch(),
+        &super::gvfslist::gio_bin(),
+    )
 }
 
 // Split so a test can name the prefetch and the gio binary without touching this process's environment.
@@ -24,7 +29,13 @@ pub fn scan_with(
     prefetch: Option<crate::gvfsprefetch::Prefetch>,
     gio: &str,
 ) -> Result<(Listing, f64), FleaError> {
-    scan_in(path, hidden, prefetch, gio, &crate::gvfsprefetch::runtime_dir)
+    scan_in(
+        path,
+        hidden,
+        prefetch,
+        gio,
+        &crate::gvfsprefetch::runtime_dir,
+    )
 }
 
 // The runtime dir rides in as a getter, read only for a gvfs path, so a test names it too.
@@ -38,11 +49,15 @@ pub(crate) fn scan_in(
     // One prefix check: local and USB paths take exactly today's code past it.
     if super::gvfslist::is_gvfs(&flea::bytename::view(path)) {
         // The launcher's head start on this exact path; anything else takes today's gio path.
-        if let Some(found) = prefetch.as_ref().and_then(|p| crate::gvfsprefetch::adopt_matching_in(path, hidden, p, runtime().as_deref())) {
+        if let Some(found) = prefetch.as_ref().and_then(|p| {
+            crate::gvfsprefetch::adopt_matching_in(path, hidden, p, runtime().as_deref())
+        }) {
             return Ok(found);
         }
         // Any gio failure falls back to readdir unchanged and says nothing to the user.
-        if let Ok(found) = super::gvfslist::list_via_gio(path, hidden, gio, super::gvfslist::GIO_TIMEOUT) {
+        if let Ok(found) =
+            super::gvfslist::list_via_gio(path, hidden, gio, super::gvfslist::GIO_TIMEOUT)
+        {
             return Ok(found);
         }
     }
@@ -95,7 +110,11 @@ fn dir_from_dtype_resolved(dtype: u8, mode: Option<u32>) -> (bool, bool) {
 // Sample input: code 5 answers Err, code 0 answers Ok; scan_raw returns exactly this.
 fn finish_raw(code: c_int, path: &str) -> Result<(), FleaError> {
     if code != 0 {
-        return Err(from_io("scan", path, &std::io::Error::from_raw_os_error(code)));
+        return Err(from_io(
+            "scan",
+            path,
+            &std::io::Error::from_raw_os_error(code),
+        ));
     }
     Ok(())
 }
@@ -115,7 +134,12 @@ extern "C" {
     fn readdir(dir: *mut std::ffi::c_void) -> *mut Dirent;
     fn closedir(dir: *mut std::ffi::c_void) -> c_int;
     fn dirfd(dir: *mut std::ffi::c_void) -> c_int;
-    fn fstatat(dirfd: c_int, path: *const c_char, buf: *mut std::ffi::c_void, flags: c_int) -> c_int;
+    fn fstatat(
+        dirfd: c_int,
+        path: *const c_char,
+        buf: *mut std::ffi::c_void,
+        flags: c_int,
+    ) -> c_int;
     fn __errno_location() -> *mut c_int;
 }
 
@@ -126,10 +150,23 @@ fn stat_mode_at(fd: c_int, raw: &[u8]) -> Option<u32> {
     }
     let name = CString::new(raw).ok()?;
     let mut buf = [0u8; 512];
-    if unsafe { fstatat(fd, name.as_ptr(), buf.as_mut_ptr() as *mut std::ffi::c_void, AT_SYMLINK_NOFOLLOW) } != 0 {
+    if unsafe {
+        fstatat(
+            fd,
+            name.as_ptr(),
+            buf.as_mut_ptr() as *mut std::ffi::c_void,
+            AT_SYMLINK_NOFOLLOW,
+        )
+    } != 0
+    {
         return None;
     }
-    Some(u32::from_ne_bytes([buf[ST_MODE_OFF], buf[ST_MODE_OFF + 1], buf[ST_MODE_OFF + 2], buf[ST_MODE_OFF + 3]]))
+    Some(u32::from_ne_bytes([
+        buf[ST_MODE_OFF],
+        buf[ST_MODE_OFF + 1],
+        buf[ST_MODE_OFF + 2],
+        buf[ST_MODE_OFF + 3],
+    ]))
 }
 
 // Raw getdents with an fstatat fallback for typeless entries only, so xfs ftype=0 resolves before any order.
@@ -153,7 +190,9 @@ fn scan_raw(path: &str, hidden: bool, l: &mut Listing) -> Result<(), FleaError> 
     }
     let fd = unsafe { dirfd(dir) };
     // The held folder's device reaches window metadata even when the initial pass never needed its threading gate.
-    l.base_dev = fs::metadata(format!("/proc/self/fd/{fd}")).map(|meta| meta.dev()).unwrap_or(0);
+    l.base_dev = fs::metadata(format!("/proc/self/fd/{fd}"))
+        .map(|meta| meta.dev())
+        .unwrap_or(0);
     loop {
         unsafe { *__errno_location() = 0 };
         let entry = unsafe { readdir(dir) };
@@ -163,7 +202,14 @@ fn scan_raw(path: &str, hidden: bool, l: &mut Listing) -> Result<(), FleaError> 
             return finish_raw(code, path);
         }
         let dtype = unsafe { (*entry).dtype };
-        let bytes: Vec<u8> = unsafe { (*entry).name.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect() };
+        let bytes: Vec<u8> = unsafe {
+            (*entry)
+                .name
+                .iter()
+                .take_while(|&&b| b != 0)
+                .map(|&b| b as u8)
+                .collect()
+        };
         // A name that is not UTF-8 keeps its exact bytes in its text, so a row never names its lossy twin.
         let name = flea::bytename::name_text(&bytes);
         // readdir returns . and .. like any other entry, while ReadDir filters them.
@@ -266,9 +312,22 @@ mod tests {
         let mode = mode_of(locked.to_str().unwrap());
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert!(listed.is_err(), "a directory with no read bit cannot be listed");
-        assert_eq!(mode & 0o777, 0o300, "the stat answered the permission bits, got {:o}", mode);
-        assert_eq!(mode & 0o170000, 0o040000, "and the file-type bits say directory, got {:o}", mode);
+        assert!(
+            listed.is_err(),
+            "a directory with no read bit cannot be listed"
+        );
+        assert_eq!(
+            mode & 0o777,
+            0o300,
+            "the stat answered the permission bits, got {:o}",
+            mode
+        );
+        assert_eq!(
+            mode & 0o170000,
+            0o040000,
+            "and the file-type bits say directory, got {:o}",
+            mode
+        );
     }
 
     #[test]
@@ -284,32 +343,70 @@ mod tests {
         crate::backend::fsinfo::test_reset_statfs();
         let (l, _) = scan(d.path().to_str().unwrap(), false).unwrap();
         assert_eq!(l.len(), 1);
-        assert_eq!(crate::backend::fsinfo::statfs_calls(), 0, "the fsinfo answer never blocks a listing, so scan makes no statfs call");
+        assert_eq!(
+            crate::backend::fsinfo::statfs_calls(),
+            0,
+            "the fsinfo answer never blocks a listing, so scan makes no statfs call"
+        );
     }
 
     #[test]
     fn a_mid_read_error_fails_rather_than_a_short_success() {
         // Sample input: errno 5 answers Err, errno 0 answers Ok; scan_raw returns exactly this.
-        assert!(finish_raw(5, "d").is_err(), "EIO mid-readdir must fail, never a short listing as success");
-        assert!(finish_raw(0, "d").is_ok(), "a clean end of readdir is success");
+        assert!(
+            finish_raw(5, "d").is_err(),
+            "EIO mid-readdir must fail, never a short listing as success"
+        );
+        assert!(
+            finish_raw(0, "d").is_ok(),
+            "a clean end of readdir is success"
+        );
     }
 
     #[test]
     fn an_unknown_type_stays_a_dir_so_a_folder_is_never_a_file() {
-        assert_eq!(dir_from_dtype(DT_UNKNOWN), (true, false), "DT_UNKNOWN defaults to dir");
+        assert_eq!(
+            dir_from_dtype(DT_UNKNOWN),
+            (true, false),
+            "DT_UNKNOWN defaults to dir"
+        );
         assert_eq!(dir_from_dtype(DT_DIR), (true, false));
         assert_eq!(dir_from_dtype(DT_LNK), (false, true));
-        assert_eq!(dir_from_dtype(8), (false, false), "a regular d_type stays a file");
+        assert_eq!(
+            dir_from_dtype(8),
+            (false, false),
+            "a regular d_type stays a file"
+        );
     }
 
     #[test]
     fn a_typeless_file_resolves_before_any_order_is_built() {
         // Sample input: dtype 0 with a regular mode answers file, with a dir mode answers dir.
-        assert_eq!(dir_from_dtype_resolved(DT_UNKNOWN, Some(0o100644)), (false, false), "a typeless regular file is not a folder");
-        assert_eq!(dir_from_dtype_resolved(DT_UNKNOWN, Some(0o040755)), (true, false), "a typeless folder stays one");
-        assert_eq!(dir_from_dtype_resolved(DT_UNKNOWN, Some(0o120777)), (false, true), "a typeless link stays one");
-        assert_eq!(dir_from_dtype_resolved(DT_UNKNOWN, None), (true, false), "an unstattable entry keeps the dir default");
-        assert_eq!(dir_from_dtype_resolved(DT_DIR, Some(0o100644)), (true, false), "a typed dir never consults the mode");
+        assert_eq!(
+            dir_from_dtype_resolved(DT_UNKNOWN, Some(0o100644)),
+            (false, false),
+            "a typeless regular file is not a folder"
+        );
+        assert_eq!(
+            dir_from_dtype_resolved(DT_UNKNOWN, Some(0o040755)),
+            (true, false),
+            "a typeless folder stays one"
+        );
+        assert_eq!(
+            dir_from_dtype_resolved(DT_UNKNOWN, Some(0o120777)),
+            (false, true),
+            "a typeless link stays one"
+        );
+        assert_eq!(
+            dir_from_dtype_resolved(DT_UNKNOWN, None),
+            (true, false),
+            "an unstattable entry keeps the dir default"
+        );
+        assert_eq!(
+            dir_from_dtype_resolved(DT_DIR, Some(0o100644)),
+            (true, false),
+            "a typed dir never consults the mode"
+        );
     }
 
     #[test]
@@ -327,10 +424,22 @@ mod tests {
         let dir_mode = stat_mode_at(fd, b"sub");
         let gone_mode = stat_mode_at(fd, b"never-here.txt");
         unsafe { closedir(dir) };
-        assert_eq!(file_mode.map(|m| m & S_IFMT), Some(0o100000), "a file stats as a regular file");
-        assert_eq!(dir_mode.map(|m| m & S_IFMT), Some(S_IFDIR), "a folder stats as a directory");
+        assert_eq!(
+            file_mode.map(|m| m & S_IFMT),
+            Some(0o100000),
+            "a file stats as a regular file"
+        );
+        assert_eq!(
+            dir_mode.map(|m| m & S_IFMT),
+            Some(S_IFDIR),
+            "a folder stats as a directory"
+        );
         assert_eq!(gone_mode, None, "a vanished name stats as nothing");
-        assert_eq!(stat_mode_at(-1, b"f.txt"), None, "a dead descriptor stats as nothing");
+        assert_eq!(
+            stat_mode_at(-1, b"f.txt"),
+            None,
+            "a dead descriptor stats as nothing"
+        );
     }
 
     #[test]

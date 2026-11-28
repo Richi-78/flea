@@ -27,15 +27,25 @@ pub(super) struct UnmarkedDir<'a> {
 impl<'a> UnmarkedDir<'a> {
     pub(super) fn new(path: &'a Path) -> io::Result<Self> {
         if !path.is_absolute() || path.as_os_str().is_empty() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "a sandbox root must be absolute"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a sandbox root must be absolute",
+            ));
         }
         let dir = open_dir(path)?;
         let meta = dir.metadata()?;
-        Ok(Self { path, dir: Some(dir), identity: (meta.dev(), meta.ino()) })
+        Ok(Self {
+            path,
+            dir: Some(dir),
+            identity: (meta.dev(), meta.ino()),
+        })
     }
 
     pub(super) fn marker(&self) -> io::Result<File> {
-        let dir = self.dir.as_ref().expect("initialization holds its directory");
+        let dir = self
+            .dir
+            .as_ref()
+            .expect("initialization holds its directory");
         let flags = O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | crate::oflags::O_NOFOLLOW;
         let fd = unsafe { openat(dir.as_raw_fd(), MARKER_NAME.as_ptr(), flags, 0o666_u32) };
         if fd < 0 {
@@ -49,7 +59,9 @@ impl<'a> UnmarkedDir<'a> {
     }
 
     fn is_current(&self) -> bool {
-        self.path.symlink_metadata().is_ok_and(|meta| meta.is_dir() && (meta.dev(), meta.ino()) == self.identity)
+        self.path
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_dir() && (meta.dev(), meta.ino()) == self.identity)
     }
 }
 
@@ -68,7 +80,10 @@ impl Drop for UnmarkedDir<'_> {
         }
         // rmdir removes only an empty directory and POSIX has no descriptor-bound rmdir.
         if let Err(error) = std::fs::remove_dir(self.path) {
-            eprintln!("test sandbox initialization left a directory behind: {}: {error}", self.path.display());
+            eprintln!(
+                "test sandbox initialization left a directory behind: {}: {error}",
+                self.path.display()
+            );
         }
     }
 }

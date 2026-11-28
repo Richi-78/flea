@@ -19,10 +19,12 @@ pub(crate) fn reap_or_hand_off(child: &mut std::process::Child) {
     }
     let pid = child.id() as i32;
     // A failed spawn leaves the zombie until the process exits, which costs less than a pool thread held for good.
-    let _ = std::thread::Builder::new().name("flea-jail-reap".to_string()).spawn(move || {
-        hold_until_released(pid);
-        reap_pid(pid);
-    });
+    let _ = std::thread::Builder::new()
+        .name("flea-jail-reap".to_string())
+        .spawn(move || {
+            hold_until_released(pid);
+            reap_pid(pid);
+        });
 }
 
 // Whether the child is reaped or its status can no longer be read; a test hold answers no.
@@ -38,7 +40,8 @@ fn reap_pid(pid: i32) {
     let mut status = 0;
     loop {
         let answer = unsafe { waitpid(pid, &mut status, 0) };
-        if answer != -1 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+        if answer != -1 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+        {
             return;
         }
     }

@@ -61,9 +61,12 @@ fn u01_launch_survives_font_probe_and_input_faults() {
     let plain = base.join("plain");
     fixture.mkdir(&plain);
     let odd = base.join("odd");
-    fixture.mkdir(&odd.join(".config/omarchy/shell.toml"));
+    fixture.mkdir(&odd.join(".local/state/flea/theme/shell.toml"));
     let huge = base.join("huge");
-    fixture.write(&huge.join(".config/omarchy/shell.toml"), vec![b'#'; 70_000]);
+    fixture.write(
+        &huge.join(".local/state/flea/theme/shell.toml"),
+        vec![b'#'; 70_000],
+    );
     let slow = base.join("slow");
     helper(&fixture, &slow, "#!/bin/sh\nsleep 1\nprintf 'Slow Mono'\n");
     let slow_path = format!("{}:/usr/bin:/bin", slow.display());

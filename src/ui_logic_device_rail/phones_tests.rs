@@ -61,7 +61,12 @@ fn iphone() -> String {
 
 /// The menu's action ids in order with separators dropped, joined by commas as the JS checks did.
 fn action_ids(entry: &RailEntry) -> String {
-    rail_menu(entry).iter().filter_map(MenuRow::action).map(RailAction::id).collect::<Vec<_>>().join(",")
+    rail_menu(entry)
+        .iter()
+        .filter_map(MenuRow::action)
+        .map(RailAction::id)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[test]

@@ -35,7 +35,10 @@ pub struct Ask {
 impl Ask {
     // Sample input: {"c":"pasteimage","dest":"/home/gm/Pictures","name":"Pasted image 2026-09-23 at 10.14.32.png"}
     pub fn parse(line: &str) -> Ask {
-        Ask { dest: field_str(line, "dest").unwrap_or_default(), name: field_str(line, "name").unwrap_or_default() }
+        Ask {
+            dest: field_str(line, "dest").unwrap_or_default(),
+            name: field_str(line, "name").unwrap_or_default(),
+        }
     }
 }
 
@@ -51,7 +54,11 @@ pub fn start(out: &mut impl Write, ops: &mut super::opsdispatch::Ops, ask: &Ask)
     };
     // The loop checks the name's shape only; unique() stats the destination, so it runs on the paste thread.
     if !quick_name_ok(name) {
-        let e = op_err("pasteimage", name, "a name cannot be empty, . or .., or contain /.");
+        let e = op_err(
+            "pasteimage",
+            name,
+            "a name cannot be empty, . or .., or contain /.",
+        );
         writeln!(out, "{}", error_line(&e)).ok();
         out.flush().ok();
         return;
@@ -60,13 +67,26 @@ pub fn start(out: &mut impl Write, ops: &mut super::opsdispatch::Ops, ask: &Ask)
     let dest_owned = dest_path;
     let raw = name.to_string();
     std::thread::spawn(move || {
-        let (line, entry) = execute(&dest_owned, &raw, &["wl-paste".to_string(), "--type".to_string(), "image/png".to_string()]);
+        let (line, entry) = execute(
+            &dest_owned,
+            &raw,
+            &[
+                "wl-paste".to_string(),
+                "--type".to_string(),
+                "image/png".to_string(),
+            ],
+        );
         let _ = tx.send(OpMsg::Pasted { line, entry });
     });
 }
 
 // The reply lands on the loop: the entry journals beside the made line, so z undoes the file.
-pub fn land(out: &mut impl Write, ops: &mut super::opsdispatch::Ops, line: String, entry: Option<Entry>) {
+pub fn land(
+    out: &mut impl Write,
+    ops: &mut super::opsdispatch::Ops,
+    line: String,
+    entry: Option<Entry>,
+) {
     if let Some(entry) = entry {
         ops.journal.push(entry);
     }
@@ -119,7 +139,12 @@ fn execute(dest: &Path, name: &str, argv: &[String]) -> (String, Option<Entry>) 
     }
     let bytes = match read_paste(argv) {
         Ok(bytes) if !bytes.is_empty() => bytes,
-        Ok(_) => return (error_line_with_code(&op_err("pasteimage", name, EMPTY_MSG), EMPTY_CODE), None),
+        Ok(_) => {
+            return (
+                error_line_with_code(&op_err("pasteimage", name, EMPTY_MSG), EMPTY_CODE),
+                None,
+            )
+        }
         Err(e) => return fail(&e),
     };
     let Some(leaf) = valid_name(name, dest) else {
@@ -127,17 +152,28 @@ fn execute(dest: &Path, name: &str, argv: &[String]) -> (String, Option<Entry>) 
     };
     // Per paste, so two pastes in flight never share a temp and neither unlinks the other's.
     static PASTE_TMP_NEXT: AtomicUsize = AtomicUsize::new(0);
-    let tmp = dest.join(format!(".flea-paste-{}-{}.tmp", std::process::id(), PASTE_TMP_NEXT.fetch_add(1, Ordering::SeqCst)));
+    let tmp = dest.join(format!(
+        ".flea-paste-{}-{}.tmp",
+        std::process::id(),
+        PASTE_TMP_NEXT.fetch_add(1, Ordering::SeqCst)
+    ));
     let write = (|| -> Result<std::path::PathBuf, String> {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o666).open(&tmp)
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o666)
+            .open(&tmp)
             .map_err(|e| format!("could not write a temp file: {}", io_message(&e)))?;
-        file.write_all(&bytes).map_err(|e| format!("could not write a temp file: {}", io_message(&e)))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("could not write a temp file: {}", io_message(&e)))?;
         // A FAT destination has no hard links, so the temp moves into its name and never replaces one.
         let mut target = dest.join(&leaf);
         for _ in 0..PASTE_LAND_TRIES {
             match crate::backend::renamecompat::rename_noreplace(&tmp, &target) {
                 Ok(()) => return Ok(target),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => target = dest.join(unique(dest, &leaf)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    target = dest.join(unique(dest, &leaf))
+                }
                 Err(e) => return Err(format!("could not write {}: {}", leaf, io_message(&e))),
             }
         }
@@ -151,7 +187,13 @@ fn execute(dest: &Path, name: &str, argv: &[String]) -> (String, Option<Entry>) 
         }
     };
     let line = super::opsreq::made_line(true, &target.exact_text());
-    (line, Some(Entry { op: "paste".to_string(), steps: vec![Step::Created { path: target }] }))
+    (
+        line,
+        Some(Entry {
+            op: "paste".to_string(),
+            steps: vec![Step::Created { path: target }],
+        }),
+    )
 }
 
 // The clipboard's PNG bytes, or why there are none; the reader runs beside the reaper because a big image fills the pipe.
@@ -164,7 +206,8 @@ fn read_paste(argv: &[String]) -> Result<Vec<u8>, String> {
         .spawn()
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "nothing on this system could paste an image; wl-clipboard is not installed".to_string()
+                "nothing on this system could paste an image; wl-clipboard is not installed"
+                    .to_string()
             } else {
                 format!("the clipboard could not be read: {}", io_message(&e))
             }
@@ -188,7 +231,10 @@ fn read_paste(argv: &[String]) -> Result<Vec<u8>, String> {
     });
     let start = Instant::now();
     loop {
-        match child.try_wait().map_err(|e| format!("the clipboard could not be read: {}", io_message(&e)))? {
+        match child
+            .try_wait()
+            .map_err(|e| format!("the clipboard could not be read: {}", io_message(&e)))?
+        {
             Some(status) => {
                 let bytes = reader.join().unwrap_or_default();
                 // The size first: an image past the cap broke the reader and killed the pipe, so its status never succeeds.
@@ -231,7 +277,11 @@ mod tests {
         let d = TestDir::new("pasteimage-names");
         let dest = d.dir("dest");
         for bad in ["", ".", "..", "a/b", "a\0b"] {
-            assert!(valid_name(bad, &dest).is_none(), "{:?} is not a file name", bad);
+            assert!(
+                valid_name(bad, &dest).is_none(),
+                "{:?} is not a file name",
+                bad
+            );
         }
         assert!(valid_name("Pasted image 2026-09-23 at 10.14.32.png", &dest).is_some());
     }
@@ -255,12 +305,27 @@ mod tests {
         let escapes: String = png.iter().map(|b| format!("\\{:03o}", b)).collect();
         let script = format!("printf '{}'", escapes);
         let (line, entry) = execute(&dest, &leaf, &["sh".to_string(), "-c".to_string(), script]);
-        assert!(line.contains(r#""t":"made""#), "a paste answers made, got {}", line);
-        assert!(line.contains("Pasted image 2026-09-23 at 10.14.32.png"), "got {}", line);
+        assert!(
+            line.contains(r#""t":"made""#),
+            "a paste answers made, got {}",
+            line
+        );
+        assert!(
+            line.contains("Pasted image 2026-09-23 at 10.14.32.png"),
+            "got {}",
+            line
+        );
         assert_eq!(std::fs::read(dest.join(&leaf)).unwrap(), png);
         assert!(entry.is_some(), "a paste journals its file so z undoes it");
         // The per-paste temp is renamed away, so no .flea-paste- leftover stays behind.
-        assert!(std::fs::read_dir(&dest).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().starts_with(".flea-paste-")), "the temp is gone");
+        assert!(
+            std::fs::read_dir(&dest).unwrap().all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".flea-paste-")),
+            "the temp is gone"
+        );
     }
 
     #[test]
@@ -268,28 +333,58 @@ mod tests {
         let d = TestDir::new("pasteimage-empty");
         let dest = d.dir("dest");
         let (line, entry) = execute(&dest, "a.png", &["true".to_string()]);
-        assert!(line.contains(r#""code":"emptyclipboard""#), "the empty clipboard rides a code, got {}", line);
-        assert!(!line.contains("y copies"), "the sentence has one copy, in the UI: {}", line);
+        assert!(
+            line.contains(r#""code":"emptyclipboard""#),
+            "the empty clipboard rides a code, got {}",
+            line
+        );
+        assert!(
+            !line.contains("y copies"),
+            "the sentence has one copy, in the UI: {}",
+            line
+        );
         assert!(entry.is_none());
-        assert!(std::fs::symlink_metadata(dest.join("a.png")).is_err(), "nothing was written");
+        assert!(
+            std::fs::symlink_metadata(dest.join("a.png")).is_err(),
+            "nothing was written"
+        );
     }
 
     #[test]
     fn a_failing_tool_reads_as_the_empty_clipboard() {
         let d = TestDir::new("pasteimage-failing");
         let dest = d.dir("dest");
-        let argv = ["sh".to_string(), "-c".to_string(), "printf PNGDATA; exit 1".to_string()];
+        let argv = [
+            "sh".to_string(),
+            "-c".to_string(),
+            "printf PNGDATA; exit 1".to_string(),
+        ];
         let (line, entry) = execute(&dest, "a.png", &argv);
-        assert!(line.contains(r#""code":"emptyclipboard""#), "a non-zero exit rides the empty code even with bytes, got {}", line);
+        assert!(
+            line.contains(r#""code":"emptyclipboard""#),
+            "a non-zero exit rides the empty code even with bytes, got {}",
+            line
+        );
         assert!(entry.is_none());
-        assert!(std::fs::symlink_metadata(dest.join("a.png")).is_err(), "nothing was written");
+        assert!(
+            std::fs::symlink_metadata(dest.join("a.png")).is_err(),
+            "nothing was written"
+        );
     }
 
     #[test]
     fn a_missing_tool_names_itself() {
         let d = TestDir::new("pasteimage-notool");
         let dest = d.dir("dest");
-        let (line, _) = execute(&dest, "a.png", &["flea-definitely-not-a-program".to_string()]);
-        assert!(line.contains("wl-clipboard is not installed"), "got {}", line);
+        let (line, _) = execute(
+            &dest,
+            "a.png",
+            &["flea-definitely-not-a-program".to_string()],
+        );
+        assert!(
+            line.contains("wl-clipboard is not installed"),
+            "got {}",
+            line
+        );
     }
 }

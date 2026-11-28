@@ -81,7 +81,9 @@ impl TrashBrowser {
             Some((progress, cancellation)) => (cancellation, Some(progress)),
             None => (next, None),
         };
-        self.tx.send((line, cancellation, pending, body, job)).map_err(Box::new)
+        self.tx
+            .send((line, cancellation, pending, body, job))
+            .map_err(Box::new)
     }
 }
 
@@ -178,7 +180,11 @@ impl Progress {
         };
         let done = crate::backend::opsreq::transferdone_line(
             self.id,
-            crate::backend::opsreq::TransferCounts { ok, failed, skipped },
+            crate::backend::opsreq::TransferCounts {
+                ok,
+                failed,
+                skipped,
+            },
             cancelled,
             &[],
             false,
@@ -290,10 +296,8 @@ pub(super) fn delete_with(
                     .as_ref()
                     .map_err(|error| Refusal::said(error.clone()))
                     .and_then(|root| {
-                        let reviewed = item
-                            .backing
-                            .as_ref()
-                            .ok_or_else(|| unchecked(Op::Delete))?;
+                        let reviewed =
+                            item.backing.as_ref().ok_or_else(|| unchecked(Op::Delete))?;
                         let result = reviewed.delete_cancellable(root, cancel, || {
                             removed += 1;
                             progress(removed, Some(&item), false);

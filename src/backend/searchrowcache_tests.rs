@@ -1,40 +1,82 @@
 use super::*;
-use crate::backend::{aliases::Aliases, icons::Names, kind::Kinds, mime::Db, rows, tags, testdir::TestDir, thumbspec::Thumbnailers};
 use crate::backend::watch::{IN_IGNORED, IN_Q_OVERFLOW, IN_UNMOUNT};
+use crate::backend::{
+    aliases::Aliases, icons::Names, kind::Kinds, mime::Db, rows, tags, testdir::TestDir,
+    thumbspec::Thumbnailers,
+};
 use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 
 fn listing(names: &[&str]) -> Listing {
     let mut listing = Listing::new();
-    for name in names { listing.push(name, false); }
+    for name in names {
+        listing.push(name, false);
+    }
     listing
 }
 
 fn counts() -> (usize, usize) {
-    (super::super::meta::SEARCH_STAT_CALLS.with(|calls| calls.replace(0)), tags::SEARCH_TAG_CALLS.with(|calls| calls.replace(0)))
+    (
+        super::super::meta::SEARCH_STAT_CALLS.with(|calls| calls.replace(0)),
+        tags::SEARCH_TAG_CALLS.with(|calls| calls.replace(0)),
+    )
 }
 
-fn render(cache: &mut Cache, base: &Path, listing: &Listing, start: usize, count: usize, body: &str) -> String {
+fn render(
+    cache: &mut Cache,
+    base: &Path,
+    listing: &Listing,
+    start: usize,
+    count: usize,
+    body: &str,
+) -> String {
     let (metas, _) = cache.window(base, listing, start, count, body);
     let aliases = Aliases::load();
     let thumbs = Thumbnailers::load(&aliases);
-    rows::rows_line_cached(base, body, listing, &metas, crate::backend::rows::Window { start, ms: 0.0 }, crate::backend::rows::Services { mime: &Db::load(), icons: &Names::load(), aliases: &aliases, thumbs: &thumbs, kinds: &mut Kinds::new() }, cache)
+    rows::rows_line_cached(
+        base,
+        body,
+        listing,
+        &metas,
+        crate::backend::rows::Window { start, ms: 0.0 },
+        crate::backend::rows::Services {
+            mime: &Db::load(),
+            icons: &Names::load(),
+            aliases: &aliases,
+            thumbs: &thumbs,
+            kinds: &mut Kinds::new(),
+        },
+        cache,
+    )
 }
 
 #[test]
 fn search_row_cache_stats_each_row_and_reuses_only_fresh_intersecting_tags() {
     let d = TestDir::new("search-row-counts");
-    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] { d.file(name, name); }
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        d.file(name, name);
+    }
     let l = listing(&["a.txt", "b.txt", "c.txt", "d.txt"]);
     let mut cache = Cache::default();
     counts();
     render(&mut cache, d.path(), &l, 0, 3, "");
     assert_eq!(counts(), (6, 3));
     render(&mut cache, d.path(), &l, 1, 3, "");
-    assert_eq!(counts(), (4, 1), "two carried identities validate metadata and reuse tags");
+    assert_eq!(
+        counts(),
+        (4, 1),
+        "two carried identities validate metadata and reuse tags"
+    );
     assert_eq!(cache.entries.len(), 3);
-    assert!(!cache.entries.contains_key(&d.join("a.txt")), "scrolled-past identity is discarded");
+    assert!(
+        !cache.entries.contains_key(&d.join("a.txt")),
+        "scrolled-past identity is discarded"
+    );
     render(&mut cache, d.path(), &l, 0, 3, "");
-    assert_eq!(counts(), (4, 1), "returning to an evicted identity is a cold miss");
+    assert_eq!(
+        counts(),
+        (4, 1),
+        "returning to an evicted identity is a cold miss"
+    );
 }
 
 #[test]
@@ -67,7 +109,14 @@ fn search_row_cache_reindexes_kinds_and_preserves_every_fresh_row_field() {
     tags::restore(&d.join("a.txt"), &Some(b"Red,Blue".to_vec())).unwrap();
     let body = super::super::mountinfo::read_body();
     let mut cache = Cache::default();
-    render(&mut cache, d.path(), &listing(&["a.txt", "b.png"]), 0, 2, &body);
+    render(
+        &mut cache,
+        d.path(),
+        &listing(&["a.txt", "b.png"]),
+        0,
+        2,
+        &body,
+    );
     let reversed = listing(&["b.png", "a.txt"]);
     let warm = render(&mut cache, d.path(), &reversed, 0, 2, &body);
     let fresh = render(&mut Cache::default(), d.path(), &reversed, 0, 2, &body);
@@ -87,7 +136,12 @@ fn search_row_cache_invalidates_size_mode_mtime_tags_replacement_and_ancestor_mo
         match mutation {
             0 => std::fs::write(&file, "more bytes").unwrap(),
             1 => std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap(),
-            2 => std::fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(12345)).unwrap(),
+            2 => std::fs::File::options()
+                .write(true)
+                .open(&file)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(12345))
+                .unwrap(),
             3 => tags::restore(&file, &Some(b"Green".to_vec())).unwrap(),
             _ => d.replace_file(&file, "replacement"),
         }
@@ -101,7 +155,10 @@ fn search_row_cache_invalidates_size_mode_mtime_tags_replacement_and_ancestor_mo
     d.assert_contains(&d.join("moved"));
     std::fs::rename(d.join("parent"), d.join("moved")).unwrap();
     let (metas, _) = cache.window(d.path(), &l, 0, 1, "");
-    assert_eq!(metas[0].mode, 0, "moving an ancestor cannot retain the old path's facts");
+    assert_eq!(
+        metas[0].mode, 0,
+        "moving an ancestor cannot retain the old path's facts"
+    );
 }
 
 #[test]
@@ -118,7 +175,10 @@ fn search_row_cache_bypasses_symlinks_unwatched_remotes_and_failed_watches() {
     symlink("folder", d.join("link")).unwrap();
     assert!(cache.window(d.path(), &l, 0, 1, "").0[0].target_is_dir);
     assert!(cache.entries.is_empty());
-    let body = format!("1 0 0:45 / {} rw - nfs host:/share rw\n", d.path().display());
+    let body = format!(
+        "1 0 0:45 / {} rw - nfs host:/share rw\n",
+        d.path().display()
+    );
     let l = listing(&["file.txt"]);
     cache.window(d.path(), &l, 0, 1, &body);
     cache.window(d.path(), &l, 0, 1, &body);
@@ -136,13 +196,29 @@ fn search_row_cache_never_keeps_a_row_on_a_vm_share() {
     let d = TestDir::new("search-row-vmshare");
     d.file("file.txt", "a");
     let l = listing(&["file.txt"]);
-    let majmin = super::super::mountinfo::dev_majmin(std::fs::symlink_metadata(d.join("file.txt")).unwrap().dev());
-    let as_kind = |kind: &str| format!("1 0 {} / {} rw - {} share rw\n", majmin, d.path().display(), kind);
+    let majmin = super::super::mountinfo::dev_majmin(
+        std::fs::symlink_metadata(d.join("file.txt")).unwrap().dev(),
+    );
+    let as_kind = |kind: &str| {
+        format!(
+            "1 0 {} / {} rw - {} share rw\n",
+            majmin,
+            d.path().display(),
+            kind
+        )
+    };
     let mut cache = Cache::default();
-    for _ in 0..2 { cache.window(d.path(), &l, 0, 1, &as_kind("virtiofs")); }
-    assert!(cache.entries.is_empty(), "a row on a VM share reads cold on every ask");
+    for _ in 0..2 {
+        cache.window(d.path(), &l, 0, 1, &as_kind("virtiofs"));
+    }
+    assert!(
+        cache.entries.is_empty(),
+        "a row on a VM share reads cold on every ask"
+    );
     // Negative control: the same row on a local disk is kept by its second ask.
-    for _ in 0..2 { cache.window(d.path(), &l, 0, 1, &as_kind("ext4")); }
+    for _ in 0..2 {
+        cache.window(d.path(), &l, 0, 1, &as_kind("ext4"));
+    }
     assert_eq!(cache.entries.len(), 1, "a local row arms and is kept");
 }
 
@@ -150,7 +226,11 @@ fn search_row_cache_never_keeps_a_row_on_a_vm_share() {
 fn search_row_cache_is_bounded_and_clears_all_session_state() {
     let d = TestDir::new("search-row-bound");
     let mut l = Listing::new();
-    for i in 0..500 { let name = format!("a{i}.txt"); d.file(&name, "a"); l.push(&name, false); }
+    for i in 0..500 {
+        let name = format!("a{i}.txt");
+        d.file(&name, "a");
+        l.push(&name, false);
+    }
     let mut cache = Cache::default();
     // The first ask moves every row onto an empty set, so it reads cold; the same window asked again arms.
     cache.window(d.path(), &l, 0, 500, "");
@@ -172,7 +252,11 @@ fn search_row_cache_is_bounded_and_clears_all_session_state() {
 fn search_fb5_probe_rich_rows_latency() {
     let d = TestDir::new("search-row-latency");
     let mut l = Listing::new();
-    for i in 0..682 { let name = format!("source_{i:04}.rs"); d.file(&name, "fn main() {}\n"); l.push(&name, false); }
+    for i in 0..682 {
+        let name = format!("source_{i:04}.rs");
+        d.file(&name, "fn main() {}\n");
+        l.push(&name, false);
+    }
     let body = super::super::mountinfo::read_body();
     let aliases = Aliases::load();
     let thumbs = Thumbnailers::load(&aliases);
@@ -185,17 +269,55 @@ fn search_fb5_probe_rich_rows_latency() {
         let mut misses = 0;
         let (mut stats, mut xattrs) = (0, 0);
         for iteration in 0..31 {
-            if label == "cold" { cache.clear(); }
-            let offset = if label == "intersecting" { (iteration % 2) * 100 } else { 0 };
+            if label == "cold" {
+                cache.clear();
+            }
+            let offset = if label == "intersecting" {
+                (iteration % 2) * 100
+            } else {
+                0
+            };
             counts();
             let start = std::time::Instant::now();
             let before = cache.misses;
             let _line = if label == "baseline" {
                 let (metas, _) = super::super::meta::stat_range(d.path(), &l, offset, 350);
-                rows::rows_line(d.path(), &l, &metas, crate::backend::rows::Window { start: offset, ms: 0.0 }, crate::backend::rows::Services { mime: &mime, icons: &icons, aliases: &aliases, thumbs: &thumbs, kinds: &mut kinds })
+                rows::rows_line(
+                    d.path(),
+                    &l,
+                    &metas,
+                    crate::backend::rows::Window {
+                        start: offset,
+                        ms: 0.0,
+                    },
+                    crate::backend::rows::Services {
+                        mime: &mime,
+                        icons: &icons,
+                        aliases: &aliases,
+                        thumbs: &thumbs,
+                        kinds: &mut kinds,
+                    },
+                )
             } else {
                 let (metas, _) = cache.window(d.path(), &l, offset, 350, &body);
-                rows::rows_line_cached(d.path(), &body, &l, &metas, crate::backend::rows::Window { start: offset, ms: 0.0 }, crate::backend::rows::Services { mime: &mime, icons: &icons, aliases: &aliases, thumbs: &thumbs, kinds: &mut kinds }, &mut cache)
+                rows::rows_line_cached(
+                    d.path(),
+                    &body,
+                    &l,
+                    &metas,
+                    crate::backend::rows::Window {
+                        start: offset,
+                        ms: 0.0,
+                    },
+                    crate::backend::rows::Services {
+                        mime: &mime,
+                        icons: &icons,
+                        aliases: &aliases,
+                        thumbs: &thumbs,
+                        kinds: &mut kinds,
+                    },
+                    &mut cache,
+                )
             };
             let elapsed = start.elapsed().as_secs_f64() * 1e6;
             let work = counts();
@@ -234,7 +356,10 @@ fn search_row_cache_overflow_lost_descriptor_and_payload_limit_fail_closed() {
 fn search_row_cache_directory_metadata_changes_when_a_child_is_created() {
     let root = TestDir::new("search-row-directory");
     let folder = root.dir("folder");
-    std::fs::File::open(&folder).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(12345)).unwrap();
+    std::fs::File::open(&folder)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(12345))
+        .unwrap();
     let mut l = Listing::new();
     l.push("folder", true);
     let mut cache = Cache::default();
@@ -243,8 +368,14 @@ fn search_row_cache_directory_metadata_changes_when_a_child_is_created() {
     root.file("folder/new.txt", "a");
     let next = cache.window(root.path(), &l, 0, 1, "").0;
     let fresh = super::super::meta::stat_range(root.path(), &l, 0, 1).0;
-    assert_eq!((next[0].size, next[0].mtime), (fresh[0].size, fresh[0].mtime));
-    assert_ne!(next[0].mtime, first[0].mtime, "a folder row must watch its own entries as well as its parent");
+    assert_eq!(
+        (next[0].size, next[0].mtime),
+        (fresh[0].size, fresh[0].mtime)
+    );
+    assert_ne!(
+        next[0].mtime, first[0].mtime,
+        "a folder row must watch its own entries as well as its parent"
+    );
 }
 
 #[test]
@@ -264,7 +395,10 @@ fn search_fix2_cache_invalidates_writes_through_an_unrequested_hard_link() {
     let cached = render(&mut cache, root.path(), &l, 0, 1, "");
     let fresh = render(&mut Cache::default(), root.path(), &l, 0, 1, "");
     eprintln!("BEFORE {before}\nCACHED {cached}\nFRESH {fresh}");
-    assert_eq!(cached, fresh, "a write through another hard link must invalidate cached facts");
+    assert_eq!(
+        cached, fresh,
+        "a write through another hard link must invalidate cached facts"
+    );
 }
 
 #[test]
@@ -285,11 +419,18 @@ fn search_fix2_new_hard_links_share_metadata_and_row_invalidation_across_windows
             0 => std::fs::write(&alias, "through alias").unwrap(),
             1 => std::fs::set_permissions(&alias, std::fs::Permissions::from_mode(0o700)).unwrap(),
             2 => tags::restore(&alias, &Some(b"Green".to_vec())).unwrap(),
-            _ => std::fs::File::options().write(true).open(&alias).unwrap()
-                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(12345)).unwrap(),
+            _ => std::fs::File::options()
+                .write(true)
+                .open(&alias)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(12345))
+                .unwrap(),
         }
         let cached = render(&mut cache, root.path(), &l, 0, 2, "");
         let fresh = render(&mut Cache::default(), root.path(), &l, 0, 2, "");
-        assert_eq!(cached, fresh, "alias mutation {mutation} must survive an inode-watch handoff");
+        assert_eq!(
+            cached, fresh,
+            "alias mutation {mutation} must survive an inode-watch handoff"
+        );
     }
 }

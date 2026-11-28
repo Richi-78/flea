@@ -25,7 +25,8 @@ pub fn home() -> Result<PathBuf, String> {
 }
 
 fn home_from(get: Get) -> Result<PathBuf, String> {
-    env_dir_from(get, "HOME").ok_or_else(|| "HOME is not set, so no per-user preference file can be found".to_string())
+    env_dir_from(get, "HOME")
+        .ok_or_else(|| "HOME is not set, so no per-user preference file can be found".to_string())
 }
 
 pub fn config_home() -> Result<PathBuf, String> {
@@ -66,9 +67,16 @@ fn data_dirs_from(get: Get) -> Vec<PathBuf> {
     if let Ok(h) = data_home_from(get) {
         dirs.push(h);
     }
-    let system = get("XDG_DATA_DIRS").and_then(|v| v.into_string().ok()).filter(|v| !v.is_empty());
+    let system = get("XDG_DATA_DIRS")
+        .and_then(|v| v.into_string().ok())
+        .filter(|v| !v.is_empty());
     let system = system.unwrap_or_else(|| "/usr/local/share:/usr/share".to_string());
-    dirs.extend(system.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
+    dirs.extend(
+        system
+            .split(':')
+            .filter(|d| !d.is_empty())
+            .map(PathBuf::from),
+    );
     dirs
 }
 
@@ -80,7 +88,10 @@ pub fn data_file(relative: &str) -> Option<PathBuf> {
 }
 
 fn data_file_from(get: Get, relative: &str) -> Option<PathBuf> {
-    data_dirs_from(get).into_iter().map(|d| d.join(relative)).find(|p| p.is_file())
+    data_dirs_from(get)
+        .into_iter()
+        .map(|d| d.join(relative))
+        .find(|p| p.is_file())
 }
 
 // A user's own state or config file, bounded and opened non-blocking, so a fifo or an endless file in its place is an error.
@@ -91,7 +102,8 @@ pub fn read_text(path: &Path, limit: u64) -> std::io::Result<String> {
 // The write AGENTS.md "Predictable path writes" describes: exclusive temp file at the original's own mode, then a rename.
 pub fn replace_file(path: &Path, text: &str) -> Result<(), String> {
     // Through the symlink a dotfiles manager may have put here, so the link survives and its target is what changes.
-    let real = fs::canonicalize(path).map_err(|e| format!("{} could not be resolved ({:?})", path.display(), e.kind()))?;
+    let real = fs::canonicalize(path)
+        .map_err(|e| format!("{} could not be resolved ({:?})", path.display(), e.kind()))?;
     let mode = fs::metadata(&real)
         .map_err(|e| format!("{} could not be read ({:?})", real.display(), e.kind()))?
         .permissions()
@@ -100,7 +112,14 @@ pub fn replace_file(path: &Path, text: &str) -> Result<(), String> {
     let tmp = PathBuf::from(format!("{}.{}.tmp", real.display(), std::process::id()));
     let _ = fs::remove_file(&tmp);
     let written = write_new(&tmp, mode, text).and_then(|()| {
-        fs::rename(&tmp, &real).map_err(|e| format!("{} could not replace {} ({:?})", tmp.display(), real.display(), e.kind()))
+        fs::rename(&tmp, &real).map_err(|e| {
+            format!(
+                "{} could not replace {} ({:?})",
+                tmp.display(),
+                real.display(),
+                e.kind()
+            )
+        })
     });
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -138,9 +157,15 @@ mod tests {
         let link = d.join("link.conf");
         std::os::unix::fs::symlink(&real, &link).expect("symlink");
         replace_file(&link, "new\n").expect("replace");
-        assert!(fs::symlink_metadata(&link).expect("link").file_type().is_symlink());
+        assert!(fs::symlink_metadata(&link)
+            .expect("link")
+            .file_type()
+            .is_symlink());
         assert_eq!(fs::read_to_string(&real).expect("real"), "new\n");
-        assert_eq!(fs::metadata(&real).expect("real").permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            fs::metadata(&real).expect("real").permissions().mode() & 0o777,
+            0o600
+        );
         // ls -A: the sandbox holds its marker, the file and the link, and no temp file.
         assert_eq!(fs::read_dir(d.path()).expect("dir").count(), 3);
     }
@@ -154,34 +179,77 @@ mod tests {
 
     // A getter over named values, so a test reads variables the real environment does not hold.
     fn named(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<std::ffi::OsString> {
-        let owned: Vec<(String, String)> = pairs.iter().map(|(key, value)| (key.to_string(), value.to_string())).collect();
-        move |name| owned.iter().find(|(key, _)| key == name).map(|(_, value)| std::ffi::OsString::from(value))
+        let owned: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        move |name| {
+            owned
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| std::ffi::OsString::from(value))
+        }
     }
 
     #[test]
     fn config_home_reads_a_non_empty_xdg_config_home_and_falls_back_to_home() {
-        let set = named(&[("XDG_CONFIG_HOME", "/tmp/flea-test-xdg"), ("HOME", "/flea-test/home")]);
-        assert_eq!(config_home_from(&set).expect("set"), PathBuf::from("/tmp/flea-test-xdg"));
+        let set = named(&[
+            ("XDG_CONFIG_HOME", "/tmp/flea-test-xdg"),
+            ("HOME", "/flea-test/home"),
+        ]);
+        assert_eq!(
+            config_home_from(&set).expect("set"),
+            PathBuf::from("/tmp/flea-test-xdg")
+        );
         let empty = named(&[("XDG_CONFIG_HOME", ""), ("HOME", "/flea-test/home")]);
-        assert_eq!(config_home_from(&empty).expect("fallback"), PathBuf::from("/flea-test/home/.config"));
-        assert!(config_home_from(&named(&[])).is_err(), "no HOME and no XDG_CONFIG_HOME names no directory");
+        assert_eq!(
+            config_home_from(&empty).expect("fallback"),
+            PathBuf::from("/flea-test/home/.config")
+        );
+        assert!(
+            config_home_from(&named(&[])).is_err(),
+            "no HOME and no XDG_CONFIG_HOME names no directory"
+        );
     }
 
     // A directory only one of the two install proofs searched is what put them out of step about one package.
     #[test]
     fn both_install_proofs_read_one_xdg_ladder() {
-        let both = named(&[("XDG_DATA_HOME", "/flea-test/data-home"), ("XDG_DATA_DIRS", "/flea-test/only"), ("HOME", "/flea-test/home")]);
+        let both = named(&[
+            ("XDG_DATA_HOME", "/flea-test/data-home"),
+            ("XDG_DATA_DIRS", "/flea-test/only"),
+            ("HOME", "/flea-test/home"),
+        ]);
         assert_eq!(
             data_dirs_from(&both),
-            vec![PathBuf::from("/flea-test/data-home"), PathBuf::from("/flea-test/only")]
+            vec![
+                PathBuf::from("/flea-test/data-home"),
+                PathBuf::from("/flea-test/only")
+            ]
         );
         // The first rung is its own function, because the D-Bus claim writes into exactly that one.
-        assert_eq!(data_home_from(&both).expect("set"), PathBuf::from("/flea-test/data-home"));
-        let no_home = named(&[("XDG_DATA_HOME", ""), ("XDG_DATA_DIRS", "/flea-test/only"), ("HOME", "/flea-test/home")]);
-        assert_eq!(data_home_from(&no_home).expect("fallback"), PathBuf::from("/flea-test/home/.local/share"));
-        assert_eq!(data_dirs_from(&no_home)[0], PathBuf::from("/flea-test/home/.local/share"));
+        assert_eq!(
+            data_home_from(&both).expect("set"),
+            PathBuf::from("/flea-test/data-home")
+        );
+        let no_home = named(&[
+            ("XDG_DATA_HOME", ""),
+            ("XDG_DATA_DIRS", "/flea-test/only"),
+            ("HOME", "/flea-test/home"),
+        ]);
+        assert_eq!(
+            data_home_from(&no_home).expect("fallback"),
+            PathBuf::from("/flea-test/home/.local/share")
+        );
+        assert_eq!(
+            data_dirs_from(&no_home)[0],
+            PathBuf::from("/flea-test/home/.local/share")
+        );
         // An empty variable is unset, and the default is where pacman puts the package's files.
-        let default_dirs = named(&[("XDG_DATA_HOME", "/flea-test/data-home"), ("XDG_DATA_DIRS", "")]);
+        let default_dirs = named(&[
+            ("XDG_DATA_HOME", "/flea-test/data-home"),
+            ("XDG_DATA_DIRS", ""),
+        ]);
         assert_eq!(
             data_dirs_from(&default_dirs),
             vec![
@@ -195,9 +263,15 @@ mod tests {
         let d = TestDir::new("data-file");
         let share = d.dir("share/applications");
         fs::write(share.join("flea.test"), "").expect("entry");
-        let (absent, dirs) = (d.join("absent").display().to_string(), d.join("share").display().to_string());
+        let (absent, dirs) = (
+            d.join("absent").display().to_string(),
+            d.join("share").display().to_string(),
+        );
         let found = named(&[("XDG_DATA_HOME", &absent), ("XDG_DATA_DIRS", &dirs)]);
-        assert_eq!(data_file_from(&found, "applications/flea.test"), Some(share.join("flea.test")));
+        assert_eq!(
+            data_file_from(&found, "applications/flea.test"),
+            Some(share.join("flea.test"))
+        );
         assert_eq!(data_file_from(&found, "applications/flea.missing"), None);
     }
 }

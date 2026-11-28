@@ -49,7 +49,11 @@ fn ensure_owned(dir: &Path, uid: u32) -> bool {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // Created owner-only, then re-read rather than trusted, so a planted symlink loses.
-            std::fs::DirBuilder::new().recursive(true).mode(MANIFEST_MODE).create(dir).is_ok()
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(MANIFEST_MODE)
+                .create(dir)
+                .is_ok()
                 && matches!(dir.symlink_metadata(), Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() && meta.uid() == uid)
         }
         Err(_) => false,
@@ -62,7 +66,9 @@ pub fn pick(candidates: &[PathBuf], forbid: &[u64], uid: u32) -> Result<PathBuf,
     qualifying_dirs(candidates, forbid, uid)
         .into_iter()
         .next()
-        .ok_or_else(|| "no runtime directory for the copy manifest stays off the copy filesystems".into())
+        .ok_or_else(|| {
+            "no runtime directory for the copy manifest stays off the copy filesystems".into()
+        })
 }
 
 // Every candidate that qualifies, in order, so a caller can try each one until it holds an anonymous file.

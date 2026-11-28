@@ -141,9 +141,9 @@ pub fn changed(state: &Json, operation: &Json) -> Result<Json, String> {
                     if label.trim().is_empty() {
                         return Err("A favorite name needs visible text.".into());
                     }
-                    let record = next[index]
-                        .as_object()
-                        .ok_or("This favorite is damaged and cannot be renamed. Remove it instead.")?;
+                    let record = next[index].as_object().ok_or(
+                        "This favorite is damaged and cannot be renamed. Remove it instead.",
+                    )?;
                     let mut record = record.to_vec();
                     if let Some(pair) = record.iter_mut().find(|(key, _)| key == "label") {
                         pair.1 = Json::Str(label.into());
@@ -194,7 +194,12 @@ fn same_place(held: &Json, path: &str) -> bool {
 
 fn resolved(path: &str) -> String {
     let home = crate::userfile::home().ok();
-    resolved_under(home.as_ref().map(|h| h.to_string_lossy().to_string()).as_deref(), path)
+    resolved_under(
+        home.as_ref()
+            .map(|h| h.to_string_lossy().to_string())
+            .as_deref(),
+        path,
+    )
 }
 
 // The rail's own spelling: with no home a tilde path stays as written rather than becoming another place.
@@ -205,7 +210,11 @@ fn resolved_under(home: Option<&str>, path: &str) -> String {
         _ => path.to_string(),
     };
     let trimmed = full.trim_end_matches('/');
-    if trimmed.is_empty() { full } else { trimmed.to_string() }
+    if trimmed.is_empty() {
+        full
+    } else {
+        trimmed.to_string()
+    }
 }
 
 fn valid_path(path: &str) -> bool {
@@ -281,7 +290,10 @@ mod tests {
                 jobs.push(scope.spawn(move || {
                     gate.wait();
                     store.transform(|state| {
-                        changed(state, &parse(r#"{"op":"add","record":{"label":"E","path":"/e"}}"#))
+                        changed(
+                            state,
+                            &parse(r#"{"op":"add","record":{"label":"E","path":"/e"}}"#),
+                        )
                     })
                 }));
             }
@@ -290,7 +302,15 @@ mod tests {
             }
         });
         assert_eq!(
-            store.read().get("places").unwrap().get("favourites").unwrap().as_array().unwrap().len(),
+            store
+                .read()
+                .get("places")
+                .unwrap()
+                .get("favourites")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
             5,
             "four threads adding one place left more than the one row it is"
         );
@@ -300,7 +320,10 @@ mod tests {
     #[test]
     fn a_place_already_saved_is_kept_once_and_the_rest_of_the_file_stands() {
         // The tilde is the rail's own spelling of home, so the two forms are one place.
-        let home = crate::userfile::home().unwrap_or_default().to_string_lossy().to_string();
+        let home = crate::userfile::home()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         let state = uistate::from_file(
             r#"{"hidden":true,"places":{"favourites":[{"label":"A","path":"/a"},17,{"label":"","path":"bad"}]}}"#,
         );
@@ -325,14 +348,23 @@ mod tests {
                 .unwrap()
                 .as_array()
                 .unwrap();
-            assert_eq!(rows, &held[..], "{} rewrote the list it should have left alone", operation);
+            assert_eq!(
+                rows,
+                &held[..],
+                "{} rewrote the list it should have left alone",
+                operation
+            );
             assert_eq!(next.get("hidden"), Some(&Json::Bool(true)));
         }
         let tilde = uistate::from_file(&format!(
             r#"{{"places":{{"favourites":[{{"label":"Work","path":"{}/Work"}}]}}}}"#,
             home
         ));
-        let again = changed(&tilde, &parse(r#"{"op":"add","record":{"label":"Work","path":"~/Work"}}"#)).unwrap();
+        let again = changed(
+            &tilde,
+            &parse(r#"{"op":"add","record":{"label":"Work","path":"~/Work"}}"#),
+        )
+        .unwrap();
         assert_eq!(
             again.get("places").unwrap().get("favourites").unwrap().as_array().unwrap(),
             tilde.get("places").unwrap().get("favourites").unwrap().as_array().unwrap(),
@@ -344,7 +376,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            added.get("places").unwrap().get("favourites").unwrap().as_array().unwrap().len(),
+            added
+                .get("places")
+                .unwrap()
+                .get("favourites")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
             4,
             "a place the list does not hold is still added"
         );
@@ -377,16 +416,49 @@ mod tests {
     // Favourites.qml shows the first line raw, so each refusal an add, move or rename can meet is a whole sentence with its capital and its period.
     #[test]
     fn a_refused_edit_is_a_whole_sentence_the_rail_can_show_raw() {
-        let state = uistate::from_file(r#"{"places":{"favourites":[{"label":"A","path":"/a"},"damaged"]}}"#);
+        let state = uistate::from_file(
+            r#"{"places":{"favourites":[{"label":"A","path":"/a"},"damaged"]}}"#,
+        );
         let held = r#""expected":[{"label":"A","path":"/a"},"damaged"]"#;
-        let refused = |operation: String| changed(&state, &parse(&operation)).map(|_| ()).unwrap_err();
-        assert_eq!(refused(r#"{"op":"remove","index":0,"expected":[]}"#.to_string()), "Favorites changed in another window; try again.");
-        assert_eq!(refused(r#"{"op":"add","record":{"label":" ","path":"/a"}}"#.to_string()), "A favorite name needs visible text.");
-        assert_eq!(refused(format!(r#"{{"op":"rename","index":0,"label":" ",{}}}"#, held)), "A favorite name needs visible text.");
-        assert_eq!(refused(format!(r#"{{"op":"rename","index":1,"label":"B",{}}}"#, held)), "This favorite is damaged and cannot be renamed. Remove it instead.");
-        assert_eq!(refused(r#"{"op":"add","record":{"label":"B","path":"rel/x"}}"#.to_string()), "A favorite needs a full path, a path that starts with ~/, or a network address.");
-        assert_eq!(refused(r#"{"op":"add","record":{"label":7,"path":"/a"}}"#.to_string()), "A favorite name must be text.");
-        assert_eq!(refused(r#"{"op":"add","record":{"label":"B","path":7}}"#.to_string()), "A favorite path must be text.");
-        assert_eq!(refused(format!(r#"{{"op":"rename","index":0,"label":7,{}}}"#, held)), "A favorite name must be text.");
+        let refused =
+            |operation: String| changed(&state, &parse(&operation)).map(|_| ()).unwrap_err();
+        assert_eq!(
+            refused(r#"{"op":"remove","index":0,"expected":[]}"#.to_string()),
+            "Favorites changed in another window; try again."
+        );
+        assert_eq!(
+            refused(r#"{"op":"add","record":{"label":" ","path":"/a"}}"#.to_string()),
+            "A favorite name needs visible text."
+        );
+        assert_eq!(
+            refused(format!(
+                r#"{{"op":"rename","index":0,"label":" ",{}}}"#,
+                held
+            )),
+            "A favorite name needs visible text."
+        );
+        assert_eq!(
+            refused(format!(
+                r#"{{"op":"rename","index":1,"label":"B",{}}}"#,
+                held
+            )),
+            "This favorite is damaged and cannot be renamed. Remove it instead."
+        );
+        assert_eq!(
+            refused(r#"{"op":"add","record":{"label":"B","path":"rel/x"}}"#.to_string()),
+            "A favorite needs a full path, a path that starts with ~/, or a network address."
+        );
+        assert_eq!(
+            refused(r#"{"op":"add","record":{"label":7,"path":"/a"}}"#.to_string()),
+            "A favorite name must be text."
+        );
+        assert_eq!(
+            refused(r#"{"op":"add","record":{"label":"B","path":7}}"#.to_string()),
+            "A favorite path must be text."
+        );
+        assert_eq!(
+            refused(format!(r#"{{"op":"rename","index":0,"label":7,{}}}"#, held)),
+            "A favorite name must be text."
+        );
     }
 }

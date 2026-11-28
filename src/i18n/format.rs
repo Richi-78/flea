@@ -21,7 +21,13 @@ extern "C" {
     fn newlocale(mask: c_int, name: *const c_char, base: *mut c_void) -> *mut c_void;
     fn freelocale(locale: *mut c_void);
     fn nl_langinfo_l(item: c_int, locale: *mut c_void) -> *mut c_char;
-    fn strftime_l(out: *mut c_char, size: usize, format: *const c_char, tm: *const WallClock, locale: *mut c_void) -> usize;
+    fn strftime_l(
+        out: *mut c_char,
+        size: usize,
+        format: *const c_char,
+        tm: *const WallClock,
+        locale: *mut c_void,
+    ) -> usize;
 }
 
 struct Handle(*mut c_void);
@@ -30,7 +36,11 @@ impl Handle {
     fn new(name: &str, mask: c_int) -> Option<Self> {
         let name = CString::new(name).ok()?;
         let handle = unsafe { newlocale(mask, name.as_ptr(), std::ptr::null_mut()) };
-        if handle.is_null() { None } else { Some(Self(handle)) }
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self(handle))
+        }
     }
 }
 
@@ -43,8 +53,12 @@ impl Drop for Handle {
 pub(super) fn set_grouping(locale: &mut Locale) {
     if let Some(handle) = Handle::new(&locale.glibc_locale, LC_NUMERIC_MASK) {
         unsafe {
-            locale.separator = CStr::from_ptr(nl_langinfo_l(NL_THOUSANDS_SEP, handle.0)).to_string_lossy().into_owned();
-            locale.grouping = CStr::from_ptr(nl_langinfo_l(NL_GROUPING, handle.0)).to_bytes().to_vec();
+            locale.separator = CStr::from_ptr(nl_langinfo_l(NL_THOUSANDS_SEP, handle.0))
+                .to_string_lossy()
+                .into_owned();
+            locale.grouping = CStr::from_ptr(nl_langinfo_l(NL_GROUPING, handle.0))
+                .to_bytes()
+                .to_vec();
         }
         return;
     }
@@ -52,12 +66,18 @@ pub(super) fn set_grouping(locale: &mut Locale) {
     let language = locale.format_locale.split('-').next().unwrap_or("en");
     locale.separator = match language {
         "fr" => "\u{202f}",
-        "ru" | "uk" | "pl" | "cs" | "sk" | "sv" | "fi" | "no" | "nb" | "nn" | "et" | "lv" | "lt" | "hu" => "\u{a0}",
+        "ru" | "uk" | "pl" | "cs" | "sk" | "sv" | "fi" | "no" | "nb" | "nn" | "et" | "lv"
+        | "lt" | "hu" => "\u{a0}",
         "fa" => "٬",
         _ if locale.decimal == "," => ".",
         _ => ",",
-    }.into();
-    locale.grouping = if ["hi", "bn"].contains(&language) { vec![3, 2] } else { vec![3] };
+    }
+    .into();
+    locale.grouping = if ["hi", "bn"].contains(&language) {
+        vec![3, 2]
+    } else {
+        vec![3]
+    };
 }
 
 impl Locale {
@@ -67,9 +87,11 @@ impl Locale {
         let mut parts = number.split('.');
         let integer = parts.next().unwrap_or("");
         let fraction = parts.next();
-        if integer.is_empty() || !integer.bytes().all(|b| b.is_ascii_digit())
+        if integer.is_empty()
+            || !integer.bytes().all(|b| b.is_ascii_digit())
             || fraction.is_some_and(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()))
-            || parts.next().is_some() {
+            || parts.next().is_some()
+        {
             return value.into();
         }
         self.digits(&value.replace('.', &self.decimal))
@@ -85,11 +107,22 @@ impl Locale {
         let mut groups = Vec::new();
         let mut index = 0;
         while end > 0 {
-            let size = self.grouping.get(index).or_else(|| self.grouping.last()).copied().unwrap_or(CHAR_MAX);
-            let start = if size == 0 || size >= CHAR_MAX { 0 } else { end.saturating_sub(size as usize) };
+            let size = self
+                .grouping
+                .get(index)
+                .or_else(|| self.grouping.last())
+                .copied()
+                .unwrap_or(CHAR_MAX);
+            let start = if size == 0 || size >= CHAR_MAX {
+                0
+            } else {
+                end.saturating_sub(size as usize)
+            };
             groups.push(&text[start..end]);
             end = start;
-            if index + 1 < self.grouping.len() { index += 1; }
+            if index + 1 < self.grouping.len() {
+                index += 1;
+            }
         }
         groups.reverse();
         let sign = if count < 0 { "-" } else { "" };
@@ -100,31 +133,50 @@ impl Locale {
         const UNITS: [&str; 7] = ["B", "kB", "MB", "GB", "TB", "PB", "EB"];
         let mut value = bytes as f64;
         let mut unit = 0;
-        while (value * SIZE_ROUNDING_FACTOR).round() >= SI_STEP * SIZE_ROUNDING_FACTOR && unit < UNITS.len() - 1 {
+        while (value * SIZE_ROUNDING_FACTOR).round() >= SI_STEP * SIZE_ROUNDING_FACTOR
+            && unit < UNITS.len() - 1
+        {
             value /= SI_STEP;
             unit += 1;
         }
-        let number = if unit == 0 { self.localize_number(&bytes.to_string()) } else { self.format_number(value, 1) };
+        let number = if unit == 0 {
+            self.localize_number(&bytes.to_string())
+        } else {
+            self.format_number(value, 1)
+        };
         format!("{number} {}", UNITS[unit])
     }
 
     // The fixed date form is shared by all languages; only digits and the locale handle vary.
     pub fn format_date(&self, timestamp: i64) -> Option<String> {
         let tm = local_time(timestamp)?;
-        let locale = Handle::new(&self.glibc_locale, LC_TIME_MASK).or_else(|| Handle::new("C", LC_TIME_MASK))?;
+        let locale = Handle::new(&self.glibc_locale, LC_TIME_MASK)
+            .or_else(|| Handle::new("C", LC_TIME_MASK))?;
         let mut out = [0u8; DATE_BUFFER_SIZE];
         let length = unsafe {
-            strftime_l(out.as_mut_ptr().cast(), out.len(), c"%Y-%m-%d %H:%M".as_ptr(), &tm, locale.0)
+            strftime_l(
+                out.as_mut_ptr().cast(),
+                out.len(),
+                c"%Y-%m-%d %H:%M".as_ptr(),
+                &tm,
+                locale.0,
+            )
         };
-        if length == 0 { return None; }
+        if length == 0 {
+            return None;
+        }
         Some(self.digits(std::str::from_utf8(&out[..length]).ok()?))
     }
 
     fn digits(&self, text: &str) -> String {
-        text.chars().map(|c| {
-            if c.is_ascii_digit() {
-                char::from_u32(self.zero_digit as u32 + c as u32 - '0' as u32).unwrap_or(c)
-            } else { c }
-        }).collect()
+        text.chars()
+            .map(|c| {
+                if c.is_ascii_digit() {
+                    char::from_u32(self.zero_digit as u32 + c as u32 - '0' as u32).unwrap_or(c)
+                } else {
+                    c
+                }
+            })
+            .collect()
     }
 }

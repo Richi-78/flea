@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 
 const HELPER: &str = "backend::printreq::tests::print_protocol_helper";
 
-#[path = "print_real_tests.rs"]
-mod real;
 #[path = "print_advloop_tests.rs"]
 mod advloop;
+#[path = "print_real_tests.rs"]
+mod real;
 const STUB: &str = r#"#!/bin/sh
 set -eu
 root=${FLEA_PRINT_TEST_ROOT:?}
@@ -70,7 +70,9 @@ esac
 
 #[test]
 fn print_protocol_helper() {
-    let Some(root) = std::env::var_os("FLEA_PRINT_TEST_ROOT") else { return; };
+    let Some(root) = std::env::var_os("FLEA_PRINT_TEST_ROOT") else {
+        return;
+    };
     let root = PathBuf::from(root);
     assert!(crate::backend::testdir::removable(&root));
     std::process::exit(crate::backend::run::run());
@@ -84,9 +86,13 @@ struct Rig {
 }
 
 impl Rig {
-    fn new(stubs: bool) -> Self { Self::with_tools(stubs, None) }
+    fn new(stubs: bool) -> Self {
+        Self::with_tools(stubs, None)
+    }
 
-    fn with_magick(script: &str) -> Self { Self::with_tools(true, Some(script)) }
+    fn with_magick(script: &str) -> Self {
+        Self::with_tools(true, Some(script))
+    }
 
     fn with_tools(stubs: bool, magick: Option<&str>) -> Self {
         use std::os::unix::process::CommandExt;
@@ -95,47 +101,106 @@ impl Rig {
         if stubs {
             let script = dir.script("tools", STUB);
             let custom = magick.map(|body| dir.script("magick-stub", body));
-            for name in ["lpstat", "lpoptions", "lp", "magick", "montage", "pdftoppm", "pdfinfo", "prlimit", "bwrap"] {
-                let source = if name == "magick" { custom.as_ref().unwrap_or(&script) } else { &script };
+            for name in [
+                "lpstat",
+                "lpoptions",
+                "lp",
+                "magick",
+                "montage",
+                "pdftoppm",
+                "pdfinfo",
+                "prlimit",
+                "bwrap",
+            ] {
+                let source = if name == "magick" {
+                    custom.as_ref().unwrap_or(&script)
+                } else {
+                    &script
+                };
                 std::os::unix::fs::symlink(source, bin.join(name)).unwrap();
             }
             std::os::unix::fs::symlink("/usr/bin/true", bin.join("soffice")).unwrap();
         }
         let mut command = Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", HELPER, "--nocapture"]).env("FLEA_PRINT_TEST_ROOT", dir.path());
-        for (key, leaf) in [("XDG_CONFIG_HOME", "config"), ("XDG_CACHE_HOME", "cache"), ("XDG_STATE_HOME", "state"), ("XDG_RUNTIME_DIR", "runtime"), ("XDG_DATA_HOME", "data"), ("FLEA_UNDO_DIR", "undo")] {
+        command
+            .args(["--exact", HELPER, "--nocapture"])
+            .env("FLEA_PRINT_TEST_ROOT", dir.path());
+        for (key, leaf) in [
+            ("XDG_CONFIG_HOME", "config"),
+            ("XDG_CACHE_HOME", "cache"),
+            ("XDG_STATE_HOME", "state"),
+            ("XDG_RUNTIME_DIR", "runtime"),
+            ("XDG_DATA_HOME", "data"),
+            ("FLEA_UNDO_DIR", "undo"),
+        ] {
             command.env(key, dir.dir(leaf));
         }
-        if stubs { command.env("PATH", if magick.is_some() { bin.display().to_string() } else { format!("{}:/usr/bin:/bin", bin.display()) }); }
-        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit()).process_group(0).spawn().unwrap();
+        if stubs {
+            command.env(
+                "PATH",
+                if magick.is_some() {
+                    bin.display().to_string()
+                } else {
+                    format!("{}:/usr/bin:/bin", bin.display())
+                },
+            );
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .process_group(0)
+            .spawn()
+            .unwrap();
         let input = child.stdin.take().unwrap();
         let output = child.stdout.take().unwrap();
         let (tx, lines) = channel();
         std::thread::spawn(move || {
             for line in BufReader::new(output).lines() {
-                let Ok(line) = line else { break; };
-                if line.starts_with('{') { let _ = tx.send(line); }
+                let Ok(line) = line else {
+                    break;
+                };
+                if line.starts_with('{') {
+                    let _ = tx.send(line);
+                }
             }
         });
-        Self { dir, child, input, lines }
+        Self {
+            dir,
+            child,
+            input,
+            lines,
+        }
     }
 
-    fn send(&mut self, line: &str) { writeln!(self.input, "{line}").unwrap(); }
+    fn send(&mut self, line: &str) {
+        writeln!(self.input, "{line}").unwrap();
+    }
 
     fn until(&mut self, kind: &str) -> Vec<String> {
         let end = Instant::now() + Duration::from_secs(30);
         let mut found = Vec::new();
         loop {
-            let line = self.lines.recv_timeout(end.saturating_duration_since(Instant::now())).unwrap_or_else(|e| panic!("waiting for {kind}: {e}; {found:?}"));
+            let line = self
+                .lines
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|e| panic!("waiting for {kind}: {e}; {found:?}"));
             let done = field_str(&line, "t").as_deref() == Some(kind);
             found.push(line);
-            if done { return found; }
+            if done {
+                return found;
+            }
         }
     }
 
-    fn ask(&mut self, command: &str, end: &str) -> Vec<String> { self.send(command); self.until(end) }
+    fn ask(&mut self, command: &str, end: &str) -> Vec<String> {
+        self.send(command);
+        self.until(end)
+    }
 
-    fn calls(&self) -> String { std::fs::read_to_string(self.dir.join("calls")).unwrap_or_default() }
+    fn calls(&self) -> String {
+        std::fs::read_to_string(self.dir.join("calls")).unwrap_or_default()
+    }
 }
 
 impl Drop for Rig {
@@ -143,7 +208,9 @@ impl Drop for Rig {
         let _ = writeln!(self.input, r#"{{"c":"quit"}}"#);
         let end = Instant::now() + Duration::from_secs(5);
         while Instant::now() < end {
-            if self.child.try_wait().ok().flatten().is_some() { return; }
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         let _ = crate::procsignal::signal_group(self.child.id() as i32, 9);
@@ -168,12 +235,30 @@ fn print_protocol_lists_the_default_and_the_no_printer_state() {
 
 #[test]
 fn print_input_fetches_an_office_document_and_passes_every_other_kind_through() {
-    let (source, fetched) = (PathBuf::from("/in/report.docx"), PathBuf::from("/cache/report.pdf"));
+    let (source, fetched) = (
+        PathBuf::from("/in/report.docx"),
+        PathBuf::from("/cache/report.pdf"),
+    );
     let (calls, cancel) = (std::cell::Cell::new(0), Arc::new(AtomicBool::new(false)));
-    let fetch = |p: &std::path::Path, _| { calls.set(calls.get() + 1); assert_eq!(p, source); Ok(fetched.clone()) };
-    assert_eq!(print_input_with(fetch, &source, printconvert::Kind::Office, &cancel), Ok(fetched.clone()));
-    for kind in [printconvert::Kind::Pdf, printconvert::Kind::Image, printconvert::Kind::Text, printconvert::Kind::Other] {
-        assert_eq!(print_input_with(fetch, &source, kind, &cancel), Ok(source.clone()));
+    let fetch = |p: &std::path::Path, _| {
+        calls.set(calls.get() + 1);
+        assert_eq!(p, source);
+        Ok(fetched.clone())
+    };
+    assert_eq!(
+        print_input_with(fetch, &source, printconvert::Kind::Office, &cancel),
+        Ok(fetched.clone())
+    );
+    for kind in [
+        printconvert::Kind::Pdf,
+        printconvert::Kind::Image,
+        printconvert::Kind::Text,
+        printconvert::Kind::Other,
+    ] {
+        assert_eq!(
+            print_input_with(fetch, &source, kind, &cancel),
+            Ok(source.clone())
+        );
     }
     assert_eq!(calls.get(), 1, "only the office document is fetched");
 }
@@ -183,15 +268,31 @@ fn print_protocol_submits_one_lp_per_file_and_keeps_refusals() {
     let mut rig = Rig::new(true);
     let image = rig.dir.file("-photo.png", "pixels");
     let pdf = rig.dir.file("refuse.pdf", "%PDF");
-    let command = format!(r#"{{"c":"print","requestId":7,"paths":["{}","{}"],"printer":"Brother","printerName":"Brother HL-L3270CDW","copies":2,"pages":"1-3, 5","twoSided":true,"grayscale":true}}"#, image.display(), pdf.display());
+    let command = format!(
+        r#"{{"c":"print","requestId":7,"paths":["{}","{}"],"printer":"Brother","printerName":"Brother HL-L3270CDW","copies":2,"pages":"1-3, 5","twoSided":true,"grayscale":true}}"#,
+        image.display(),
+        pdf.display()
+    );
     let replies = rig.ask(&command, "printdone");
-    let receipts: Vec<_> = replies.iter().filter(|line| field_str(line, "t").as_deref() == Some("printed")).collect();
+    let receipts: Vec<_> = replies
+        .iter()
+        .filter(|line| field_str(line, "t").as_deref() == Some("printed"))
+        .collect();
     assert_eq!(receipts.len(), 2, "{replies:?}");
-    assert_eq!(field_str(receipts[0], "message").as_deref(), Some("Sent -photo.png to Brother HL-L3270CDW"));
-    assert_eq!(field_str(receipts[1], "message").as_deref(), Some("refuse.pdf was not printed: printer is paused."));
+    assert_eq!(
+        field_str(receipts[0], "message").as_deref(),
+        Some("Sent -photo.png to Brother HL-L3270CDW")
+    );
+    assert_eq!(
+        field_str(receipts[1], "message").as_deref(),
+        Some("refuse.pdf was not printed: printer is paused.")
+    );
     assert_eq!(field_usize(replies.last().unwrap(), "sent"), Some(1));
     let calls = rig.calls();
-    let lp: Vec<_> = calls.lines().filter(|line| line.starts_with("lp\0")).collect();
+    let lp: Vec<_> = calls
+        .lines()
+        .filter(|line| line.starts_with("lp\0"))
+        .collect();
     assert_eq!(lp.len(), 2);
     assert!(lp[0].contains("-o\0fit-to-page\0--\0"));
     assert!(!lp[0].contains("-P\0"));
@@ -203,7 +304,11 @@ fn print_protocol_converts_images_and_pdf_pages_in_order_without_overwrite() {
     let mut rig = Rig::new(true);
     let first = rig.dir.file("b.png", "first image\n");
     let next = rig.dir.file("a.png", "second image\n");
-    let command = format!(r#"{{"c":"convertbatch","requestId":11,"paths":["{}","{}"],"format":"pdf","strip":true}}"#, first.display(), next.display());
+    let command = format!(
+        r#"{{"c":"convertbatch","requestId":11,"paths":["{}","{}"],"format":"pdf","strip":true}}"#,
+        first.display(),
+        next.display()
+    );
     let replies = rig.ask(&command, "convertdone");
     assert!(field_bool(replies.last().unwrap(), "ok"), "{replies:?}");
     let output = rig.dir.join("b (converted).pdf");
@@ -220,11 +325,24 @@ fn print_protocol_converts_images_and_pdf_pages_in_order_without_overwrite() {
     assert_eq!(std::fs::read_to_string(&landed).unwrap(), contents);
     let pdf = rig.dir.file("report.pdf", "%PDF");
     for format in ["png", "jpg", "webp", "tiff"] {
-        let command = format!(r#"{{"c":"convertbatch","requestId":12,"path":"{}","format":"{format}","pages":"3, 1"}}"#, pdf.display());
+        let command = format!(
+            r#"{{"c":"convertbatch","requestId":12,"path":"{}","format":"{format}","pages":"3, 1"}}"#,
+            pdf.display()
+        );
         let replies = rig.ask(&command, "convertdone");
         let done = replies.last().unwrap();
         assert!(field_bool(done, "ok"), "{done}");
-        assert_eq!(crate::json::field_str_array(done, "paths"), [rig.dir.join(&format!("report (page 1).{format}")).to_string_lossy(), rig.dir.join(&format!("report (page 3).{format}")).to_string_lossy()]);
+        assert_eq!(
+            crate::json::field_str_array(done, "paths"),
+            [
+                rig.dir
+                    .join(&format!("report (page 1).{format}"))
+                    .to_string_lossy(),
+                rig.dir
+                    .join(&format!("report (page 3).{format}"))
+                    .to_string_lossy()
+            ]
+        );
     }
     assert!(!rig.dir.join("report (page 2).png").exists());
     assert_eq!(std::fs::read_to_string(first).unwrap(), "first image\n");
@@ -293,26 +411,45 @@ fn print_protocol_combines_layouts_and_exports_office_from_the_preview_cache() {
     let first = rig.dir.file("first.jpg", "first\n");
     let second = rig.dir.file("second.png", "second\n");
     for (layout, spacing) in [("Row", "Small"), ("Column", "Large"), ("Grid", "None")] {
-        let command = format!(r#"{{"c":"combine","requestId":21,"paths":["{}","{}"],"layout":"{layout}","spacing":"{spacing}","background":"White","format":"png","name":"{layout}.png"}}"#, first.display(), second.display());
+        let command = format!(
+            r#"{{"c":"combine","requestId":21,"paths":["{}","{}"],"layout":"{layout}","spacing":"{spacing}","background":"White","format":"png","name":"{layout}.png"}}"#,
+            first.display(),
+            second.display()
+        );
         let replies = rig.ask(&command, "combinedone");
         assert!(field_bool(replies.last().unwrap(), "ok"), "{replies:?}");
         assert!(rig.dir.join(&format!("{layout}.png")).is_file());
     }
     let document = rig.dir.file("letter.docx", "office");
     let cache_dir = rig.dir.dir("cache/flea/office");
-    let cache = cache_dir.join(format!("{}.pdf", super::super::officepdf::Store::key(&document)));
+    let cache = cache_dir.join(format!(
+        "{}.pdf",
+        super::super::officepdf::Store::key(&document)
+    ));
     rig.dir.assert_contains(&cache);
     let file = std::fs::File::create(&cache).unwrap();
     (&file).write_all(b"%PDF cached preview").unwrap();
-    file.set_modified(document.metadata().unwrap().modified().unwrap()).unwrap();
-    let command = format!(r#"{{"c":"convertbatch","requestId":22,"path":"{}","format":"pdf"}}"#, document.display());
+    file.set_modified(document.metadata().unwrap().modified().unwrap())
+        .unwrap();
+    let command = format!(
+        r#"{{"c":"convertbatch","requestId":22,"path":"{}","format":"pdf"}}"#,
+        document.display()
+    );
     let replies = rig.ask(&command, "convertdone");
     assert!(field_bool(replies.last().unwrap(), "ok"), "{replies:?}");
-    assert_eq!(std::fs::read(rig.dir.join("letter (converted).pdf")).unwrap(), b"%PDF cached preview");
-    let command = format!(r#"{{"c":"print","path":"{}","printer":"Brother"}}"#, document.display());
+    assert_eq!(
+        std::fs::read(rig.dir.join("letter (converted).pdf")).unwrap(),
+        b"%PDF cached preview"
+    );
+    let command = format!(
+        r#"{{"c":"print","path":"{}","printer":"Brother"}}"#,
+        document.display()
+    );
     let replies = rig.ask(&command, "printdone");
     assert!(field_bool(replies.last().unwrap(), "ok"), "{replies:?}");
-    assert!(rig.calls().lines().any(|line| line.starts_with("lp\0") && line.contains(&cache.to_string_lossy().to_string())));
+    assert!(rig.calls().lines().any(
+        |line| line.starts_with("lp\0") && line.contains(&cache.to_string_lossy().to_string())
+    ));
 }
 
 #[test]
@@ -321,7 +458,10 @@ fn vf4_print_options_carry_the_advertised_printer_name() {
     let replies = rig.ask(r#"{"c":"printoptions","id":41}"#, "printoptions");
     let line = replies.last().unwrap();
     assert_eq!(field_str(line, "printer").as_deref(), Some("Brother"));
-    assert_eq!(field_str(line, "printerName").as_deref(), Some("Brother HL-L3270CDW"));
+    assert_eq!(
+        field_str(line, "printerName").as_deref(),
+        Some("Brother HL-L3270CDW")
+    );
 }
 
 #[test]

@@ -122,8 +122,14 @@ fn failed_target_preparation_answers_the_legacy_terminal_line() {
         encrypt_names: false,
     };
     for (work, line) in [
-        (transfer, r#"{"t":"transferdone","id":1,"ok":0,"failed":2,"skipped":0,"cancelled":false,"retryPaths":[],"durable":false,"note":"target is not responding"}"#),
-        (archive, r#"{"t":"archivedone","id":1,"ok":false,"verified":true,"err":"target is not responding"}"#),
+        (
+            transfer,
+            r#"{"t":"transferdone","id":1,"ok":0,"failed":2,"skipped":0,"cancelled":false,"retryPaths":[],"durable":false,"note":"target is not responding"}"#,
+        ),
+        (
+            archive,
+            r#"{"t":"archivedone","id":1,"ok":false,"verified":true,"err":"target is not responding"}"#,
+        ),
     ] {
         let mut ops = Ops::new(channel().0);
         let mut out = Vec::new();
@@ -134,10 +140,20 @@ fn failed_target_preparation_answers_the_legacy_terminal_line() {
         job.prepared = false;
         job.work = Some(work);
         out.clear();
-        report_op(&mut out, &mut ops, OpMsg::JobReady { id: 1, result: Err(stalled()) });
+        report_op(
+            &mut out,
+            &mut ops,
+            OpMsg::JobReady {
+                id: 1,
+                result: Err(stalled()),
+            },
+        );
         assert!(ops.jobs.rows[0].state == State::Failed);
         let text = String::from_utf8_lossy(&out);
-        assert!(text.lines().any(|l| l == line), "{line} missing from {text}");
+        assert!(
+            text.lines().any(|l| l == line),
+            "{line} missing from {text}"
+        );
     }
 }
 
@@ -153,7 +169,11 @@ fn a_job_whose_target_check_failed_retries_whole_and_checks_again() {
     ops.jobs.submit(
         &mut out,
         1,
-        super::jobwork::Spec { kind: "copy", label: "", target: Some(dest.clone()) },
+        super::jobwork::Spec {
+            kind: "copy",
+            label: "",
+            target: Some(dest.clone()),
+        },
         super::jobwork::Work::Transfer {
             moving: false,
             paths: vec![source.to_string_lossy().into()],
@@ -166,8 +186,18 @@ fn a_job_whose_target_check_failed_retries_whole_and_checks_again() {
         &ops.tx,
     );
     let wait = std::time::Duration::from_secs(10);
-    assert!(matches!(rx.recv_timeout(wait).unwrap(), OpMsg::JobReady { result: Ok(_), .. }));
-    report_op(&mut out, &mut ops, OpMsg::JobReady { id: 1, result: Err(stalled()) });
+    assert!(matches!(
+        rx.recv_timeout(wait).unwrap(),
+        OpMsg::JobReady { result: Ok(_), .. }
+    ));
+    report_op(
+        &mut out,
+        &mut ops,
+        OpMsg::JobReady {
+            id: 1,
+            result: Err(stalled()),
+        },
+    );
     assert!(ops.jobs.rows[0].state == State::Failed && !dest.join("source").exists());
     out.clear();
     super::jobevents::request(&mut out, &mut ops, r#"{"op":"retry","id":1}"#);
@@ -177,10 +207,22 @@ fn a_job_whose_target_check_failed_retries_whole_and_checks_again() {
         String::from_utf8_lossy(&out)
     );
     while ops.jobs.unfinished() > 0 {
-        report_op(&mut out, &mut ops, rx.recv_timeout(wait).expect("the retried job checks its target again and runs"));
+        report_op(
+            &mut out,
+            &mut ops,
+            rx.recv_timeout(wait)
+                .expect("the retried job checks its target again and runs"),
+        );
     }
-    assert!(ops.jobs.rows[0].state == State::Done, "{}", String::from_utf8_lossy(&out));
-    assert_eq!(std::fs::read_to_string(dest.join("source")).unwrap(), "payload");
+    assert!(
+        ops.jobs.rows[0].state == State::Done,
+        "{}",
+        String::from_utf8_lossy(&out)
+    );
+    assert_eq!(
+        std::fs::read_to_string(dest.join("source")).unwrap(),
+        "payload"
+    );
 }
 
 // A cancel during the target check ends the job, so no retry can put a second check beside the first.
@@ -196,7 +238,11 @@ fn a_job_cancelled_during_its_target_check_is_not_retried() {
     ops.jobs.submit(
         &mut out,
         1,
-        super::jobwork::Spec { kind: "copy", label: "", target: Some(dest.clone()) },
+        super::jobwork::Spec {
+            kind: "copy",
+            label: "",
+            target: Some(dest.clone()),
+        },
         super::jobwork::Work::Transfer {
             moving: false,
             paths: vec![source.to_string_lossy().into()],
@@ -214,13 +260,22 @@ fn a_job_cancelled_during_its_target_check_is_not_retried() {
     out.clear();
     super::jobevents::request(&mut out, &mut ops, r#"{"op":"retry","id":1}"#);
     let text = String::from_utf8_lossy(&out).into_owned();
-    assert!(text.contains(r#"{"t":"joberror","id":1,"error":"Only a failed job can be retried."}"#), "{text}");
-    let held = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the first check answers");
+    assert!(
+        text.contains(r#"{"t":"joberror","id":1,"error":"Only a failed job can be retried."}"#),
+        "{text}"
+    );
+    let held = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the first check answers");
     assert!(matches!(held, OpMsg::JobReady { id: 1, .. }));
     report_op(&mut out, &mut ops, held);
     assert!(ops.jobs.rows[0].state == State::Done && ops.jobs.rows[0].cancelled);
     assert!(!dest.join("source").exists());
-    assert!(rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "only one check ever ran");
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(500))
+            .is_err(),
+        "only one check ever ran"
+    );
 }
 
 #[test]
@@ -373,7 +428,9 @@ fn a_deferred_job_entry_files_after_earlier_publications_without_a_token() {
 fn an_undo_check_never_starts_an_unused_journal() {
     let root = TestDir::new("undo-check-lazy");
     let made = root.file("made", "");
-    let journal = super::lazy::Local::<super::undo::Journal>::new(|| panic!("the undo check started the journal"));
+    let journal = super::lazy::Local::<super::undo::Journal>::new(|| {
+        panic!("the undo check started the journal")
+    });
     let mut out = Vec::new();
     let mut jobs = super::jobs::Jobs::default();
     jobs.adopt(&mut out, 1, "copy", "", 1, Arc::new(AtomicBool::new(false)));

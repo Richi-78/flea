@@ -45,16 +45,23 @@ pub fn parse_unlocked(output: &str) -> String {
         let gap = after.len() - after.trim_start().len();
         (gap > 0 && after[gap..].starts_with("/dev/")).then(|| &after[gap..])
     });
-    let Some(rest) = found else { return String::new() };
+    let Some(rest) = found else {
+        return String::new();
+    };
     let token = &rest[..rest.find(char::is_whitespace).unwrap_or(rest.len())];
-    token.trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':') || c.is_whitespace()).to_string()
+    token
+        .trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':') || c.is_whitespace())
+        .to_string()
 }
 
 /// The mount folder in "Mounted /dev/dm-0 at /run/media/gm/My Backup.", "" when absent.
 pub fn parse_mounted(output: &str) -> String {
     for line in output.split(['\n', '\r', '\u{2028}', '\u{2029}']) {
         for (at, _) in line.match_indices("at") {
-            let boundary = line[..at].chars().last().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
+            let boundary = line[..at]
+                .chars()
+                .last()
+                .is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_'));
             let after = &line[at + 2..];
             let gap = after.len() - after.trim_start().len();
             if boundary && gap > 0 && after[gap..].starts_with('/') {
@@ -68,19 +75,36 @@ pub fn parse_mounted(output: &str) -> String {
 
 /// The D-Bus error name in udisksctl's stderr, "" when none.
 pub fn parse_dbus_error(output: &str) -> String {
-    let Some(at) = output.find("GDBus.Error:") else { return String::new() };
+    let Some(at) = output.find("GDBus.Error:") else {
+        return String::new();
+    };
     let rest = &output[at + "GDBus.Error:".len()..];
-    rest.chars().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')).collect()
+    rest.chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        .collect()
 }
 
 /// The unlock argv; udisksctl opens --key-file as a path, so stdin is /dev/stdin.
 pub fn unlock_argv(device: &str) -> Vec<String> {
-    ["udisksctl", "unlock", "--block-device", device, "--key-file", "/dev/stdin"].iter().map(|s| s.to_string()).collect()
+    [
+        "udisksctl",
+        "unlock",
+        "--block-device",
+        device,
+        "--key-file",
+        "/dev/stdin",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
 }
 
 /// The lock argv for a container.
 pub fn lock_argv(backing: &str) -> Vec<String> {
-    ["udisksctl", "lock", "--block-device", backing].iter().map(|s| s.to_string()).collect()
+    ["udisksctl", "lock", "--block-device", backing]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
 }
 
 /// Only UDisks2.Error.Failed reads as a wrong passphrase; every other refusal could not unlock.
@@ -90,7 +114,11 @@ pub fn refusal_is_wrong(stderr: &str) -> bool {
 
 /// The refusal sentence and whether it belongs under the field rather than in the status bar.
 pub fn refusal_note(stderr: &str, label: &str) -> Note {
-    if refusal_is_wrong(stderr) { wrong_note() } else { unlock_failed_note(label) }
+    if refusal_is_wrong(stderr) {
+        wrong_note()
+    } else {
+        unlock_failed_note(label)
+    }
 }
 
 /// The locked row naming a device, None before the rail lists it.
@@ -99,7 +127,11 @@ pub fn locked_row<'a>(entries: &'a [RailEntry], device: &str) -> Option<&'a Rail
 }
 
 /// The locked row wherever the list lives, the rail first.
-pub fn naming_row<'a>(primary: &'a [RailEntry], fallback: &'a [RailEntry], device: &str) -> Option<&'a RailEntry> {
+pub fn naming_row<'a>(
+    primary: &'a [RailEntry],
+    fallback: &'a [RailEntry],
+    device: &str,
+) -> Option<&'a RailEntry> {
     locked_row(primary, device).or_else(|| locked_row(fallback, device))
 }
 
@@ -116,9 +148,15 @@ pub fn crypto_name(fstype: &str, fsver: &str) -> String {
         }
         .into();
     }
-    let crypto = fstype.get(..7).is_some_and(|head| head.eq_ignore_ascii_case("crypto_"));
+    let crypto = fstype
+        .get(..7)
+        .is_some_and(|head| head.eq_ignore_ascii_case("crypto_"));
     let name = if crypto { &fstype[7..] } else { fstype };
-    if name.is_empty() { "LUKS".into() } else { name.to_uppercase() }
+    if name.is_empty() {
+        "LUKS".into()
+    } else {
+        name.to_uppercase()
+    }
 }
 
 /// The name line under the title, one template per shape.
@@ -133,8 +171,14 @@ pub fn subtitle(label: &str, size_text: &str, crypto: &str) -> Note {
 
 /// The container under an open crypt device, "" when the listing no longer shows it.
 pub fn backing_for(body: &str, crypt_device: &str) -> String {
-    let Some(nodes) = parse_nodes(body) else { return String::new() };
-    nodes.iter().map(|n| backing_in(n, crypt_device)).find(|f| !f.is_empty()).unwrap_or_default()
+    let Some(nodes) = parse_nodes(body) else {
+        return String::new();
+    };
+    nodes
+        .iter()
+        .map(|n| backing_in(n, crypt_device))
+        .find(|f| !f.is_empty())
+        .unwrap_or_default()
 }
 
 fn backing_in(node: &Json, want: &str) -> String {

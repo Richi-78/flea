@@ -69,7 +69,9 @@ fn flush(line: &mut Line, text: &mut Vec<u8>, role: u8) {
 // Reads one escape starting at the ESC at `at`: where the text resumes, and the parameters when it is an SGR (CSI ... m).
 // Sample input: b"\x1b[1;33mx" gives (5, Some(b"1;33")); b"\x1b]0;title\x07x" gives (10, None); a cut-off escape ends the input.
 fn escape(bytes: &[u8], at: usize) -> (usize, Option<&[u8]>) {
-    let Some(&kind) = bytes.get(at + 1) else { return (bytes.len(), None) };
+    let Some(&kind) = bytes.get(at + 1) else {
+        return (bytes.len(), None);
+    };
     match kind {
         b'[' => {
             let start = at + 2;
@@ -87,10 +89,17 @@ fn escape(bytes: &[u8], at: usize) -> (usize, Option<&[u8]>) {
         // String escapes (OSC, DCS, SOS, PM, APC) run to BEL or ESC \.
         b']' | b'P' | b'X' | b'^' | b'_' => {
             let mut end = at + 2;
-            while end < bytes.len() && bytes[end] != BEL && !(bytes[end] == ESC && bytes.get(end + 1) == Some(&b'\\')) {
+            while end < bytes.len()
+                && bytes[end] != BEL
+                && !(bytes[end] == ESC && bytes.get(end + 1) == Some(&b'\\'))
+            {
                 end += 1;
             }
-            let after = if bytes.get(end) == Some(&BEL) { end + 1 } else { end + 2 };
+            let after = if bytes.get(end) == Some(&BEL) {
+                end + 1
+            } else {
+                end + 2
+            };
             (after.min(bytes.len()), None)
         }
         // A short escape: intermediate bytes then one final byte, as in ESC ( B.
@@ -112,7 +121,13 @@ fn escape(bytes: &[u8], at: usize) -> (usize, Option<&[u8]>) {
 fn apply(params: &[u8], mut role: u8) -> u8 {
     let numbers: Vec<Option<u16>> = params
         .split(|&b| b == b';')
-        .map(|p| if p.is_empty() { Some(0) } else { std::str::from_utf8(p).ok().and_then(|s| s.parse().ok()) })
+        .map(|p| {
+            if p.is_empty() {
+                Some(0)
+            } else {
+                std::str::from_utf8(p).ok().and_then(|s| s.parse().ok())
+            }
+        })
         .collect();
     let mut i = 0;
     while i < numbers.len() {
@@ -154,62 +169,126 @@ mod tests {
 
     #[test]
     fn each_foreground_code_maps_to_its_role() {
-        for (code, role) in [(31, 1), (32, 2), (33, 3), (34, 4), (35, 5), (36, 6), (91, 1), (92, 2), (93, 3), (94, 4), (95, 5), (96, 6)] {
-            assert_eq!(one(&format!("\x1b[{code}mx\x1b[0m")), vec![run(role, "x")], "code {code}");
+        for (code, role) in [
+            (31, 1),
+            (32, 2),
+            (33, 3),
+            (34, 4),
+            (35, 5),
+            (36, 6),
+            (91, 1),
+            (92, 2),
+            (93, 3),
+            (94, 4),
+            (95, 5),
+            (96, 6),
+        ] {
+            assert_eq!(
+                one(&format!("\x1b[{code}mx\x1b[0m")),
+                vec![run(role, "x")],
+                "code {code}"
+            );
         }
     }
 
     #[test]
     fn the_neutral_codes_and_extended_colours_are_foreground() {
         for code in ["30", "37", "39", "90", "97", "38;5;208", "38;2;10;20;30"] {
-            assert_eq!(one(&format!("\x1b[35ma\x1b[{code}mb")), vec![run(5, "a"), run(0, "b")], "code {code}");
+            assert_eq!(
+                one(&format!("\x1b[35ma\x1b[{code}mb")),
+                vec![run(5, "a"), run(0, "b")],
+                "code {code}"
+            );
         }
     }
 
     #[test]
     fn a_reset_ends_the_role_mid_line() {
         assert_eq!(one("\x1b[32mab\x1b[0mcd"), vec![run(2, "ab"), run(0, "cd")]);
-        assert_eq!(one("\x1b[32mab\x1b[mcd\x1b[0mef"), vec![run(2, "ab"), run(0, "cdef")]);
+        assert_eq!(
+            one("\x1b[32mab\x1b[mcd\x1b[0mef"),
+            vec![run(2, "ab"), run(0, "cdef")]
+        );
     }
 
     #[test]
     fn neighbouring_runs_of_one_role_are_one_run() {
-        assert_eq!(one("\x1b[32m\"\x1b[0m\x1b[32mx\x1b[0m\x1b[32m\"\x1b[0m; }"), vec![run(2, "\"x\""), run(0, "; }")]);
+        assert_eq!(
+            one("\x1b[32m\"\x1b[0m\x1b[32mx\x1b[0m\x1b[32m\"\x1b[0m; }"),
+            vec![run(2, "\"x\""), run(0, "; }")]
+        );
         assert_eq!(one("a\x1b[0mb\x1b[39mc"), vec![run(0, "abc")]);
     }
 
     #[test]
     fn bold_italic_underline_and_backgrounds_are_dropped() {
         assert_eq!(one("\x1b[1;33mx"), vec![run(3, "x")]);
-        for code in ["1", "3", "4", "22", "44", "104", "49", "48;5;9", "48;2;1;2;3", "58;5;9", "7"] {
-            assert_eq!(one(&format!("\x1b[36ma\x1b[{code}mb")), vec![run(6, "ab")], "code {code}");
+        for code in [
+            "1",
+            "3",
+            "4",
+            "22",
+            "44",
+            "104",
+            "49",
+            "48;5;9",
+            "48;2;1;2;3",
+            "58;5;9",
+            "7",
+        ] {
+            assert_eq!(
+                one(&format!("\x1b[36ma\x1b[{code}mb")),
+                vec![run(6, "ab")],
+                "code {code}"
+            );
         }
-        assert_eq!(one("\x1b[48;5;9;31mx"), vec![run(1, "x")], "the parameters after a background still apply");
+        assert_eq!(
+            one("\x1b[48;5;9;31mx"),
+            vec![run(1, "x")],
+            "the parameters after a background still apply"
+        );
     }
 
     #[test]
     fn a_run_split_across_lines_keeps_its_role() {
         let lines = parse(b"\x1b[32m/* a\nb */\x1b[0m c\n");
-        assert_eq!(lines, vec![vec![run(2, "/* a")], vec![run(2, "b */"), run(0, " c")]]);
+        assert_eq!(
+            lines,
+            vec![vec![run(2, "/* a")], vec![run(2, "b */"), run(0, " c")]]
+        );
     }
 
     #[test]
     fn any_other_escape_is_stripped() {
         let sample = "a\x1b[2Jb\x1b]0;title\x07c\x1b]8;;http://x\x1b\\d\x1b(Be\x1b[?25lf\x1b[3;4Hg";
         assert_eq!(one(sample), vec![run(0, "abcdefg")]);
-        assert_eq!(one("x\x1b[31"), vec![run(0, "x")], "a cut-off sequence ends the input");
+        assert_eq!(
+            one("x\x1b[31"),
+            vec![run(0, "x")],
+            "a cut-off sequence ends the input"
+        );
         assert_eq!(one("x\x1b"), vec![run(0, "x")]);
     }
 
     #[test]
     fn invalid_utf8_becomes_the_replacement_character() {
-        assert_eq!(parse(b"ok \xff\xfe bad\n"), vec![vec![run(0, "ok \u{fffd}\u{fffd} bad")]]);
+        assert_eq!(
+            parse(b"ok \xff\xfe bad\n"),
+            vec![vec![run(0, "ok \u{fffd}\u{fffd} bad")]]
+        );
     }
 
     #[test]
     fn line_ends_blank_lines_and_a_carriage_return() {
-        assert_eq!(parse(b"a\r\n\n\x1b[0m\nb"), vec![vec![run(0, "a")], vec![], vec![], vec![run(0, "b")]]);
-        assert_eq!(parse(b"x\n\x1b[0m"), vec![vec![run(0, "x")]], "a trailing reset is not a line");
+        assert_eq!(
+            parse(b"a\r\n\n\x1b[0m\nb"),
+            vec![vec![run(0, "a")], vec![], vec![], vec![run(0, "b")]]
+        );
+        assert_eq!(
+            parse(b"x\n\x1b[0m"),
+            vec![vec![run(0, "x")]],
+            "a trailing reset is not a line"
+        );
         assert!(parse(b"").is_empty());
     }
 }

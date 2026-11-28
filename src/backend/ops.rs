@@ -19,7 +19,9 @@ const MAX_CONTINUATIONS: usize = 3;
 
 // A name from the client is a trust boundary: anything with a separator would move the file out of its own directory.
 pub use super::opsname::{name_refusal, name_refusal_sentence};
-pub fn valid_name(name: &str) -> bool { name_refusal(name).is_none() }
+pub fn valid_name(name: &str) -> bool {
+    name_refusal(name).is_none()
+}
 
 // Sample output: "permission denied; the record of this copy could not be saved: no space left".
 pub(crate) fn manifest_failed(msg: &str, detail: &str) -> String {
@@ -28,7 +30,13 @@ pub(crate) fn manifest_failed(msg: &str, detail: &str) -> String {
 
 // Sample output: "cancelled; undo cannot remove the partial copy of a.txt: the journal is full".
 fn unjournaled_partial(msg: &str, partial: &Path, detail: &str) -> String {
-    format!("{msg}; undo cannot remove the partial copy of {}: {detail}", partial.file_name().unwrap_or(partial.as_os_str()).to_string_lossy())
+    format!(
+        "{msg}; undo cannot remove the partial copy of {}: {detail}",
+        partial
+            .file_name()
+            .unwrap_or(partial.as_os_str())
+            .to_string_lossy()
+    )
 }
 
 fn named(where_: &str, path: &Path, msg: &str) -> FleaError {
@@ -70,7 +78,11 @@ pub fn rename(path: &Path, to_name: &str) -> Result<(PathBuf, Vec<Step>), FleaEr
                 confirm.touch(parent);
             }
             if let Err(error) = confirm.flush_dirs() {
-                eprintln!("flea: rename {} landed but the drive did not confirm the folder: {}", to.display(), error);
+                eprintln!(
+                    "flea: rename {} landed but the drive did not confirm the folder: {}",
+                    to.display(),
+                    error
+                );
             }
         }
     }
@@ -78,7 +90,11 @@ pub fn rename(path: &Path, to_name: &str) -> Result<(PathBuf, Vec<Step>), FleaEr
 }
 
 // A rename whose destination is the source itself under another spelling runs the shared twin path.
-fn case_only_rename(path: &Path, to: &Path, before: ItemIdentity) -> Result<(PathBuf, Vec<Step>), FleaError> {
+fn case_only_rename(
+    path: &Path,
+    to: &Path,
+    before: ItemIdentity,
+) -> Result<(PathBuf, Vec<Step>), FleaError> {
     renamecompat::case_twin_move(path, to)?;
     Ok((to.to_path_buf(), vec![undo::moved(path, to, before)?]))
 }
@@ -87,12 +103,20 @@ fn case_only_rename(path: &Path, to: &Path, before: ItemIdentity) -> Result<(Pat
 // Convert passes "(converted)" as the word for the parenthesised form the canvas draws; duplicate passes "copy".
 pub fn copy_name(original: &Path, word: &str, n: usize) -> Option<std::ffi::OsString> {
     let name = Path::new(original.file_name()?);
-    let suffix = if n <= 1 { format!(" {}", word) } else { format!(" {} {}", word, n) };
+    let suffix = if n <= 1 {
+        format!(" {}", word)
+    } else {
+        format!(" {} {}", word, n)
+    };
     let stem = name.file_stem()?.as_bytes();
     // Near NAME_MAX the stem gives up its end on a character boundary; an extension too long to keep joins the stem.
     let found = name.extension().map(|ext| ext.as_bytes());
     let ext = found.filter(|ext| suffix.len() + ext.len() + 1 < NAME_MAX);
-    let stem = if found.is_some() && ext.is_none() { name.as_os_str().as_bytes() } else { stem };
+    let stem = if found.is_some() && ext.is_none() {
+        name.as_os_str().as_bytes()
+    } else {
+        stem
+    };
     let room = NAME_MAX.checked_sub(suffix.len() + ext.map_or(0, |ext| ext.len() + 1))?;
     // The cut backs off over the continuation bytes of one character at most; a longer run is no character and is cut where it falls.
     let room = room.min(stem.len());
@@ -134,13 +158,29 @@ pub fn duplicate(path: &Path) -> (Result<PathBuf, FleaError>, Vec<Step>) {
     };
     let dst = match free_copy_path(path, "copy") {
         Some(d) => d,
-        None => return (Err(named("duplicate", path, "every copy name for this file is already taken")), Vec::new()),
+        None => {
+            return (
+                Err(named(
+                    "duplicate",
+                    path,
+                    "every copy name for this file is already taken",
+                )),
+                Vec::new(),
+            )
+        }
     };
     let flag = AtomicBool::new(false);
     let mut sink = |_: u64, _: u64| {};
     let mut durability = crate::backend::durable::Durability::begin(dst.parent().unwrap_or(path));
-    let mut p = Progress { cancel: &flag, on_bytes: &mut sink, partial: None, tree: None,
-        manifest: crate::backend::copymanifest::writer_for(path, &dst), durability: Some(&mut durability), for_move: false };
+    let mut p = Progress {
+        cancel: &flag,
+        on_bytes: &mut sink,
+        partial: None,
+        tree: None,
+        manifest: crate::backend::copymanifest::writer_for(path, &dst),
+        durability: Some(&mut durability),
+        for_move: false,
+    };
     match copy_any(path, &dst, &mut p) {
         Ok(()) => {
             drop(p);
@@ -148,7 +188,14 @@ pub fn duplicate(path: &Path) -> (Result<PathBuf, FleaError>, Vec<Step>) {
             let unconfirmed = durability.flush_dirs().is_err();
             match undo::copied(path, &dst, source) {
                 Ok(step) if !unconfirmed => (Ok(dst), vec![step]),
-                Ok(step) => (Err(named("duplicate", &dst, crate::backend::durable::DIR_UNCONFIRMED)), vec![step]),
+                Ok(step) => (
+                    Err(named(
+                        "duplicate",
+                        &dst,
+                        crate::backend::durable::DIR_UNCONFIRMED,
+                    )),
+                    vec![step],
+                ),
                 Err(error) => (Err(error), Vec::new()),
             }
         }
@@ -162,7 +209,9 @@ pub fn duplicate(path: &Path) -> (Result<PathBuf, FleaError>, Vec<Step>) {
                 }
                 match undo::copied_partial(path, &partial, source, manifest) {
                     Ok(step) => steps.push(step),
-                    Err(record) => error.msg = unjournaled_partial(&error.msg, &partial, &record.msg),
+                    Err(record) => {
+                        error.msg = unjournaled_partial(&error.msg, &partial, &record.msg)
+                    }
                 }
             }
             (Err(error), steps)
@@ -174,7 +223,9 @@ pub fn duplicate(path: &Path) -> (Result<PathBuf, FleaError>, Vec<Step>) {
 pub(crate) fn dir_writable(path: &Path) -> bool {
     const W_OK: std::ffi::c_int = 2;
     let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
-    let Ok(c) = std::ffi::CString::new(bytes) else { return false };
+    let Ok(c) = std::ffi::CString::new(bytes) else {
+        return false;
+    };
     extern "C" {
         fn access(path: *const std::ffi::c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
     }
@@ -193,16 +244,40 @@ mod tests {
     fn illegal_names_are_refused_before_any_syscall() {
         // Sample pair: "a:b" on vfat is EINVAL, while ntfs3 without windows_names accepts it.
         use crate::backend::fsname::refuse_name;
-        assert_eq!(refuse_name("a:b", "vfat", false).unwrap(), "':' is not allowed in a name on this vfat drive");
-        assert_eq!(refuse_name("q?", "exfat", false).unwrap(), "'?' is not allowed in a name on this exfat drive");
-        assert_eq!(refuse_name("trail.", "vfat", false).unwrap(), "a name cannot end in a dot on this vfat drive");
-        assert_eq!(refuse_name("trail ", "vfat", false).unwrap(), "a name cannot end in a space on this vfat drive");
-        assert_eq!(refuse_name("CON", "vfat", false).unwrap(), "'CON' is reserved on this vfat drive");
-        assert_eq!(refuse_name("con.txt", "vfat", false).unwrap(), "'CON' is reserved on this vfat drive");
+        assert_eq!(
+            refuse_name("a:b", "vfat", false).unwrap(),
+            "':' is not allowed in a name on this vfat drive"
+        );
+        assert_eq!(
+            refuse_name("q?", "exfat", false).unwrap(),
+            "'?' is not allowed in a name on this exfat drive"
+        );
+        assert_eq!(
+            refuse_name("trail.", "vfat", false).unwrap(),
+            "a name cannot end in a dot on this vfat drive"
+        );
+        assert_eq!(
+            refuse_name("trail ", "vfat", false).unwrap(),
+            "a name cannot end in a space on this vfat drive"
+        );
+        assert_eq!(
+            refuse_name("CON", "vfat", false).unwrap(),
+            "'CON' is reserved on this vfat drive"
+        );
+        assert_eq!(
+            refuse_name("con.txt", "vfat", false).unwrap(),
+            "'CON' is reserved on this vfat drive"
+        );
         assert!(refuse_name("ordinary.txt", "vfat", false).is_none());
         assert!(refuse_name("a:b", "ext4", false).is_none());
-        assert!(refuse_name("a:b", "ntfs3", false).is_none(), "ntfs3 without windows_names takes a colon");
-        assert!(refuse_name("a:b", "ntfs3", true).is_some(), "ntfs3 with windows_names refuses it");
+        assert!(
+            refuse_name("a:b", "ntfs3", false).is_none(),
+            "ntfs3 without windows_names takes a colon"
+        );
+        assert!(
+            refuse_name("a:b", "ntfs3", true).is_some(),
+            "ntfs3 with windows_names refuses it"
+        );
     }
 
     #[test]
@@ -210,19 +285,39 @@ mod tests {
         assert!(valid_name("ordinary.txt"));
         assert!(valid_name(".bashrc"));
         assert!(valid_name("a name with spaces"));
-        assert!(!valid_name(""), "an empty name would rename onto the parent");
+        assert!(
+            !valid_name(""),
+            "an empty name would rename onto the parent"
+        );
         assert!(!valid_name("."), "renaming to . is the directory itself");
-        assert!(!valid_name(".."), "renaming to .. would climb out of the directory");
-        assert!(!valid_name("../escape"), "a separator moves the file out of its own directory");
-        assert!(!valid_name("sub/child"), "a separator moves the file out of its own directory");
-        assert!(!valid_name("nul\0byte"), "an interior NUL truncates the path at the syscall");
+        assert!(
+            !valid_name(".."),
+            "renaming to .. would climb out of the directory"
+        );
+        assert!(
+            !valid_name("../escape"),
+            "a separator moves the file out of its own directory"
+        );
+        assert!(
+            !valid_name("sub/child"),
+            "a separator moves the file out of its own directory"
+        );
+        assert!(
+            !valid_name("nul\0byte"),
+            "an interior NUL truncates the path at the syscall"
+        );
     }
 
     #[test]
     fn a_loud_manifest_and_an_unjournaled_partial_each_extend_the_error_as_one_template() {
-        assert_eq!(manifest_failed("permission denied", "no space"), "permission denied; the record of this copy could not be saved: no space");
-        assert_eq!(unjournaled_partial("cancelled", Path::new("/d/a.txt"), "the journal is full"),
-            "cancelled; undo cannot remove the partial copy of a.txt: the journal is full");
+        assert_eq!(
+            manifest_failed("permission denied", "no space"),
+            "permission denied; the record of this copy could not be saved: no space"
+        );
+        assert_eq!(
+            unjournaled_partial("cancelled", Path::new("/d/a.txt"), "the journal is full"),
+            "cancelled; undo cannot remove the partial copy of a.txt: the journal is full"
+        );
     }
 
     #[test]
@@ -233,8 +328,10 @@ mod tests {
         assert_eq!(to, d.join("after.txt"));
         assert!(!from.exists());
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "body");
-        assert!(matches!(&steps[..], [Step::Moved { from: original, to: destination, after, .. }]
-            if original == &from && destination == &to && after == &ItemIdentity::inspect(&to).unwrap()));
+        assert!(
+            matches!(&steps[..], [Step::Moved { from: original, to: destination, after, .. }]
+            if original == &from && destination == &to && after == &ItemIdentity::inspect(&to).unwrap())
+        );
     }
 
     #[test]
@@ -244,11 +341,20 @@ mod tests {
         let from = d.file("a.txt", "body");
         let twin = d.join("A.txt");
         std::fs::hard_link(&from, &twin).unwrap();
-        let err = rename(&from, "A.txt").expect_err("a second name is a collision, not a case twin");
+        let err =
+            rename(&from, "A.txt").expect_err("a second name is a collision, not a case twin");
         assert_eq!(err.where_, "rename");
         assert_eq!(err.msg, "an item with that name is already here");
-        assert_eq!(std::fs::read_to_string(&from).unwrap(), "body", "the source is moved back, not lost");
-        assert_eq!(std::fs::read_to_string(&twin).unwrap(), "body", "the twin name is never deleted");
+        assert_eq!(
+            std::fs::read_to_string(&from).unwrap(),
+            "body",
+            "the source is moved back, not lost"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&twin).unwrap(),
+            "body",
+            "the twin name is never deleted"
+        );
     }
 
     #[test]
@@ -271,7 +377,10 @@ mod tests {
         let d = TestDir::new("samename");
         let from = d.file("same.txt", "body");
         let (_, steps) = rename(&from, "same.txt").expect("a no-op rename is not an error");
-        assert!(steps.is_empty(), "nothing changed, so undo must have nothing to reverse");
+        assert!(
+            steps.is_empty(),
+            "nothing changed, so undo must have nothing to reverse"
+        );
         assert!(from.exists());
     }
 
@@ -280,8 +389,14 @@ mod tests {
         let p = Path::new("/x/backup.tar.zst");
         assert_eq!(copy_name(p, "copy", 1).unwrap(), "backup.tar copy.zst");
         assert_eq!(copy_name(p, "copy", 2).unwrap(), "backup.tar copy 2.zst");
-        assert_eq!(copy_name(Path::new("/x/notes"), "copy", 1).unwrap(), "notes copy");
-        assert_eq!(copy_name(Path::new("/x/.bashrc"), "copy", 1).unwrap(), ".bashrc copy");
+        assert_eq!(
+            copy_name(Path::new("/x/notes"), "copy", 1).unwrap(),
+            "notes copy"
+        );
+        assert_eq!(
+            copy_name(Path::new("/x/.bashrc"), "copy", 1).unwrap(),
+            ".bashrc copy"
+        );
         assert_eq!(
             copy_name(Path::new("/x/photo.jpg"), "copy", 1).unwrap(),
             "photo copy.jpg",
@@ -298,16 +413,25 @@ mod tests {
     fn a_raw_name_copies_its_own_bytes_and_never_its_lossy_twin() {
         use std::os::unix::ffi::OsStrExt;
         let raw = Path::new(std::ffi::OsStr::from_bytes(b"/x/r-\xff.txt"));
-        assert_eq!(copy_name(raw, "copy", 1).unwrap().as_bytes(), b"r-\xff copy.txt");
+        assert_eq!(
+            copy_name(raw, "copy", 1).unwrap().as_bytes(),
+            b"r-\xff copy.txt"
+        );
     }
 
     #[test]
     fn a_free_copy_path_steps_past_names_that_are_taken() {
         let d = TestDir::new("freename");
         let original = d.file("doc.txt", "body");
-        assert_eq!(free_copy_path(&original, "copy").unwrap(), d.join("doc copy.txt"));
+        assert_eq!(
+            free_copy_path(&original, "copy").unwrap(),
+            d.join("doc copy.txt")
+        );
         d.file("doc copy.txt", "taken");
-        assert_eq!(free_copy_path(&original, "copy").unwrap(), d.join("doc copy 2.txt"));
+        assert_eq!(
+            free_copy_path(&original, "copy").unwrap(),
+            d.join("doc copy 2.txt")
+        );
     }
 
     #[test]
@@ -319,7 +443,10 @@ mod tests {
         assert_eq!(dst, d.join("photo copy.jpg"));
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), "pixels");
         assert!(original.exists(), "the original is untouched");
-        assert_eq!(steps, vec![undo::copied(&original, &dst, ItemIdentity::inspect(&original).unwrap()).unwrap()]);
+        assert_eq!(
+            steps,
+            vec![undo::copied(&original, &dst, ItemIdentity::inspect(&original).unwrap()).unwrap()]
+        );
     }
 
     #[test]
@@ -330,7 +457,10 @@ mod tests {
         let (outcome, _) = duplicate(&src);
         let dst = outcome.expect("duplicate");
         assert_eq!(dst, d.join("tree copy"));
-        assert_eq!(std::fs::read_to_string(dst.join("inside.txt")).unwrap(), "body");
+        assert_eq!(
+            std::fs::read_to_string(dst.join("inside.txt")).unwrap(),
+            "body"
+        );
     }
 
     // A file with no permission bits answers EACCES to open(2) for every uid but root, and no flea
@@ -346,11 +476,17 @@ mod tests {
         std::fs::write(&shut, "body").unwrap();
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
         let (outcome, steps) = duplicate(&src);
-        assert!(outcome.is_err(), "the unreadable file cannot be opened, so the tree copy fails");
+        assert!(
+            outcome.is_err(),
+            "the unreadable file cannot be opened, so the tree copy fails"
+        );
         let partial = d.join("tree copy");
         assert!(partial.is_dir(), "the failure left what it had copied");
-        assert!(matches!(&steps[..], [Step::Copied { from, to, manifest: Some(_), .. }] if from == &src && to == &partial),
-            "and the journal gets the partial with what it created: {:?}", steps);
+        assert!(
+            matches!(&steps[..], [Step::Copied { from, to, manifest: Some(_), .. }] if from == &src && to == &partial),
+            "and the journal gets the partial with what it created: {:?}",
+            steps
+        );
     }
 
     #[test]
@@ -359,7 +495,13 @@ mod tests {
         let (made, steps) = mkdir(d.path(), "photos").expect("mkdir");
         assert_eq!(made, d.join("photos"));
         assert!(made.is_dir());
-        assert_eq!(steps, vec![Step::MadeDir { path: made.clone(), identity: ItemIdentity::inspect(&made).unwrap() }]);
+        assert_eq!(
+            steps,
+            vec![Step::MadeDir {
+                path: made.clone(),
+                identity: ItemIdentity::inspect(&made).unwrap()
+            }]
+        );
     }
 
     #[test]
@@ -369,10 +511,17 @@ mod tests {
         let err = mkdir(d.path(), "notes").expect_err("a file holds the name");
         assert_eq!(err.where_, "mkdir");
         assert_eq!(err.msg, "a folder or file with that name already exists");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "body", "the file that owns the name is untouched");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "body",
+            "the file that owns the name is untouched"
+        );
         d.dir("sub");
         let err = mkdir(d.path(), "sub").expect_err("a directory holds the name");
-        assert_eq!(err.msg, "a folder or file with that name already exists", "an existing directory is a collision too, never a merge");
+        assert_eq!(
+            err.msg, "a folder or file with that name already exists",
+            "an existing directory is a collision too, never a merge"
+        );
     }
 
     #[test]
@@ -380,23 +529,41 @@ mod tests {
         let d = TestDir::new("mkdirbadname");
         for bad in [".", "..", "a/b", "../up", "nul\0byte"] {
             let err = mkdir(d.path(), bad).expect_err(bad);
-            let clause = match bad { "." | ".." => "a name cannot be a single dot or a double dot", "nul\0byte" => "a name cannot contain a null character", _ => "a name cannot contain /" };
+            let clause = match bad {
+                "." | ".." => "a name cannot be a single dot or a double dot",
+                "nul\0byte" => "a name cannot contain a null character",
+                _ => "a name cannot contain /",
+            };
             assert_eq!(err.msg, clause, "{:?}", bad);
         }
-        assert_eq!(mkdir(Path::new("relative"), "x").unwrap_err().msg, "a parent must be an absolute path");
+        assert_eq!(
+            mkdir(Path::new("relative"), "x").unwrap_err().msg,
+            "a parent must be an absolute path"
+        );
         // A name of only spaces is a legal name, as it is for rename; trimming is the field's job.
         assert!(mkdir(d.path(), "   ").expect("spaces").0.is_dir());
         // Read with dotfiles, like ls -A: only the sandbox marker and the spaces folder are here.
-        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 2, "no refusal made anything");
+        assert_eq!(
+            std::fs::read_dir(d.path()).unwrap().count(),
+            2,
+            "no refusal made anything"
+        );
     }
 
     #[test]
     fn an_empty_name_takes_the_first_free_new_folder() {
         let d = TestDir::new("mkdirdefault");
         assert_eq!(mkdir(d.path(), "").expect("first").0, d.join("New Folder"));
-        assert_eq!(mkdir(d.path(), "").expect("second").0, d.join("New Folder 2"));
+        assert_eq!(
+            mkdir(d.path(), "").expect("second").0,
+            d.join("New Folder 2")
+        );
         d.file("New Folder 3", "a file holds the name");
-        assert_eq!(mkdir(d.path(), "").expect("third").0, d.join("New Folder 4"), "a taken name of any kind is stepped past");
+        assert_eq!(
+            mkdir(d.path(), "").expect("third").0,
+            d.join("New Folder 4"),
+            "a taken name of any kind is stepped past"
+        );
     }
 
     // corner: runs as a plain user, where a directory without its write bit refuses a new entry.
@@ -422,6 +589,9 @@ mod tests {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
         let refused = !super::dir_writable(&locked);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(refused, "a drop onto a folder that cannot be written is refused");
+        assert!(
+            refused,
+            "a drop onto a folder that cannot be written is refused"
+        );
     }
 }

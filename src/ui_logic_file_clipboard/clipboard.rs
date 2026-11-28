@@ -1,6 +1,6 @@
 //! The window's one file selection: what it published, what a watcher or foreign read reports, and which late reply may still land; a port of ui/js/Clipboard.js where dual panes share one session per backend id.
-use super::paste::PendingPaste;
 use super::entry::EntryHandle;
+use super::paste::PendingPaste;
 use super::wire::{clip_clear_line, clip_get_line, clip_set_line};
 use super::{words, Out, Said};
 use crate::i18n::I18n;
@@ -166,7 +166,11 @@ impl Session {
 
     fn replace(clip: &str, paths: Vec<String>, token: String) -> Clip {
         match clip {
-            "copy" | "cut" => Clip { moving: clip == "cut", paths, token },
+            "copy" | "cut" => Clip {
+                moving: clip == "cut",
+                paths,
+                token,
+            },
             _ => Clip::empty(),
         }
     }
@@ -179,7 +183,12 @@ impl Session {
         self.sets.iter().any(|entry| {
             entry.clip.moving == (clip == "cut")
                 && entry.clip.paths.len() == paths.len()
-                && entry.clip.paths.iter().zip(paths.iter()).all(|(a, b)| a == b)
+                && entry
+                    .clip
+                    .paths
+                    .iter()
+                    .zip(paths.iter())
+                    .all(|(a, b)| a == b)
         })
     }
 
@@ -189,7 +198,11 @@ impl Session {
             return;
         }
         if self.pending_echo(clip, &paths, &token) {
-            self.deferred = Some(Deferred { clip: clip.into(), paths, token });
+            self.deferred = Some(Deferred {
+                clip: clip.into(),
+                paths,
+                token,
+            });
             return;
         }
         self.generation += 1;
@@ -206,7 +219,11 @@ impl Session {
         self.generation += 1;
         self.revision += 1;
         self.deferred = None;
-        let clip = Clip { paths, moving, token: String::new() };
+        let clip = Clip {
+            paths,
+            moving,
+            token: String::new(),
+        };
         let line = clip_set_line(clip.file_op(), &clip.paths);
         self.current = clip.clone();
         self.image_available = false;
@@ -234,7 +251,11 @@ impl Session {
         let mut out = Vec::new();
         let mut publish = None;
         if !ok {
-            out.push(Out::Say(Said { text: words::set_failed(i18n, error), error: true, paste_hint: false }));
+            out.push(Out::Say(Said {
+                text: words::set_failed(i18n, error),
+                error: true,
+                paste_hint: false,
+            }));
         } else {
             entry.entry.stamp(token);
             if !token.is_empty() {
@@ -279,16 +300,29 @@ impl Session {
     }
 
     // A paste reads the system selection first only while its own watch is down.
-    pub fn read_for_paste(&mut self, i18n: &I18n, backend: u64, pending: PendingPaste) -> (Vec<Out>, ReadOut) {
+    pub fn read_for_paste(
+        &mut self,
+        i18n: &I18n,
+        backend: u64,
+        pending: PendingPaste,
+    ) -> (Vec<Out>, ReadOut) {
         if !self.sets.is_empty() || !self.failed.contains(&backend) {
             return (Vec::new(), ReadOut::Now);
         }
         if self.paste_waits.iter().any(|wait| wait.backend == backend) {
-            let said = Said { text: words::reading(i18n), error: false, paste_hint: false };
+            let said = Said {
+                text: words::reading(i18n),
+                error: false,
+                paste_hint: false,
+            };
             return (vec![Out::Say(said.clone())], ReadOut::Busy(said));
         }
         self.get_sequence += 1;
-        let wait = GetWait { backend, generation: self.generation, sequence: self.get_sequence };
+        let wait = GetWait {
+            backend,
+            generation: self.generation,
+            sequence: self.get_sequence,
+        };
         self.gets.push(wait);
         self.paste_waits.push(PasteWait { backend, pending });
         (vec![Out::Send(clip_get_line())], ReadOut::Wait)
@@ -332,7 +366,11 @@ impl Session {
         if ok {
             return Vec::new();
         }
-        vec![Out::Say(Said { text: words::clear_failed(i18n, error), error: true, paste_hint: false })]
+        vec![Out::Say(Said {
+            text: words::clear_failed(i18n, error),
+            error: true,
+            paste_hint: false,
+        })]
     }
 
     // Every capture shares its entry's eventual token; only a matching entry can empty the current selection.
@@ -341,7 +379,11 @@ impl Session {
             return Vec::new();
         }
         let same_entry = self.current_entry == *entry;
-        let token = if entry.token().is_empty() { &captured.token } else { entry.token() };
+        let token = if entry.token().is_empty() {
+            &captured.token
+        } else {
+            entry.token()
+        };
         let mut out = Vec::new();
         if !token.is_empty() {
             out.push(Out::Send(clip_clear_line(token, &[])));

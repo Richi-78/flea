@@ -10,7 +10,13 @@ const CANCEL_DRIVE_BYTES: usize = 12_000_000;
 
 fn target(dir: &TestDir, name: &str, bytes: usize) -> std::fs::File {
     let path = dir.join(name);
-    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .unwrap();
     file.set_len(bytes as u64).unwrap();
     file
 }
@@ -31,7 +37,11 @@ fn a_write_then_verify_round_trips_against_a_file() {
     let mut seen = 0;
     let job = Job::new(&src, "img", "", &dest, DRIVE_BYTES as u64, &cancel);
     let (table, written) = write_stream(&job, &mut |_, _| seen += 1).unwrap();
-    assert_eq!((table.len(), written), (3, IMAGE_BYTES as u64), "9 MiB over 4 MiB chunks is three digests");
+    assert_eq!(
+        (table.len(), written),
+        (3, IMAGE_BYTES as u64),
+        "9 MiB over 4 MiB chunks is three digests"
+    );
     assert!(seen > 0);
     verify(&dest, &table, written, &cancel, &mut |_| {}).unwrap();
 }
@@ -46,7 +56,10 @@ fn a_byte_flipped_between_write_and_verify_fails_at_its_chunk() {
     let (table, written) = write_stream(&job, &mut |_, _| {}).unwrap();
     {
         use std::io::{Seek, SeekFrom, Write};
-        let mut raw = std::fs::OpenOptions::new().write(true).open(d.join("drive.img")).unwrap();
+        let mut raw = std::fs::OpenOptions::new()
+            .write(true)
+            .open(d.join("drive.img"))
+            .unwrap();
         raw.seek(SeekFrom::Start(CHUNK_BYTES as u64 + 10)).unwrap();
         raw.write_all(&[0xFF]).unwrap();
     }
@@ -73,8 +86,16 @@ fn a_cancel_mid_write_leaves_both_ends_zero() {
     assert!(matches!(out, Err(Fail::Cancelled)));
     assert!(wipe_ends(&dest, CANCEL_DRIVE_BYTES as u64));
     let body = std::fs::read(d.join("drive.img")).unwrap();
-    assert!(body[..WIPE_BYTES as usize].iter().all(|b| *b == 0), "the first MiB is zero");
-    assert!(body[body.len() - WIPE_BYTES as usize..].iter().all(|b| *b == 0), "the last MiB is zero");
+    assert!(
+        body[..WIPE_BYTES as usize].iter().all(|b| *b == 0),
+        "the first MiB is zero"
+    );
+    assert!(
+        body[body.len() - WIPE_BYTES as usize..]
+            .iter()
+            .all(|b| *b == 0),
+        "the last MiB is zero"
+    );
 }
 
 #[test]

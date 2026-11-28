@@ -98,7 +98,7 @@ try:
     else:
         from tui_battery.cells import Screen, text
         env["KITTY_WINDOW_ID"] = "tui17-pty-fixture"
-        palette = root / "home/.local/state/omarchy/current/theme/colors.toml"
+        palette = root / "state/flea/theme/colors.toml"
         palette.parent.mkdir(parents=True)
         palette.write_text('background = "#1c120d"\nforeground = "#c6b395"\naccent = "#d28a41"\ncolor1 = "#d65a4f"\ncolor2 = "#79ab55"\ncolor4 = "#509467"\ncolor8 = "#8b7b74"\n')
         master, slave = pty.openpty()

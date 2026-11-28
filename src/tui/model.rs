@@ -1,6 +1,6 @@
-use flea::bytename::ExactText as _;
 use super::wire::{count, flag, number, text, word, Wire};
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::PathBuf;
@@ -32,8 +32,10 @@ impl Row {
         flea::bytename::display(&self.name)
     }
     pub fn is_pdf(&self) -> bool {
-        !self.directory && self.link.is_empty()
-            && std::path::Path::new(&*self.shown()).extension()
+        !self.directory
+            && self.link.is_empty()
+            && std::path::Path::new(&*self.shown())
+                .extension()
                 .and_then(|extension| extension.to_str())
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
     }
@@ -236,7 +238,16 @@ pub struct Model {
 // "Renamed 1 item · Undo reverts one", the bulk completion line next_rename reports.
 #[cfg(test)]
 fn bulk_done_line(completed: usize, cancelled: bool) -> String {
-    super::words::Text::Plural(if cancelled { "tui.model.bulk_stopped" } else { "tui.model.bulk_done" }, completed, vec![]).to_string()
+    super::words::Text::Plural(
+        if cancelled {
+            "tui.model.bulk_stopped"
+        } else {
+            "tui.model.bulk_done"
+        },
+        completed,
+        vec![],
+    )
+    .to_string()
 }
 impl Model {
     pub fn new(path: PathBuf, settings: &Json) -> Self {
@@ -373,7 +384,10 @@ impl Model {
             player: None,
             pdf: None,
             model3d: Default::default(),
-            model3d_palette: super::graphics::palette(&super::theme::Theme::with_depth("", super::theme::Depth::Truecolor)),
+            model3d_palette: super::graphics::palette(&super::theme::Theme::with_depth(
+                "",
+                super::theme::Depth::Truecolor,
+            )),
             preview_scroll: 0,
             image_file: None,
             media_probe: None,
@@ -445,11 +459,17 @@ impl Model {
         self.model3d.stop(wire)?;
         self.sort_anchor = None;
         if self.cancel_taildrop() {
-            wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+            wire.send(vec![
+                ("c", word("menuaction")),
+                ("op", word("close")),
+                ("id", number(self.action_id)),
+            ])?;
         }
         if path == self.path && self.navigation_before.is_none() {
             self.restore_cursor.get_or_insert(self.cursor);
-            if self.restore_path.is_none() && self.menu_action != "deleteRestore" { self.restore_path = self.current_path(); }
+            if self.restore_path.is_none() && self.menu_action != "deleteRestore" {
+                self.restore_path = self.current_path();
+            }
         }
         self.parity17.copy_text = None;
         // A copy still resolving its rows ends with the listing it came from, so the older clipboard and its cut flag go too and the footer says so.
@@ -479,32 +499,74 @@ impl Model {
         result
     }
     pub fn marks(&self) -> bool {
-        !self.force_text_marks && (self.font_marks || self.capabilities.graphics == super::capabilities::Protocol::Kitty)
+        !self.force_text_marks
+            && (self.font_marks
+                || self.capabilities.graphics == super::capabilities::Protocol::Kitty)
     }
     pub fn row_size(&self, index: usize, row: &Row) -> String {
-        let (bytes, partial) = self.folder_sizes.get(&index).copied().unwrap_or((row.size, row.directory));
-        format!("{}{}", if partial { ">" } else { "" }, self.i18n.locale().format_size(bytes as u64))
+        let (bytes, partial) = self
+            .folder_sizes
+            .get(&index)
+            .copied()
+            .unwrap_or((row.size, row.directory));
+        format!(
+            "{}{}",
+            if partial { ">" } else { "" },
+            self.i18n.locale().format_size(bytes as u64)
+        )
     }
     pub fn request_sizes(&mut self, wire: &mut Wire, now: std::time::Instant) -> io::Result<()> {
-        if self.pending.is_none() && self.search.is_empty() && self.fs_requested.as_ref() != Some(&self.path) {
+        if self.pending.is_none()
+            && self.search.is_empty()
+            && self.fs_requested.as_ref() != Some(&self.path)
+        {
             wire.send(vec![("c", word("fsinfo"))])?;
             self.fs_requested = Some(self.path.clone());
         }
-        let view = (self.path.clone(), self.top, self.height, self.filter.clone());
+        let view = (
+            self.path.clone(),
+            self.top,
+            self.height,
+            self.filter.clone(),
+        );
         if self.pending.is_some() || self.searching || view != self.size_view {
-            if !self.size_pending.is_empty() { wire.send(vec![("c", word("dirsizecancel"))])?; }
+            if !self.size_pending.is_empty() {
+                wire.send(vec![("c", word("dirsizecancel"))])?;
+            }
             self.size_pending.clear();
             self.size_view = view;
             self.size_at = now;
             let visible = self.visible();
             self.folder_sizes.retain(|index, _| visible.contains(index));
         }
-        if self.pending.is_some() || self.searching || self.prompts.trash.is_some() || now.saturating_duration_since(self.size_at) < FOLDER_SIZE_SETTLE
-            || self.disk_path != self.path || crate::backend::extclass::refuses_folder_sizes(&self.disk_class) { return Ok(()); }
-        let rows: Vec<_> = self.visible().into_iter().filter(|index| self.rows.get(index).is_some_and(|row| row.directory)
-            && !self.folder_sizes.contains_key(index) && !self.size_pending.contains(index)).collect();
-        if rows.is_empty() { return Ok(()); }
-        wire.send(vec![("c", word("dirsize")), ("rows", Json::Arr(rows.iter().map(|row| number(*row)).collect()))])?;
+        if self.pending.is_some()
+            || self.searching
+            || self.prompts.trash.is_some()
+            || now.saturating_duration_since(self.size_at) < FOLDER_SIZE_SETTLE
+            || self.disk_path != self.path
+            || crate::backend::extclass::refuses_folder_sizes(&self.disk_class)
+        {
+            return Ok(());
+        }
+        let rows: Vec<_> = self
+            .visible()
+            .into_iter()
+            .filter(|index| {
+                self.rows.get(index).is_some_and(|row| row.directory)
+                    && !self.folder_sizes.contains_key(index)
+                    && !self.size_pending.contains(index)
+            })
+            .collect();
+        if rows.is_empty() {
+            return Ok(());
+        }
+        wire.send(vec![
+            ("c", word("dirsize")),
+            (
+                "rows",
+                Json::Arr(rows.iter().map(|row| number(*row)).collect()),
+            ),
+        ])?;
         self.size_pending.extend(rows);
         Ok(())
     }
@@ -518,26 +580,44 @@ impl Model {
         (self.height / if contents { 2 } else { 1 }).clamp(1, 4096)
     }
     pub(super) fn search_path(&mut self, path: PathBuf, wire: &mut Wire) -> io::Result<()> {
-        if self.path == path { return Ok(()); }
+        if self.path == path {
+            return Ok(());
+        }
         self.path = path;
         self.parents.clear();
         self.peek_sent = self.path.parent().map(flea::bytename::exact);
         if let Some(parent) = &self.peek_sent {
-            wire.send(vec![("c", word("peek")), ("path", word(&parent.exact_text())),
-                ("focus", word(&self.path.file_name().unwrap_or_default().exact_text())),
-                ("first", number(self.height)), ("hidden", Json::Bool(self.hidden))])?;
+            wire.send(vec![
+                ("c", word("peek")),
+                ("path", word(&parent.exact_text())),
+                (
+                    "focus",
+                    word(&self.path.file_name().unwrap_or_default().exact_text()),
+                ),
+                ("first", number(self.height)),
+                ("hidden", Json::Bool(self.hidden)),
+            ])?;
         }
         Ok(())
     }
     pub(super) fn search_settled(&mut self, wire: &mut Wire) -> io::Result<()> {
         if let Some(path) = &self.restore_path {
-            wire.send(vec![("c", word("locate")), ("path", word(&path.exact_text()))])?;
+            wire.send(vec![
+                ("c", word("locate")),
+                ("path", word(&path.exact_text())),
+            ])?;
         }
         self.locate_survivors(wire)
     }
     pub fn visible(&self) -> Vec<usize> {
-        if self.filter.is_empty() { self.rows.range(self.top..self.top.saturating_add(self.file_capacity())).map(|(i, _)| *i).collect() }
-        else { super::filter::visible(self) }
+        if self.filter.is_empty() {
+            self.rows
+                .range(self.top..self.top.saturating_add(self.file_capacity()))
+                .map(|(i, _)| *i)
+                .collect()
+        } else {
+            super::filter::visible(self)
+        }
     }
     pub fn restore_navigation(&mut self) {
         if let Some((back, forward, tab)) = self.navigation_before.take() {
@@ -555,7 +635,9 @@ impl Model {
             return super::contents::start(
                 self,
                 self.search_query.clone(),
-                self.search_from.clone().unwrap_or_else(|| self.path.clone()),
+                self.search_from
+                    .clone()
+                    .unwrap_or_else(|| self.path.clone()),
                 wire,
             )
             .map(|_| ());
@@ -565,13 +647,23 @@ impl Model {
             self.search = self.prompts.i18n.tr("find.starting");
             self.invalidate_rows();
             self.sort_anchor = None;
-            wire.send(vec![("c", word("search")), ("path", word(&self.path.exact_text())),
-                ("query", word(&self.search_query)), ("hidden", Json::Bool(self.hidden))])
-        } else { self.open(self.path.clone(), wire) }
+            wire.send(vec![
+                ("c", word("search")),
+                ("path", word(&self.path.exact_text())),
+                ("query", word(&self.search_query)),
+                ("hidden", Json::Bool(self.hidden)),
+            ])
+        } else {
+            self.open(self.path.clone(), wire)
+        }
     }
     pub fn window(&mut self, wire: &mut Wire) -> io::Result<()> {
-        if !self.filter.is_empty() { return super::filter::window(self, wire); }
-        if self.prompts.trash.is_some() { return super::trashview::window(self, wire); }
+        if !self.filter.is_empty() {
+            return super::filter::window(self, wire);
+        }
+        if self.prompts.trash.is_some() {
+            return super::trashview::window(self, wire);
+        }
         let old_top = self.top;
         let capacity = self.file_capacity();
         if self.cursor < self.top {
@@ -580,7 +672,9 @@ impl Model {
         if self.cursor >= self.top + self.file_capacity() {
             self.top = self.cursor + 1 - capacity;
         }
-        if self.top != old_top { self.scrolled_at = Some(std::time::Instant::now()); }
+        if self.top != old_top {
+            self.scrolled_at = Some(std::time::Instant::now());
+        }
         wire.send(vec![
             ("c", word("window")),
             ("start", number(self.top)),
@@ -592,54 +686,133 @@ impl Model {
     }
     // The displayed safe identity also feeds previews; actions separately refuse a held Find snapshot.
     pub fn current_path(&self) -> Option<PathBuf> {
-        self.rows.get(&self.cursor).filter(|_| !super::trashview::hides(self) && super::contents::displayed_operable(self, self.cursor)).map(|row| self.row_path(row))
+        self.rows
+            .get(&self.cursor)
+            .filter(|_| {
+                !super::trashview::hides(self)
+                    && super::contents::displayed_operable(self, self.cursor)
+            })
+            .map(|row| self.row_path(row))
     }
     pub fn single_row(&self) -> Option<(usize, Row)> {
         match self.selected.len() {
-            0 => self.rows.get(&self.cursor).cloned().map(|row| (self.cursor, row)),
+            0 => self
+                .rows
+                .get(&self.cursor)
+                .cloned()
+                .map(|row| (self.cursor, row)),
             1 => {
                 let index = *self.selected.first()?;
-                self.selected_rows.get(&index).or_else(|| self.rows.get(&index)).cloned().map(|row| (index, row))
+                self.selected_rows
+                    .get(&index)
+                    .or_else(|| self.rows.get(&index))
+                    .cloned()
+                    .map(|row| (index, row))
             }
             _ => None,
         }
     }
     pub fn next_rename(&mut self, wire: &mut Wire) -> io::Result<()> {
-        let Some(batch) = self.bulk.take() else { return Ok(()); };
+        let Some(batch) = self.bulk.take() else {
+            return Ok(());
+        };
         if batch.send_next(wire, self.action_id)? {
-            self.transfer_text(super::words::args("tui.model.renaming", vec![super::words::Text::Count(batch.completed + 1), super::words::Text::Count(batch.total)]));
+            self.transfer_text(super::words::args(
+                "tui.model.renaming",
+                vec![
+                    super::words::Text::Count(batch.completed + 1),
+                    super::words::Text::Count(batch.total),
+                ],
+            ));
             self.menu_action = "bulkRename".into();
             self.bulk = Some(batch);
         } else {
             self.transfer.clear();
             self.menu_action.clear();
-            self.say_text(if batch.completed == 0 { super::words::Text::Key(if batch.cancelled { "tui.model.rename_cancelled" } else { "tui.model.no_names_changed" }) }
-                else { super::words::Text::Plural(if batch.cancelled { "tui.model.bulk_stopped" } else { "tui.model.bulk_done" }, batch.completed, vec![]) });
+            self.say_text(if batch.completed == 0 {
+                super::words::Text::Key(if batch.cancelled {
+                    "tui.model.rename_cancelled"
+                } else {
+                    "tui.model.no_names_changed"
+                })
+            } else {
+                super::words::Text::Plural(
+                    if batch.cancelled {
+                        "tui.model.bulk_stopped"
+                    } else {
+                        "tui.model.bulk_done"
+                    },
+                    batch.completed,
+                    vec![],
+                )
+            });
             self.restore_path = batch.last;
-            wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+            wire.send(vec![
+                ("c", word("menuaction")),
+                ("op", word("close")),
+                ("id", number(self.action_id)),
+            ])?;
             self.refresh(wire)?;
         }
         Ok(())
     }
     fn locate_survivors(&mut self, wire: &mut Wire) -> io::Result<()> {
-        if self.menu_action != "deleteRestore" { return Ok(()); }
+        if self.menu_action != "deleteRestore" {
+            return Ok(());
+        }
         self.restore_id = self.restore_id.wrapping_add(1).max(1);
-        wire.send(vec![("c", word("locate")), ("id", number(self.restore_id)), ("menuId", number(self.action_id)),
-            ("paths", Json::Arr(self.restore_selection.iter().map(|path| word(&path.exact_text())).collect()))])
+        wire.send(vec![
+            ("c", word("locate")),
+            ("id", number(self.restore_id)),
+            ("menuId", number(self.action_id)),
+            (
+                "paths",
+                Json::Arr(
+                    self.restore_selection
+                        .iter()
+                        .map(|path| word(&path.exact_text()))
+                        .collect(),
+                ),
+            ),
+        ])
     }
     fn restore_survivors(&mut self, value: &Json) -> bool {
-        if self.menu_action != "deleteRestore" || self.pending.is_some() || self.searching
-            || count(value, "id") != self.restore_id || text(value, "directory") != self.path.exact_text() { return false; }
+        if self.menu_action != "deleteRestore"
+            || self.pending.is_some()
+            || self.searching
+            || count(value, "id") != self.restore_id
+            || text(value, "directory") != self.path.exact_text()
+        {
+            return false;
+        }
         if flag(value, "ok") {
             for item in value.get("matches").and_then(Json::as_array).unwrap_or(&[]) {
                 let path = flea::bytename::exact(text(item, "path"));
-                let Some(index) = item.get("index").and_then(Json::as_f64).filter(|index| index.is_finite() && *index >= 0.0 && index.fract() == 0.0 && *index < self.total as f64) else { continue; };
-                if !self.restore_selection.remove(&path) { continue; }
+                let Some(index) = item.get("index").and_then(Json::as_f64).filter(|index| {
+                    index.is_finite()
+                        && *index >= 0.0
+                        && index.fract() == 0.0
+                        && *index < self.total as f64
+                }) else {
+                    continue;
+                };
+                if !self.restore_selection.remove(&path) {
+                    continue;
+                }
                 self.selected.insert(index as usize);
-                if let Some(row) = self.restore_marks.remove(&path) { self.selected_rows.insert(index as usize, row); }
+                if let Some(row) = self.restore_marks.remove(&path) {
+                    self.selected_rows.insert(index as usize, row);
+                }
             }
-            if let Some(index) = self.selected.first() { self.cursor = *index; }
-        } else { self.fail_text(super::words::args("tui.model.restore_deletion", vec![text(value, "error").into()])); }
+            if let Some(index) = self.selected.first() {
+                self.cursor = *index;
+            }
+        } else {
+            self.fail_text(super::words::args(
+                "tui.model.restore_deletion",
+                vec![text(value, "error").into()],
+            ));
+        }
         self.restore_selection.clear();
         self.restore_marks.clear();
         self.menu_action.clear();
@@ -649,10 +822,16 @@ impl Model {
         self.deletion = Some(Deletion::default());
         self.delete_marks.clear();
         self.menu_action = "deleteRefresh".into();
-        wire.send(vec![("c", word("menuaction")), ("op", word("refreshDelete")), ("id", number(self.action_id))])
+        wire.send(vec![
+            ("c", word("menuaction")),
+            ("op", word("refreshDelete")),
+            ("id", number(self.action_id)),
+        ])
     }
     fn cancel_taildrop(&mut self) -> bool {
-        if self.taildrop_target.take().is_none() { return false; }
+        if self.taildrop_target.take().is_none() {
+            return false;
+        }
         self.menu_action.clear();
         self.menu = false;
         self.message.clear();
@@ -660,20 +839,37 @@ impl Model {
         true
     }
     pub fn advance_taildrop(&mut self, wire: &mut Wire) -> io::Result<()> {
-        if self.menu_action != "taildropRefresh" || self.taildrop.loading() { return Ok(()); }
-        let current = self.taildrop_target.as_ref().and_then(|peer| self.taildrop.current_peer(peer));
+        if self.menu_action != "taildropRefresh" || self.taildrop.loading() {
+            return Ok(());
+        }
+        let current = self
+            .taildrop_target
+            .as_ref()
+            .and_then(|peer| self.taildrop.current_peer(peer));
         if current.is_none() || !self.taildrop.error.is_empty() {
-            let reason = if self.taildrop.error.is_empty() { super::words::Text::Key("tui.model.taildrop_device_is_unreachable") }
-                else { super::words::Text::Data(self.taildrop.error.clone()) };
+            let reason = if self.taildrop.error.is_empty() {
+                super::words::Text::Key("tui.model.taildrop_device_is_unreachable")
+            } else {
+                super::words::Text::Data(self.taildrop.error.clone())
+            };
             self.taildrop_target = None;
             self.menu_action.clear();
             self.message.clear();
             self.fail_text(reason);
-            return wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))]);
+            return wire.send(vec![
+                ("c", word("menuaction")),
+                ("op", word("close")),
+                ("id", number(self.action_id)),
+            ]);
         }
         self.taildrop_target = current;
         self.menu_action = "taildrop".into();
-        wire.send(vec![("c", word("menuaction")), ("op", word("validate")), ("id", number(self.action_id)), ("action", word("taildrop"))])
+        wire.send(vec![
+            ("c", word("menuaction")),
+            ("op", word("validate")),
+            ("id", number(self.action_id)),
+            ("action", word("taildrop")),
+        ])
     }
     #[cfg(test)]
     pub fn say(&mut self, message: String) {
@@ -682,16 +878,27 @@ impl Model {
         self.message_at = std::time::Instant::now();
     }
     pub fn expire_message(&mut self, now: std::time::Instant) {
-        let time = if super::prompts::lasting(self) { super::footer_errors::ERROR_TIME } else { MESSAGE_TIME };
+        let time = if super::prompts::lasting(self) {
+            super::footer_errors::ERROR_TIME
+        } else {
+            MESSAGE_TIME
+        };
         if !matches!(self.menu_action.as_str(), "taildropRefresh" | "taildrop")
-            && now.saturating_duration_since(self.message_at) >= time {
+            && now.saturating_duration_since(self.message_at) >= time
+        {
             self.message.clear();
         }
         self.expire_error(now);
     }
-    pub fn shown(&self) -> Vec<usize> { super::filter::shown(self) }
-    pub fn filter_count(&self) -> usize { super::filter::count_shown(self) }
-    pub fn apply_filter(&mut self, query: String, wire: &mut Wire) -> io::Result<()> { super::filter::change(self, query, wire) }
+    pub fn shown(&self) -> Vec<usize> {
+        super::filter::shown(self)
+    }
+    pub fn filter_count(&self) -> usize {
+        super::filter::count_shown(self)
+    }
+    pub fn apply_filter(&mut self, query: String, wire: &mut Wire) -> io::Result<()> {
+        super::filter::change(self, query, wire)
+    }
     pub fn indices(&self) -> Json {
         Json::Arr(if self.selected.is_empty() {
             vec![number(self.cursor)]
@@ -789,7 +996,9 @@ impl Model {
         replied.and_then(|()| super::editor_input::enter_once::landed(self, wire))
     }
     fn receive_reply(&mut self, value: Json, wire: &mut Wire) -> io::Result<()> {
-        if super::claims::receive(self, &value, wire)? { return Ok(()); }
+        if super::claims::receive(self, &value, wire)? {
+            return Ok(());
+        }
         match text(&value, "t") {
             "jobs" | "job" => super::jobstatus::receive(self, &value),
             "code" => super::syntax::receive(self, &value),
@@ -800,7 +1009,8 @@ impl Model {
                 wire.listing = value.get("listing").map(|_| count(&value, "listing"));
                 if let Some(path) = self.pending.take() {
                     self.empty_at = std::time::Instant::now();
-                    let same = self.prompts.trash.take().is_none() & (std::mem::replace(&mut self.path, path) == self.path);
+                    let same = self.prompts.trash.take().is_none()
+                        & (std::mem::replace(&mut self.path, path) == self.path);
                     self.last_directory = Some(self.path.clone());
                     self.cursor = self.restore_cursor.take().unwrap_or(0);
                     self.top = if same { self.top } else { self.cursor };
@@ -812,16 +1022,24 @@ impl Model {
                     self.tabs[self.tab].path = self.path.clone();
                     self.navigation_before = None;
                 }
-                if self.total > 0 && count(&value, "n") == 0 { self.empty_at = std::time::Instant::now(); }
+                if self.total > 0 && count(&value, "n") == 0 {
+                    self.empty_at = std::time::Instant::now();
+                }
                 self.total = count(&value, "n");
                 self.invalidate_rows();
                 self.cursor = self.cursor.min(self.total.saturating_sub(1));
                 // Only the anchor still waited for moves the cursor; a superseded or foreign reply leaves the wait alive.
                 if value.get("anchor").and_then(Json::as_str).is_some()
                     && text(&value, "path") == self.path.exact_text()
-                    && self.sort_anchor.as_ref().is_some_and(|waiting| waiting.exact_text() == text(&value, "anchor"))
+                    && self
+                        .sort_anchor
+                        .as_ref()
+                        .is_some_and(|waiting| waiting.exact_text() == text(&value, "anchor"))
                 {
-                    let index = value.get("anchorIndex").and_then(Json::as_f64).unwrap_or(-1.0);
+                    let index = value
+                        .get("anchorIndex")
+                        .and_then(Json::as_f64)
+                        .unwrap_or(-1.0);
                     if index >= 0.0 && index.fract() == 0.0 && index < self.total as f64 {
                         self.cursor = index as usize;
                     } else {
@@ -839,7 +1057,10 @@ impl Model {
                         wire.send(vec![
                             ("c", word("peek")),
                             ("path", word(&parent.exact_text())),
-                            ("focus", word(&self.path.file_name().unwrap_or_default().exact_text())),
+                            (
+                                "focus",
+                                word(&self.path.file_name().unwrap_or_default().exact_text()),
+                            ),
                             ("first", number(self.height)),
                             ("hidden", Json::Bool(self.hidden)),
                         ])?;
@@ -854,12 +1075,18 @@ impl Model {
                         ("path", word(&path.exact_text())),
                     ])?;
                 }
-                if !self.searching { self.locate_survivors(wire)?; }
+                if !self.searching {
+                    self.locate_survivors(wire)?;
+                }
             }
             "located" if value.get("matches").is_some() => {
                 if self.restore_survivors(&value) {
                     self.window(wire)?;
-                    wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("close")),
+                        ("id", number(self.action_id)),
+                    ])?;
                 }
             }
             "located" => {
@@ -876,10 +1103,19 @@ impl Model {
                         self.window(wire)?;
                     } else {
                         if !self.search.is_empty() {
-                            if let Some(parent) = self.restore_path.as_ref().and_then(|path| path.parent()).map(flea::bytename::exact) {
+                            if let Some(parent) = self
+                                .restore_path
+                                .as_ref()
+                                .and_then(|path| path.parent())
+                                .map(flea::bytename::exact)
+                            {
                                 self.open(parent, wire)?;
-                            } else { self.restore_path = None; }
-                        } else { self.restore_path = None; }
+                            } else {
+                                self.restore_path = None;
+                            }
+                        } else {
+                            self.restore_path = None;
+                        }
                     }
                 }
             }
@@ -897,7 +1133,9 @@ impl Model {
                 self.rows.retain(|i, _| kept(i));
                 self.detail.invalidate();
                 for (i, row) in rows.iter().enumerate() {
-                    if drawn.is_none() || kept(&(start + i)) { self.rows.insert(start + i, Row::parse(row, kinds)); }
+                    if drawn.is_none() || kept(&(start + i)) {
+                        self.rows.insert(start + i, Row::parse(row, kinds));
+                    }
                 }
                 super::preview::words::refresh_head(self);
                 self.remember_selection();
@@ -906,13 +1144,16 @@ impl Model {
                     {
                         self.cursor = i;
                         self.restore_path = None;
-                        if self.cursor < self.top || self.cursor >= self.top + self.file_capacity() {
+                        if self.cursor < self.top || self.cursor >= self.top + self.file_capacity()
+                        {
                             self.window(wire)?;
                         }
                     }
                 }
             }
-            "fsinfo" if self.pending.is_none() && text(&value, "path") == self.path.exact_text() => {
+            "fsinfo"
+                if self.pending.is_none() && text(&value, "path") == self.path.exact_text() =>
+            {
                 self.disk_path = self.path.clone();
                 self.disk_fs = text(&value, "fs").into();
                 self.disk_free = count(&value, "free");
@@ -920,8 +1161,11 @@ impl Model {
             }
             "dirsized" if self.pending.is_none() => {
                 let row = count(&value, "row");
-                if self.size_pending.remove(&row) && self.rows.get(&row).is_some_and(|entry| entry.directory) {
-                    self.folder_sizes.insert(row, (count(&value, "bytes"), flag(&value, "partial")));
+                if self.size_pending.remove(&row)
+                    && self.rows.get(&row).is_some_and(|entry| entry.directory)
+                {
+                    self.folder_sizes
+                        .insert(row, (count(&value, "bytes"), flag(&value, "partial")));
                 }
             }
             "thumbed" => {
@@ -938,7 +1182,8 @@ impl Model {
                     && count(&value, "token") == self.preview_requested
                     && self.current_path().as_ref() == Some(&self.preview_path)
                 {
-                    self.media_probe = Some((count(&value, "w"), count(&value, "h"), count(&value, "ms")));
+                    self.media_probe =
+                        Some((count(&value, "w"), count(&value, "h"), count(&value, "ms")));
                     super::pane_state::meta(self, &value);
                     self.preview_width = 0;
                 }
@@ -951,7 +1196,14 @@ impl Model {
                     && self.current_path().as_ref() == self.preview_children.as_ref()
                 {
                     self.preview_rows_generation = self.preview_generation;
-                    self.preview_rows = value.get("rows").and_then(Json::as_array).unwrap_or(&[]).iter().take(self.height).map(|row| Row::parse(row, &[])).collect();
+                    self.preview_rows = value
+                        .get("rows")
+                        .and_then(Json::as_array)
+                        .unwrap_or(&[])
+                        .iter()
+                        .take(self.height)
+                        .map(|row| Row::parse(row, &[]))
+                        .collect();
                     super::preview::peeked(self, &value);
                     self.preview.truncate(2);
                     if flag(&value, "failed") {
@@ -966,7 +1218,10 @@ impl Model {
                             ));
                         }
                         if count(&value, "n") == 0 && self.preview_rows.is_empty() {
-                            super::preview::set_text(self, super::words::Text::Key("tui.model.empty_folder"));
+                            super::preview::set_text(
+                                self,
+                                super::words::Text::Key("tui.model.empty_folder"),
+                            );
                         }
                     }
                     self.preview_width = 0;
@@ -995,11 +1250,14 @@ impl Model {
                 }
                 if self.pending.is_none()
                     && !self.choose_pending
-                    && self.search.is_empty() && self.prompts.trash.is_none()
+                    && self.search.is_empty()
+                    && self.prompts.trash.is_none()
                     && text(&value, "path") == self.path.exact_text()
                 {
                     self.restore_cursor = Some(self.cursor);
-                    if self.menu_action != "deleteRestore" { self.restore_path = self.current_path(); }
+                    if self.menu_action != "deleteRestore" {
+                        self.restore_path = self.current_path();
+                    }
                     self.open(self.path.clone(), wire)?;
                 }
             }
@@ -1019,7 +1277,11 @@ impl Model {
                     .collect();
                 if self.choose_pending {
                     self.choose_pending = false;
-                    if paths.len() != self.choose_count || paths.iter().any(|p| !std::path::Path::new(p).is_absolute() || p.contains(['\n', '\r'])) {
+                    if paths.len() != self.choose_count
+                        || paths.iter().any(|p| {
+                            !std::path::Path::new(p).is_absolute() || p.contains(['\n', '\r'])
+                        })
+                    {
                         self.fail_key("tui.model.the_selection_changed_or_cannot_be_written_one_path_per_line_choose_it");
                     } else {
                         self.chosen = Some(paths.clone());
@@ -1046,7 +1308,10 @@ impl Model {
                     self.cursor = 0;
                     self.top = 0;
                     if let Some(path) = &self.restore_path {
-                        wire.send(vec![("c", word("locate")), ("path", word(&path.exact_text()))])?;
+                        wire.send(vec![
+                            ("c", word("locate")),
+                            ("path", word(&path.exact_text())),
+                        ])?;
                     }
                     self.locate_survivors(wire)?;
                 }
@@ -1059,27 +1324,56 @@ impl Model {
                 self.transfer_total = count(&value, "n");
                 self.transfer_moving = flag(&value, "moving");
                 if self.job_status.id == 0 {
-                    self.transfer_text(super::words::args(if self.transfer_moving { "jobs.transfer.moving" } else { "jobs.transfer.copying" }, vec![super::words::Text::Count(0), super::words::Text::Count(self.transfer_total)]));
+                    self.transfer_text(super::words::args(
+                        if self.transfer_moving {
+                            "jobs.transfer.moving"
+                        } else {
+                            "jobs.transfer.copying"
+                        },
+                        vec![
+                            super::words::Text::Count(0),
+                            super::words::Text::Count(self.transfer_total),
+                        ],
+                    ));
                 }
             }
             "transferprogress" => {
                 if self.job_status.id == 0 && count(&value, "id") == self.transfer_id {
                     let total = count(&value, "total");
                     self.progress_percent = (self.transfer_total > 0 && total > 0).then(|| {
-                        let done = count(&value, "index") as u128 * total as u128 + count(&value, "bytes").min(total) as u128;
+                        let done = count(&value, "index") as u128 * total as u128
+                            + count(&value, "bytes").min(total) as u128;
                         super::jobstatus::ratio(done, total as u128 * self.transfer_total as u128)
                     });
-                    self.transfer_text(super::words::args(if self.transfer_moving { "jobs.transfer.moving" } else { "jobs.transfer.copying" }, vec![super::words::Text::Count(count(&value, "index") + 1), super::words::Text::Count(self.transfer_total)]));
+                    self.transfer_text(super::words::args(
+                        if self.transfer_moving {
+                            "jobs.transfer.moving"
+                        } else {
+                            "jobs.transfer.copying"
+                        },
+                        vec![
+                            super::words::Text::Count(count(&value, "index") + 1),
+                            super::words::Text::Count(self.transfer_total),
+                        ],
+                    ));
                 }
             }
             "transferitem" => {
                 if !flag(&value, "ok") {
-                    self.fail_text(super::words::Text::Joined(vec![format!("{}: ", text(&value, "name")).into(), super::words::Text::Cause(text(&value, "err").into())]));
+                    self.fail_text(super::words::Text::Joined(vec![
+                        format!("{}: ", text(&value, "name")).into(),
+                        super::words::Text::Cause(text(&value, "err").into()),
+                    ]));
                 }
             }
             "renamed" if self.bulk.is_some() && self.menu_action == "bulkRename" => {
-                let result = if flag(&value, "ok") { self.bulk.as_mut().unwrap().complete(text(&value, "path")) }
-                    else { Err(super::words::error("tui.model.bulk_rename_stopped_a_rename_could_not_finish")) };
+                let result = if flag(&value, "ok") {
+                    self.bulk.as_mut().unwrap().complete(text(&value, "path"))
+                } else {
+                    Err(super::words::error(
+                        "tui.model.bulk_rename_stopped_a_rename_could_not_finish",
+                    ))
+                };
                 if let Err(error) = result {
                     self.fail_io(&error);
                     self.bulk.as_mut().unwrap().cancelled = true;
@@ -1110,7 +1404,9 @@ impl Model {
                     return Ok(());
                 }
                 let line = super::prompts::receipt(self, &value);
-                if !line.is_empty() { self.say_text(super::prompts::receipt_text(self, &value)); }
+                if !line.is_empty() {
+                    self.say_text(super::prompts::receipt_text(self, &value));
+                }
                 if matches!(operation, "renamed" | "made" | "duplicated") {
                     self.restore_path = Some(flea::bytename::exact(text(&value, "path")));
                     self.editor = None;
@@ -1118,17 +1414,25 @@ impl Model {
                 self.refresh(wire)?;
             }
             "menuaction" if text(&value, "op") == "newFile" => {
-                if count(&value, "id") != self.action_id || !self
-                    .editor
-                    .as_ref()
-                    .is_some_and(|e| e.kind == "newfile" && e.pending)
+                if count(&value, "id") != self.action_id
+                    || !self
+                        .editor
+                        .as_ref()
+                        .is_some_and(|e| e.kind == "newfile" && e.pending)
                 {
                     return Ok(());
                 }
                 if flag(&value, "ok") {
                     self.editor = None;
-                    super::prompts::record(self, "newfile", vec![flea::bytename::exact(text(&value, "path"))]);
-                    self.say_text(super::prompts::undoable_text(self, super::words::Text::Key("receipt.fileCreated")));
+                    super::prompts::record(
+                        self,
+                        "newfile",
+                        vec![flea::bytename::exact(text(&value, "path"))],
+                    );
+                    self.say_text(super::prompts::undoable_text(
+                        self,
+                        super::words::Text::Key("receipt.fileCreated"),
+                    ));
                     self.restore_path = Some(flea::bytename::exact(text(&value, "path")));
                     self.refresh(wire)?;
                 } else if let Some(editor) = &mut self.editor {
@@ -1136,8 +1440,15 @@ impl Model {
                     editor.fail_data(text(&value, "error").into());
                 }
             }
-            "menuaction" if text(&value, "op") == "delete" && count(&value, "id") == self.action_id => {
-                if !matches!(self.menu_action.as_str(), "deleteRunning" | "deleteCancelling") { return Ok(()); }
+            "menuaction"
+                if text(&value, "op") == "delete" && count(&value, "id") == self.action_id =>
+            {
+                if !matches!(
+                    self.menu_action.as_str(),
+                    "deleteRunning" | "deleteCancelling"
+                ) {
+                    return Ok(());
+                }
                 if flag(&value, "stale") && self.menu_action == "deleteRunning" {
                     self.say_key("tui.model.selection_changed_confirm_again");
                     self.refresh_deletion(wire)?;
@@ -1146,74 +1457,158 @@ impl Model {
                 self.menu_action.clear();
                 self.deletion = None;
                 if !flag(&value, "ok") {
-                    if flag(&value, "cancelled") { self.say_key("tui.model.deletion_cancelled"); }
-                    else { self.fail(text(&value, "error").into()); }
+                    if flag(&value, "cancelled") {
+                        self.say_key("tui.model.deletion_cancelled");
+                    } else {
+                        self.fail(text(&value, "error").into());
+                    }
                 } else if flag(&value, "stale") {
                     self.say_key("tui.model.deletion_cancelled");
                 } else {
-                    let mut line = vec![super::words::Text::Plural("tui.model.deleted", self.menu_count, vec![super::words::Text::Count(count(&value, "deleted"))])];
-                    if flag(&value, "cancelled") { line.push(super::words::Text::Key("tui.model.deleted_cancelled")); }
+                    let mut line = vec![super::words::Text::Plural(
+                        "tui.model.deleted",
+                        self.menu_count,
+                        vec![super::words::Text::Count(count(&value, "deleted"))],
+                    )];
+                    if flag(&value, "cancelled") {
+                        line.push(super::words::Text::Key("tui.model.deleted_cancelled"));
+                    }
                     self.say_text(super::words::Text::Joined(line));
-                    if count(&value, "failed") > 0 { self.fail_text(super::words::args("tui.model.deleted_failed", vec![super::words::Text::Count(count(&value, "failed")), text(&value, "error").into()])); }
-                    let remaining: BTreeSet<PathBuf> = value.get("remaining").and_then(Json::as_array).unwrap_or(&[]).iter().filter_map(Json::as_str).map(flea::bytename::exact).collect();
+                    if count(&value, "failed") > 0 {
+                        self.fail_text(super::words::args(
+                            "tui.model.deleted_failed",
+                            vec![
+                                super::words::Text::Count(count(&value, "failed")),
+                                text(&value, "error").into(),
+                            ],
+                        ));
+                    }
+                    let remaining: BTreeSet<PathBuf> = value
+                        .get("remaining")
+                        .and_then(Json::as_array)
+                        .unwrap_or(&[])
+                        .iter()
+                        .filter_map(Json::as_str)
+                        .map(flea::bytename::exact)
+                        .collect();
                     self.restore_marks = std::mem::take(&mut self.delete_marks);
-                    self.restore_marks.retain(|path, _| remaining.contains(path));
+                    self.restore_marks
+                        .retain(|path, _| remaining.contains(path));
                     self.restore_path = None;
                     self.restore_selection = remaining;
-                    if !self.restore_selection.is_empty() { self.menu_action = "deleteRestore".into(); }
+                    if !self.restore_selection.is_empty() {
+                        self.menu_action = "deleteRestore".into();
+                    }
                     self.refresh(wire)?;
                 }
                 if self.menu_action != "deleteRestore" {
                     self.delete_marks.clear();
-                    wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("close")),
+                        ("id", number(self.action_id)),
+                    ])?;
                 }
             }
             "formats" | "actions" => super::render::menu_run::receive(self, &value),
-            "menuaction" if !self.menu_action.is_empty() && count(&value, "id") == self.action_id => {
+            "menuaction"
+                if !self.menu_action.is_empty() && count(&value, "id") == self.action_id =>
+            {
                 if super::render::menu_run::reply(self, &value, wire)? {
                 } else if !flag(&value, "ok") {
-                    if !flag(&value, "cancelled") { self.fail(text(&value, "error").into()); }
+                    if !flag(&value, "cancelled") {
+                        self.fail(text(&value, "error").into());
+                    }
                     self.menu_action.clear();
                     self.menu = false;
-                    if self.taildrop_target.take().is_some() { self.message.clear(); }
+                    if self.taildrop_target.take().is_some() {
+                        self.message.clear();
+                    }
                     self.deletion = None;
-                    wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("close")),
+                        ("id", number(self.action_id)),
+                    ])?;
                 } else if text(&value, "op") == "snapshot" && self.menu_action == "menu" {
                     super::render::menu_run::ready(self, wire)?;
                 } else if text(&value, "op") == "snapshot" && self.menu_action == "deleteSnapshot" {
                     self.menu_action = "deletePrepare".into();
-                    wire.send(vec![("c", word("menuaction")), ("op", word("prepareDelete")), ("id", number(self.action_id))])?;
-                } else if (text(&value, "op") == "prepareDelete" && self.menu_action == "deletePrepare")
-                    || (text(&value, "op") == "refreshDelete" && self.menu_action == "deleteRefresh") {
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("prepareDelete")),
+                        ("id", number(self.action_id)),
+                    ])?;
+                } else if (text(&value, "op") == "prepareDelete"
+                    && self.menu_action == "deletePrepare")
+                    || (text(&value, "op") == "refreshDelete"
+                        && self.menu_action == "deleteRefresh")
+                {
                     let token = count(&value, "token");
-                    if token == 0 { return Err(super::words::error("tui.model.deletion_could_not_be_confirmed_try_again")); }
+                    if token == 0 {
+                        return Err(super::words::error(
+                            "tui.model.deletion_could_not_be_confirmed_try_again",
+                        ));
+                    }
                     self.menu_count = count(&value, "count");
-                    self.deletion = Some(Deletion { token, count: self.menu_count, destructive: false, scroll: 0 });
+                    self.deletion = Some(Deletion {
+                        token,
+                        count: self.menu_count,
+                        destructive: false,
+                        scroll: 0,
+                    });
                     self.menu_action = "deleteConfirm".into();
                 } else if text(&value, "op") == "snapshot" && self.menu_action == "bulkSnapshot" {
                     self.menu_action = "bulk".into();
-                    wire.send(vec![("c", word("menuaction")), ("op", word("validate")), ("id", number(self.action_id)), ("action", word("bulk"))])?;
-                } else if text(&value, "op") == "validate" && text(&value, "action") == self.menu_action {
-                    let paths: Vec<String> = value.get("paths").and_then(Json::as_array).unwrap_or(&[]).iter().filter_map(Json::as_str).map(str::to_owned).collect();
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("validate")),
+                        ("id", number(self.action_id)),
+                        ("action", word("bulk")),
+                    ])?;
+                } else if text(&value, "op") == "validate"
+                    && text(&value, "action") == self.menu_action
+                {
+                    let paths: Vec<String> = value
+                        .get("paths")
+                        .and_then(Json::as_array)
+                        .unwrap_or(&[])
+                        .iter()
+                        .filter_map(Json::as_str)
+                        .map(str::to_owned)
+                        .collect();
                     let action = std::mem::take(&mut self.menu_action);
                     if action == "bulk" {
                         if paths.len() != self.menu_count {
                             self.fail_key("tui.model.bulk_rename_selection_is_incomplete_select_the_items_again");
                         } else {
-                            match super::batch::Batch::new(paths.into_iter().map(flea::bytename::exact).collect()) {
-                                Ok(batch) => { self.bulk = Some(batch); self.menu_action = "bulkEditor".into(); }
+                            match super::batch::Batch::new(
+                                paths.into_iter().map(flea::bytename::exact).collect(),
+                            ) {
+                                Ok(batch) => {
+                                    self.bulk = Some(batch);
+                                    self.menu_action = "bulkEditor".into();
+                                }
                                 Err(error) => self.fail_io(&error),
                             }
                         }
                         if self.menu_action != "bulkEditor" {
-                            wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+                            wire.send(vec![
+                                ("c", word("menuaction")),
+                                ("op", word("close")),
+                                ("id", number(self.action_id)),
+                            ])?;
                         }
                     } else if action == "open" {
-                        if !paths.iter().any(|path| flea::bytename::exact(path) == self.menu_path) {
+                        if !paths
+                            .iter()
+                            .any(|path| flea::bytename::exact(path) == self.menu_path)
+                        {
                             self.fail_key("tui.model.could_not_open_selected_file");
                         } else if self.menu_directory {
-                            if self.pending.is_some() { self.menu_action = "openWaiting".into(); }
-                            else {
+                            if self.pending.is_some() {
+                                self.menu_action = "openWaiting".into();
+                            } else {
                                 let path = self.menu_path.clone();
                                 super::actions::navigate(self, path, wire)?;
                             }
@@ -1227,20 +1622,35 @@ impl Model {
                                 self.fail_key("tui.model.taildrop_selection_is_incomplete");
                             } else {
                                 match self.taildrop.send(&peer, &paths[..self.menu_count]) {
-                                    Ok(()) => self.say_text(super::words::args("tui.model.sending", vec![peer.label.clone().into()])),
+                                    Ok(()) => self.say_text(super::words::args(
+                                        "tui.model.sending",
+                                        vec![peer.label.clone().into()],
+                                    )),
                                     Err(error) => self.fail_io(&error),
                                 }
                             }
                         }
-                        wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+                        wire.send(vec![
+                            ("c", word("menuaction")),
+                            ("op", word("close")),
+                            ("id", number(self.action_id)),
+                        ])?;
                     }
                 }
             }
-            "menuaction" if self.sheet && self.properties.is_some() && count(&value, "id") == self.action_id => {
+            "menuaction"
+                if self.sheet
+                    && self.properties.is_some()
+                    && count(&value, "id") == self.action_id =>
+            {
                 if !flag(&value, "ok") {
                     self.properties = Some(vec![(String::new(), text(&value, "error").into())]);
                 } else if text(&value, "op") == "snapshot" {
-                    wire.send(vec![("c", word("menuaction")), ("op", word("properties")), ("id", number(self.action_id))])?;
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("properties")),
+                        ("id", number(self.action_id)),
+                    ])?;
                 } else if text(&value, "op") == "properties" {
                     super::render::cards::properties_reply(self, &value);
                 }
@@ -1248,12 +1658,27 @@ impl Model {
             "trashbrowse" => super::trashview::receive(self, &value),
             "collisions" | "fatnames" => super::prompts::collided(self, &value, wire)?,
             "error" => {
-                let held = self.editor.as_mut().filter(|editor| editor.kind == text(&value, "where")).map(|editor| { editor.pending = false; editor.fail_said(text(&value, "msg"), &self.i18n); }).is_some();
+                let held = self
+                    .editor
+                    .as_mut()
+                    .filter(|editor| editor.kind == text(&value, "where"))
+                    .map(|editor| {
+                        editor.pending = false;
+                        editor.fail_said(text(&value, "msg"), &self.i18n);
+                    })
+                    .is_some();
                 if !held {
-                    if text(&value, "where") == "scan" && text(&value, "msg") == "permission denied" {
+                    if text(&value, "where") == "scan" && text(&value, "msg") == "permission denied"
+                    {
                         self.fail_key("pane.locked");
-                    } else if text(&value, "where") == "scan" { self.fail(text(&value, "msg").into()); }
-                    else { self.fail_text(super::words::Text::Joined(vec![format!("{}: ", text(&value, "where")).into(), super::words::Text::Cause(text(&value, "msg").into())])); }
+                    } else if text(&value, "where") == "scan" {
+                        self.fail(text(&value, "msg").into());
+                    } else {
+                        self.fail_text(super::words::Text::Joined(vec![
+                            format!("{}: ", text(&value, "where")).into(),
+                            super::words::Text::Cause(text(&value, "msg").into()),
+                        ]));
+                    }
                 }
                 if text(&value, "where") == "rename" && self.bulk.is_some() {
                     self.bulk.as_mut().unwrap().cancelled = true;
@@ -1267,13 +1692,21 @@ impl Model {
                 {
                     self.pending = None;
                     self.restore_navigation();
-                    if self.find.active.is_some() { self.refresh(wire)?; }
+                    if self.find.active.is_some() {
+                        self.refresh(wire)?;
+                    }
                 }
-                if self.menu_action == "deleteRestore" && matches!(text(&value, "where"), "scan" | "search") {
+                if self.menu_action == "deleteRestore"
+                    && matches!(text(&value, "where"), "scan" | "search")
+                {
                     self.menu_action.clear();
                     self.restore_selection.clear();
                     self.restore_marks.clear();
-                    wire.send(vec![("c", word("menuaction")), ("op", word("close")), ("id", number(self.action_id))])?;
+                    wire.send(vec![
+                        ("c", word("menuaction")),
+                        ("op", word("close")),
+                        ("id", number(self.action_id)),
+                    ])?;
                 }
                 if text(&value, "where") == "paths" {
                     self.pending_clipboard = false;

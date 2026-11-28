@@ -28,7 +28,8 @@ fn an_immediate_cancel_ends_every_process_in_the_jail_promptly() {
     let token = format!("30.{}", std::process::id());
     for _ in 0..200 {
         let inner = vec!["/usr/bin/sleep".to_string(), token.clone()];
-        let mut full = crate::backend::sandbox::wrap_readonly(&inner, std::path::Path::new("/usr/bin/sleep"));
+        let mut full =
+            crate::backend::sandbox::wrap_readonly(&inner, std::path::Path::new("/usr/bin/sleep"));
         crate::backend::sandbox::add_status(&mut full, inner.len());
         let began = std::time::Instant::now();
         let mut jailed = spawn_jailed(&full, |cmd| {
@@ -38,9 +39,15 @@ fn an_immediate_cancel_ends_every_process_in_the_jail_promptly() {
         })
         .expect("jailed sleep did not start");
         kill_tree(&mut jailed);
-        assert!(began.elapsed() < std::time::Duration::from_secs(WAIT_GONE_SECS), "a cancelled jail was waited out");
+        assert!(
+            began.elapsed() < std::time::Duration::from_secs(WAIT_GONE_SECS),
+            "a cancelled jail was waited out"
+        );
     }
-    assert!(!proc_with_token(&token), "a jailed sleep outlived its cancel");
+    assert!(
+        !proc_with_token(&token),
+        "a jailed sleep outlived its cancel"
+    );
 }
 
 // The status-fd branch is the point: with the sandbox pid learned before the cancel, only killing that pid ends the jail promptly.
@@ -51,7 +58,8 @@ fn a_learned_sandbox_pid_is_killed_not_waited_out() {
     }
     let token = format!("31.{}", std::process::id());
     let inner = vec!["/usr/bin/sleep".to_string(), token.clone()];
-    let mut full = crate::backend::sandbox::wrap_readonly(&inner, std::path::Path::new("/usr/bin/sleep"));
+    let mut full =
+        crate::backend::sandbox::wrap_readonly(&inner, std::path::Path::new("/usr/bin/sleep"));
     crate::backend::sandbox::add_status(&mut full, inner.len());
     let mut jailed = spawn_jailed(&full, |cmd| {
         cmd.stdin(std::process::Stdio::null());
@@ -64,11 +72,20 @@ fn a_learned_sandbox_pid_is_killed_not_waited_out() {
         std::thread::yield_now();
     }
     let learned = jailed.sandbox_pid.load(Ordering::SeqCst);
-    assert!(learned > 0, "the sandbox pid was never learned, so this pins nothing");
+    assert!(
+        learned > 0,
+        "the sandbox pid was never learned, so this pins nothing"
+    );
     let began = std::time::Instant::now();
     kill_tree(&mut jailed);
-    assert!(began.elapsed() < std::time::Duration::from_secs(WAIT_GONE_SECS), "a cancel with a learned pid was waited out");
-    assert!(!proc_with_token(&token), "the learned sandbox process outlived its cancel");
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(WAIT_GONE_SECS),
+        "a cancel with a learned pid was waited out"
+    );
+    assert!(
+        !proc_with_token(&token),
+        "the learned sandbox process outlived its cancel"
+    );
 }
 
 // A child spawned while a jail is alive must not see the jail's status pipe: the read end stays open here until the jail ends, so without CLOEXEC every later spawn inherits it.
@@ -83,7 +100,10 @@ fn a_concurrent_spawn_does_not_inherit_the_status_pipe() {
     .expect("plain sleep jail did not start");
     let during = child_fd_count();
     kill_tree(&mut jailed);
-    assert_eq!(during, before, "a child spawned during a jail inherited the status pipe");
+    assert_eq!(
+        during, before,
+        "a child spawned during a jail inherited the status pipe"
+    );
 }
 
 // A forged child-pid naming a process this jail did not start must never be signalled.
@@ -128,14 +148,29 @@ fn a_learned_pid_outside_the_group_is_killed_by_its_own_pid() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     let learned = jailed.sandbox_pid.load(Ordering::SeqCst);
-    assert!(learned > 0, "the fixture never reported its pid, so this pins nothing");
+    assert!(
+        learned > 0,
+        "the fixture never reported its pid, so this pins nothing"
+    );
     let group = jailed.child.id() as i32;
-    let (pgrp, session) = pgrp_session_of_stat(&std::fs::read_to_string(format!("/proc/{learned}/stat")).expect("the reported pid is not alive"))
-        .expect("the reported pid has no readable stat");
-    assert_ne!(pgrp, group, "the fixture sleep is inside the jail group, so the group kill would pass this vacuously");
-    assert_eq!(session, learned, "the fixture sleep did not leave the session");
+    let (pgrp, session) = pgrp_session_of_stat(
+        &std::fs::read_to_string(format!("/proc/{learned}/stat"))
+            .expect("the reported pid is not alive"),
+    )
+    .expect("the reported pid has no readable stat");
+    assert_ne!(
+        pgrp, group,
+        "the fixture sleep is inside the jail group, so the group kill would pass this vacuously"
+    );
+    assert_eq!(
+        session, learned,
+        "the fixture sleep did not leave the session"
+    );
     kill_tree(&mut jailed);
-    assert!(gone(learned), "the setsid sleep outlived a kill_tree that learned its pid");
+    assert!(
+        gone(learned),
+        "the setsid sleep outlived a kill_tree that learned its pid"
+    );
 }
 
 // A jail whose argv never writes the status fd still returns within the bounded wait.
@@ -150,7 +185,8 @@ fn a_jail_that_never_writes_the_status_fd_still_returns_promptly() {
     let began = std::time::Instant::now();
     kill_tree(&mut jailed);
     assert!(
-        began.elapsed() < std::time::Duration::from_millis(STATUS_WAIT_MS) + std::time::Duration::from_secs(1),
+        began.elapsed()
+            < std::time::Duration::from_millis(STATUS_WAIT_MS) + std::time::Duration::from_secs(1),
         "a jail with no status writer hung past the bounded wait"
     );
 }
@@ -168,7 +204,10 @@ fn a_child_the_kernel_holds_does_not_hold_kill_tree() {
     let pid = child.id() as i32;
     let proc_entry = format!("/proc/{pid}");
     crate::backend::reaphold::hold(pid);
-    let mut jailed = Jailed { child, sandbox_pid: Arc::new(AtomicI32::new(GONE)) };
+    let mut jailed = Jailed {
+        child,
+        sandbox_pid: Arc::new(AtomicI32::new(GONE)),
+    };
     let (done, returned) = std::sync::mpsc::channel();
     let helper = std::thread::spawn(move || {
         kill_tree(&mut jailed);
@@ -179,13 +218,22 @@ fn a_child_the_kernel_holds_does_not_hold_kill_tree() {
     let unreaped_while_held = std::path::Path::new(&proc_entry).exists();
     crate::backend::reaphold::release(pid);
     let _ = helper.join();
-    assert!(outcome.is_ok(), "kill_tree was still waiting on a child the kernel held after 2 s");
-    assert!(unreaped_while_held, "the held child was reaped before its hold let go");
+    assert!(
+        outcome.is_ok(),
+        "kill_tree was still waiting on a child the kernel held after 2 s"
+    );
+    assert!(
+        unreaped_while_held,
+        "the held child was reaped before its hold let go"
+    );
     let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
     while std::path::Path::new(&proc_entry).exists() && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(!std::path::Path::new(&proc_entry).exists(), "the reap thread did not reap the child after its hold let go");
+    assert!(
+        !std::path::Path::new(&proc_entry).exists(),
+        "the reap thread did not reap the child after its hold let go"
+    );
 }
 
 // Sample /proc/self/fd listing: one numeric entry per open descriptor, so the count is the inheritance signal.
@@ -214,7 +262,10 @@ fn pgrp_session_of_stat(text: &str) -> Option<(i32, i32)> {
 // Sample /proc/<pid>/stat, split at the last ")" as above: 4242 (my sl)eep) Z 4200 4242 4242 0 -1 4194560 120 0 0 0 0 0 0 0 20 0 1 0 98765 5242880 90 18446744073709551615 (first field after it is the state; a killed process is gone once /proc forgets it or it is a zombie).
 fn gone(pid: i32) -> bool {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-        Ok(text) => text.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().next().map(|state| state == "Z")).unwrap_or(false),
+        Ok(text) => text
+            .rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next().map(|state| state == "Z"))
+            .unwrap_or(false),
         Err(_) => true,
     }
 }
@@ -271,8 +322,10 @@ fn proc_with_token(token: &str) -> bool {
         Ok(p) => p,
         Err(_) => return false,
     };
-    procs.flatten().any(|p| match std::fs::read(p.path().join("cmdline")) {
-        Ok(c) => c.split(|b| *b == 0).any(|arg| arg == token.as_bytes()),
-        Err(_) => false,
-    })
+    procs
+        .flatten()
+        .any(|p| match std::fs::read(p.path().join("cmdline")) {
+            Ok(c) => c.split(|b| *b == 0).any(|arg| arg == token.as_bytes()),
+            Err(_) => false,
+        })
 }

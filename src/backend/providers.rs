@@ -43,7 +43,12 @@ fn command(name: &str, paths: &[PathBuf]) -> (bool, String, String) {
 
 fn command_json(name: &str, paths: &[PathBuf]) -> String {
     let (installed, command, reason) = command(name, paths);
-    format!(r#"{{"installed":{},"command":"{}","reason":"{}"}}"#, installed, escape(&command), escape(&reason))
+    format!(
+        r#"{{"installed":{},"command":"{}","reason":"{}"}}"#,
+        installed,
+        escape(&command),
+        escape(&reason)
+    )
 }
 
 // Directive 71: what Flea can drive is localsend-cli, not the app's own window, so the row is offered
@@ -52,10 +57,19 @@ fn command_json_any(names: &[&str], paths: &[PathBuf]) -> String {
     let mut answer = (false, String::new(), String::new());
     for name in names {
         answer = command(name, paths);
-        if answer.0 && !answer.1.is_empty() { break; }
+        if answer.0 && !answer.1.is_empty() {
+            break;
+        }
     }
-    if !answer.0 { answer.2 = format!("{} is not installed.", names.join(" or ")); }
-    format!(r#"{{"installed":{},"command":"{}","reason":"{}"}}"#, answer.0, escape(&answer.1), escape(&answer.2))
+    if !answer.0 {
+        answer.2 = format!("{} is not installed.", names.join(" or "));
+    }
+    format!(
+        r#"{{"installed":{},"command":"{}","reason":"{}"}}"#,
+        answer.0,
+        escape(&answer.1),
+        escape(&answer.2)
+    )
 }
 
 fn dropbox_info(path: &Path) -> Result<String, String> {
@@ -64,12 +78,25 @@ fn dropbox_info(path: &Path) -> Result<String, String> {
     let file = match super::regfile::open_if_regular(path, 0) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(String::new()),
-        Err(error) => return Err(format!("Could not read Dropbox account: {}.", crate::error::io_message(&error))),
+        Err(error) => {
+            return Err(format!(
+                "Could not read Dropbox account: {}.",
+                crate::error::io_message(&error)
+            ))
+        }
     };
     let mut text = String::new();
-    file.take(MAX_ACCOUNT_BYTES + 1).read_to_string(&mut text)
-        .map_err(|error| format!("Could not read Dropbox account: {}.", crate::error::io_message(&error)))?;
-    if text.len() as u64 > MAX_ACCOUNT_BYTES { return Err("Dropbox account metadata is too large.".into()); }
+    file.take(MAX_ACCOUNT_BYTES + 1)
+        .read_to_string(&mut text)
+        .map_err(|error| {
+            format!(
+                "Could not read Dropbox account: {}.",
+                crate::error::io_message(&error)
+            )
+        })?;
+    if text.len() as u64 > MAX_ACCOUNT_BYTES {
+        return Err("Dropbox account metadata is too large.".into());
+    }
     Ok(text)
 }
 
@@ -80,14 +107,25 @@ fn account_info(home: Option<std::ffi::OsString>) -> Result<String, String> {
 }
 
 pub(crate) fn facts() -> String {
-    let paths: Vec<PathBuf> = std::env::var_os("PATH").map(|value| std::env::split_paths(&value).collect()).unwrap_or_default();
+    let paths: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|value| std::env::split_paths(&value).collect())
+        .unwrap_or_default();
     let info = account_info(std::env::var_os("HOME"));
-    let (text, error) = match info { Ok(text) => (text, String::new()), Err(error) => (String::new(), error) };
-    format!(r#"{{"taildrop":{},"taildropSend":{},"localsend":{},"rclone":{},"dropbox":{},"owly":{},"dropboxInfo":"{}","dropboxError":"{}"}}"#,
-        command_json("tailscale", &paths), command_json("omarchy-tailscale-send", &paths),
+    let (text, error) = match info {
+        Ok(text) => (text, String::new()),
+        Err(error) => (String::new(), error),
+    };
+    format!(
+        r#"{{"taildrop":{},"taildropSend":{},"localsend":{},"rclone":{},"dropbox":{},"owly":{},"dropboxInfo":"{}","dropboxError":"{}"}}"#,
+        command_json("tailscale", &paths),
+        command_json("omarchy-tailscale-send", &paths),
         command_json_any(&["localsend-cli"], &paths),
         command_json("rclone", &paths),
-        command_json("dropbox-cli", &paths), command_json("owly", &paths), escape(&text), escape(&error))
+        command_json("dropbox-cli", &paths),
+        command_json("owly", &paths),
+        escape(&text),
+        escape(&error)
+    )
 }
 
 #[cfg(test)]
@@ -104,9 +142,14 @@ mod tests {
         let result = command("tailscale", &paths);
         assert!(result.0 && result.1.is_empty() && result.2.contains("not executable"));
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(command("tailscale", &paths), (true, binary.to_string_lossy().into_owned(), String::new()));
+        assert_eq!(
+            command("tailscale", &paths),
+            (true, binary.to_string_lossy().into_owned(), String::new())
+        );
         assert_eq!(dropbox_info(&root.join("missing.json")).unwrap(), "");
-        assert!(dropbox_info(&root.dir("directory")).unwrap_err().contains("Could not read"));
+        assert!(dropbox_info(&root.dir("directory"))
+            .unwrap_err()
+            .contains("Could not read"));
         let info = root.file("info.json", r#"{"personal":{"path":"/example/Dropbox"}}"#);
         assert!(dropbox_info(&info).unwrap().contains("personal"));
         std::fs::write(&info, vec![b' '; 64 * 1024 + 1]).unwrap();
@@ -118,8 +161,17 @@ mod tests {
         let root = TestDir::new("providers-dangling");
         let paths = vec![root.path().to_path_buf()];
         std::os::unix::fs::symlink(root.join("gone"), root.join("tailscale")).unwrap();
-        assert_eq!(command("tailscale", &paths).2, format!("{} is a link to an item that is gone.", root.join("tailscale").display()));
-        assert_eq!(account_info(None).unwrap_err(), "The Dropbox account folder is unavailable.");
+        assert_eq!(
+            command("tailscale", &paths).2,
+            format!(
+                "{} is a link to an item that is gone.",
+                root.join("tailscale").display()
+            )
+        );
+        assert_eq!(
+            account_info(None).unwrap_err(),
+            "The Dropbox account folder is unavailable."
+        );
     }
 
     // Directive 71: the row is offered when localsend-cli is on PATH, which is what the backend
@@ -130,7 +182,11 @@ mod tests {
         let paths = vec![root.path().to_path_buf()];
         let absent = command_json_any(&["localsend-cli"], &paths);
         assert!(absent.contains(r#""installed":false"#), "{}", absent);
-        assert!(absent.contains("localsend-cli is not installed."), "{}", absent);
+        assert!(
+            absent.contains("localsend-cli is not installed."),
+            "{}",
+            absent
+        );
         // The app's own wrapper is not the CLI, and a box with only that one offers no row.
         let app = root.file("localsend", "exit 0\n");
         std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o700)).unwrap();

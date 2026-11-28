@@ -13,7 +13,9 @@ pub(crate) fn named_root() -> Option<PathBuf> {
 
 // A set but empty variable names no root.
 fn named_root_from(get: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
-    get(ROOT_ENV).filter(|text| !text.is_empty()).map(PathBuf::from)
+    get(ROOT_ENV)
+        .filter(|text| !text.is_empty())
+        .map(PathBuf::from)
 }
 
 // A named root that is absolute and carries the marker; any other is no bench root.
@@ -35,8 +37,11 @@ pub(crate) fn inside(root: &Path, path: &Path) -> bool {
 
 // Sample backing file: /sys/block/loop0/loop/backing_file answers the file the loop was set up on.
 pub(crate) fn loop_backing_inside(named: Option<&Path>, dev: &str, sys: &Path) -> bool {
-    let Some(root) = named.and_then(marked) else { return false };
-    let text = std::fs::read_to_string(sys.join("block").join(dev).join("loop/backing_file")).unwrap_or_default();
+    let Some(root) = named.and_then(marked) else {
+        return false;
+    };
+    let text = std::fs::read_to_string(sys.join("block").join(dev).join("loop/backing_file"))
+        .unwrap_or_default();
     let backing = text.trim();
     if backing.is_empty() {
         return false;
@@ -54,9 +59,24 @@ mod tests {
     #[test]
     fn the_root_comes_from_its_one_variable_and_an_empty_one_names_none() {
         // The name AGENTS.md documents, spelled out, so a renamed constant fails here rather than reading a variable nobody sets.
-        let named = |value: &'static str| move |name: &str| (name == "FLEA_FLASH_ALLOW_LOOP").then(|| std::ffi::OsString::from(value));
-        assert_eq!(named_root_from(&named("/srv/bench")), Some(PathBuf::from("/srv/bench")));
-        assert_eq!(named_root_from(&named("")), None, "a set but empty variable names no root");
-        assert_eq!(named_root_from(&|_: &str| None), None, "an unset variable names no root");
+        let named = |value: &'static str| {
+            move |name: &str| {
+                (name == "FLEA_FLASH_ALLOW_LOOP").then(|| std::ffi::OsString::from(value))
+            }
+        };
+        assert_eq!(
+            named_root_from(&named("/srv/bench")),
+            Some(PathBuf::from("/srv/bench"))
+        );
+        assert_eq!(
+            named_root_from(&named("")),
+            None,
+            "a set but empty variable names no root"
+        );
+        assert_eq!(
+            named_root_from(&|_: &str| None),
+            None,
+            "an unset variable names no root"
+        );
     }
 }

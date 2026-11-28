@@ -13,7 +13,11 @@ fn adv_e_r1_cancelling_queued_office_answers_before_the_running_job_finishes() {
     while r.jobs() == 0 && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(r.jobs(), 1, "the unrelated converter is running before cancellation");
+    assert_eq!(
+        r.jobs(),
+        1,
+        "the unrelated converter is running before cancellation"
+    );
     let source = d.file("queued.docx", "office");
     let cancel = Arc::new(AtomicBool::new(false));
     let stop = Arc::clone(&cancel);
@@ -36,10 +40,27 @@ fn adv_e_r1_cancelling_queued_office_answers_before_the_running_job_finishes() {
     });
     fetch.join().unwrap();
     assert!(r.end().1.contains("ready"));
-    assert_eq!(queued_before, 1, "the cancelled request was queued behind the running job");
-    assert_eq!(response_before_release.unwrap(), Err("cancelled".into()), "cancellation must answer before the unrelated conversion ends");
-    assert_eq!(queued_after, 0, "the cancelled request must leave the queue");
-    assert_eq!(jobs_before_release, 1, "the unrelated conversion was still running");
-    assert_eq!(r.jobs(), 1, "a cancelled queued request never starts a converter");
+    assert_eq!(
+        queued_before, 1,
+        "the cancelled request was queued behind the running job"
+    );
+    assert_eq!(
+        response_before_release.unwrap(),
+        Err("cancelled".into()),
+        "cancellation must answer before the unrelated conversion ends"
+    );
+    assert_eq!(
+        queued_after, 0,
+        "the cancelled request must leave the queue"
+    );
+    assert_eq!(
+        jobs_before_release, 1,
+        "the unrelated conversion was still running"
+    );
+    assert_eq!(
+        r.jobs(),
+        1,
+        "a cancelled queued request never starts a converter"
+    );
     assert_eq!(r.fail_markers(), 0);
 }

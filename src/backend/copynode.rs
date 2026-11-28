@@ -19,7 +19,12 @@ const AT_FDCWD: i32 = -100;
 const AT_SYMLINK_NOFOLLOW: i32 = 0x100;
 
 // A node is recreated, never read: a fifo's open waits for a writer, a socket's answers ENXIO, a device streams until the drive is full.
-pub fn copy_node(src: &Metadata, src_path: &Path, dst: At, inside: Option<&Path>) -> Result<(), FleaError> {
+pub fn copy_node(
+    src: &Metadata,
+    src_path: &Path,
+    dst: At,
+    inside: Option<&Path>,
+) -> Result<(), FleaError> {
     use crate::backend::unheld::{fault, refused, Kind};
     let named = dst.named;
     let c_dst = match CString::new(dst.at.as_os_str().as_encoded_bytes()) {
@@ -39,11 +44,28 @@ pub fn copy_node(src: &Metadata, src_path: &Path, dst: At, inside: Option<&Path>
     // 0666 fifo would land 0644 under the usual 022 and the mode is set again below.
     // corner: a device node needs CAP_MKNOD, so an unprivileged copy of one reports EPERM and streams nothing.
     if unsafe { mknod(c_dst.as_ptr(), src.mode(), src.rdev()) } != 0 {
-        return Err(refused(Kind::Node, &std::io::Error::last_os_error(), dst, inside));
+        return Err(refused(
+            Kind::Node,
+            &std::io::Error::last_os_error(),
+            dst,
+            inside,
+        ));
     }
     // AT_SYMLINK_NOFOLLOW: mknod cannot land on a symlink, but the name could be one by the time this runs.
-    if unsafe { fchmodat(AT_FDCWD, c_dst.as_ptr(), src.mode() & 0o7777, AT_SYMLINK_NOFOLLOW) } != 0 {
-        return Err(from_io("copy", &named.to_string_lossy(), &std::io::Error::last_os_error()));
+    if unsafe {
+        fchmodat(
+            AT_FDCWD,
+            c_dst.as_ptr(),
+            src.mode() & 0o7777,
+            AT_SYMLINK_NOFOLLOW,
+        )
+    } != 0
+    {
+        return Err(from_io(
+            "copy",
+            &named.to_string_lossy(),
+            &std::io::Error::last_os_error(),
+        ));
     }
     // A node keeps its tags where the kernel lets it; a refusal keeps the node and stays quiet, as every copy_tags call.
     crate::backend::tags::copy_tags(src_path, dst.at);
@@ -52,7 +74,7 @@ pub fn copy_node(src: &Metadata, src_path: &Path, dst: At, inside: Option<&Path>
 
 #[cfg(test)]
 mod tests {
-    use crate::backend::copyfile::{At, copy_any, copy_file, Progress};
+    use crate::backend::copyfile::{copy_any, copy_file, At, Progress};
     use crate::backend::fifotest::{mkfifo, peek, within, FifoWriter};
     use crate::backend::opsreq::{run_duplicate, OpMsg};
     use crate::backend::testdir::TestDir;
@@ -65,7 +87,8 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let owned = path.to_string_lossy().to_string();
         within("a duplicate", move || run_duplicate(owned, tx));
-        rx.try_recv().expect("run_duplicate answers before it returns")
+        rx.try_recv()
+            .expect("run_duplicate answers before it returns")
     }
 
     // Bounded too: before the fifo branch this call is the hang, and the suite must fail rather than stop.
@@ -73,7 +96,15 @@ mod tests {
         within("a copy", move || {
             let flag = AtomicBool::new(false);
             let mut sink = |_: u64, _: u64| {};
-            let mut p = Progress { cancel: &flag, on_bytes: &mut sink, partial: None, tree: None, manifest: None, durability: None, for_move: false };
+            let mut p = Progress {
+                cancel: &flag,
+                on_bytes: &mut sink,
+                partial: None,
+                tree: None,
+                manifest: None,
+                durability: None,
+                for_move: false,
+            };
             copy_any(&src, &dst, &mut p).map_err(|e| e.msg)
         })
     }
@@ -85,13 +116,25 @@ mod tests {
         std::fs::write(tree.join("a.txt"), "a").expect("a.txt");
         mkfifo(&tree.join("pipe"));
         match duplicated(&tree) {
-            OpMsg::Duplicated { ok, err, .. } => assert!(ok, "a fifo in the tree must not fail the copy: {}", err),
+            OpMsg::Duplicated { ok, err, .. } => {
+                assert!(ok, "a fifo in the tree must not fail the copy: {}", err)
+            }
             _ => panic!("a duplicate answers with Duplicated and nothing else"),
         }
         let clone = d.join("tree copy");
-        assert_eq!(std::fs::read_to_string(clone.join("a.txt")).expect("the file beside it"), "a");
-        let kind = clone.join("pipe").symlink_metadata().expect("the fifo is in the clone").file_type();
-        assert!(kind.is_fifo(), "a fifo is recreated as a fifo, the way cp -a and rsync -a carry one");
+        assert_eq!(
+            std::fs::read_to_string(clone.join("a.txt")).expect("the file beside it"),
+            "a"
+        );
+        let kind = clone
+            .join("pipe")
+            .symlink_metadata()
+            .expect("the fifo is in the clone")
+            .file_type();
+        assert!(
+            kind.is_fifo(),
+            "a fifo is recreated as a fifo, the way cp -a and rsync -a carry one"
+        );
     }
 
     #[test]
@@ -105,9 +148,20 @@ mod tests {
         let left = peek(src);
         let stopped = writer.stop();
         outcome.expect("a fifo with a writer is copied, not read");
-        assert_eq!(left, b"a\nb\nc\n".to_vec(), "a copy must never eat a pipe someone else is reading");
-        assert!(dst.symlink_metadata().expect("the copy").file_type().is_fifo());
-        assert!(stopped, "the writer this test started is killed by its own pid");
+        assert_eq!(
+            left,
+            b"a\nb\nc\n".to_vec(),
+            "a copy must never eat a pipe someone else is reading"
+        );
+        assert!(dst
+            .symlink_metadata()
+            .expect("the copy")
+            .file_type()
+            .is_fifo());
+        assert!(
+            stopped,
+            "the writer this test started is killed by its own pid"
+        );
     }
 
     #[test]
@@ -118,7 +172,10 @@ mod tests {
         let taken = d.file("taken", "already here");
         let e = copied(src, taken.clone()).expect_err("mkfifo must refuse a name that is taken");
         assert_eq!(e, "already exists", "EEXIST is what refuses it");
-        assert_eq!(std::fs::read_to_string(&taken).expect("untouched"), "already here");
+        assert_eq!(
+            std::fs::read_to_string(&taken).expect("untouched"),
+            "already here"
+        );
     }
 
     // ~/.gnupg and every agent directory hold one, so an ordinary copy meets a socket; opening one
@@ -128,14 +185,25 @@ mod tests {
         let d = TestDir::new("copysockettree");
         let tree = d.dir("tree");
         std::fs::write(tree.join("a.txt"), "a").expect("a.txt");
-        let listener = std::os::unix::net::UnixListener::bind(tree.join("S.agent")).expect("a bound socket");
+        let listener =
+            std::os::unix::net::UnixListener::bind(tree.join("S.agent")).expect("a bound socket");
         let clone = d.join("tree copy");
         let outcome = copied(tree, clone.clone());
         drop(listener);
         outcome.expect("a socket must not fail the tree around it");
-        assert_eq!(std::fs::read_to_string(clone.join("a.txt")).expect("the file beside it"), "a");
-        let kind = clone.join("S.agent").symlink_metadata().expect("the socket is in the clone").file_type();
-        assert!(kind.is_socket(), "a socket is recreated as a socket, the way cp -a carries one");
+        assert_eq!(
+            std::fs::read_to_string(clone.join("a.txt")).expect("the file beside it"),
+            "a"
+        );
+        let kind = clone
+            .join("S.agent")
+            .symlink_metadata()
+            .expect("the socket is in the clone")
+            .file_type();
+        assert!(
+            kind.is_socket(),
+            "a socket is recreated as a socket, the way cp -a carries one"
+        );
     }
 
     // A fifo copy runs copy_tags inside copy_node; with no writer, finishing proves the tag path never opens the pipe.
@@ -147,9 +215,26 @@ mod tests {
         let dst = d.join("copied");
         within("a node tag copy", move || {
             let meta = src.symlink_metadata().expect("the fifo");
-            super::copy_node(&meta, &src, At { at: &dst, named: &dst }, None).expect("a fifo is recreated");
-            assert!(dst.symlink_metadata().expect("the copy").file_type().is_fifo());
-            assert_eq!(crate::backend::tags::test_take_copies(), 1, "the tag copy runs inside copy_node");
+            super::copy_node(
+                &meta,
+                &src,
+                At {
+                    at: &dst,
+                    named: &dst,
+                },
+                None,
+            )
+            .expect("a fifo is recreated");
+            assert!(dst
+                .symlink_metadata()
+                .expect("the copy")
+                .file_type()
+                .is_fifo());
+            assert_eq!(
+                crate::backend::tags::test_take_copies(),
+                1,
+                "the tag copy runs inside copy_node"
+            );
         });
     }
 
@@ -162,27 +247,48 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&src).expect("a bound socket");
         if let Err(e) = crate::backend::tags::write_names(&src, &red) {
             if e.msg == "permission denied" || e.msg == "operation is not supported" {
-                eprintln!("skip: sockets hold user xattrs from Linux 7.1, this kernel refuses them");
+                eprintln!(
+                    "skip: sockets hold user xattrs from Linux 7.1, this kernel refuses them"
+                );
                 return;
             }
-            panic!("tagging the socket must work where the kernel allows it: {}", e.msg);
+            panic!(
+                "tagging the socket must work where the kernel allows it: {}",
+                e.msg
+            );
         }
         let one = d.join("one");
         copied(src.clone(), one.clone()).expect("a tagged socket is copied");
-        assert_eq!(crate::backend::tags::read(&one).expect("tags of the copy"), red);
-        assert!(one.symlink_metadata().expect("the copy").file_type().is_socket());
+        assert_eq!(
+            crate::backend::tags::read(&one).expect("tags of the copy"),
+            red
+        );
+        assert!(one
+            .symlink_metadata()
+            .expect("the copy")
+            .file_type()
+            .is_socket());
         let tree = d.dir("tree");
         std::fs::write(tree.join("a.txt"), "a").expect("a.txt");
         let inner = tree.join("S.tagged");
-        let inner_listener = std::os::unix::net::UnixListener::bind(&inner).expect("a bound socket in the tree");
+        let inner_listener =
+            std::os::unix::net::UnixListener::bind(&inner).expect("a bound socket in the tree");
         crate::backend::tags::write_names(&inner, &red).expect("tagging the socket in the tree");
         let clone = d.join("tree copy");
         let outcome = copied(tree, clone.clone());
         drop(listener);
         drop(inner_listener);
         outcome.expect("a tagged socket must not fail the tree around it");
-        assert_eq!(crate::backend::tags::read(&clone.join("S.tagged")).expect("tags in the clone"), red);
-        assert!(clone.join("S.tagged").symlink_metadata().expect("the socket clone").file_type().is_socket());
+        assert_eq!(
+            crate::backend::tags::read(&clone.join("S.tagged")).expect("tags in the clone"),
+            red
+        );
+        assert!(clone
+            .join("S.tagged")
+            .symlink_metadata()
+            .expect("the socket clone")
+            .file_type()
+            .is_socket());
     }
 
     // Bounded on purpose: /dev/zero never ends and its size reads 0, so streaming it fills the
@@ -198,11 +304,24 @@ mod tests {
             chunks += 1;
             flag.store(true, Ordering::Relaxed);
         };
-        let mut p = Progress { cancel: &flag, on_bytes: &mut sink, partial: None, tree: None, manifest: None, durability: None, for_move: false };
+        let mut p = Progress {
+            cancel: &flag,
+            on_bytes: &mut sink,
+            partial: None,
+            tree: None,
+            manifest: None,
+            durability: None,
+            for_move: false,
+        };
         let _ = copy_any(Path::new("/dev/zero"), &dst, &mut p);
-        assert_eq!(chunks, 0, "a device node is recreated, never read: it has no end and would fill the filesystem");
+        assert_eq!(
+            chunks, 0,
+            "a device node is recreated, never read: it has no end and would fill the filesystem"
+        );
         assert!(
-            !dst.symlink_metadata().map(|m| m.file_type().is_file()).unwrap_or(false),
+            !dst.symlink_metadata()
+                .map(|m| m.file_type().is_file())
+                .unwrap_or(false),
             "and no regular file of zeroes is written in its place"
         );
     }
@@ -215,13 +334,27 @@ mod tests {
         for mode in [0o600u32, 0o666u32] {
             let src = d.join(&format!("pipe-{:o}", mode));
             mkfifo(&src);
-            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode)).expect("the source mode");
+            std::fs::set_permissions(&src, std::fs::Permissions::from_mode(mode))
+                .expect("the source mode");
             let dst = d.join(&format!("copied-{:o}", mode));
             copied(src.clone(), dst.clone()).expect("copy");
             // Read back off the source rather than reused from the loop, so the two sides are measured alike.
-            let want = src.symlink_metadata().expect("the source").permissions().mode() & 0o7777;
-            let got = dst.symlink_metadata().expect("the copy").permissions().mode() & 0o7777;
-            assert_eq!(got, want, "cp -a and rsync -a recreate a node at the mode its source had");
+            let want = src
+                .symlink_metadata()
+                .expect("the source")
+                .permissions()
+                .mode()
+                & 0o7777;
+            let got = dst
+                .symlink_metadata()
+                .expect("the copy")
+                .permissions()
+                .mode()
+                & 0o7777;
+            assert_eq!(
+                got, want,
+                "cp -a and rsync -a recreate a node at the mode its source had"
+            );
         }
     }
 
@@ -237,11 +370,22 @@ mod tests {
         let e = within("copy_file on a fifo", move || {
             let flag = AtomicBool::new(false);
             let mut sink = |_: u64, _: u64| {};
-            let mut p = Progress { cancel: &flag, on_bytes: &mut sink, partial: None, tree: None, manifest: None, durability: None, for_move: false };
+            let mut p = Progress {
+                cancel: &flag,
+                on_bytes: &mut sink,
+                partial: None,
+                tree: None,
+                manifest: None,
+                durability: None,
+                for_move: false,
+            };
             copy_file(&src, &target, 0, &mut p).map_err(|e| e.where_)
         })
         .expect_err("a fifo source is refused, not waited on");
         assert_eq!(e, "copy");
-        assert!(!dst.exists(), "and the refusal lands before the destination is created");
+        assert!(
+            !dst.exists(),
+            "and the refusal lands before the destination is created"
+        );
     }
 }

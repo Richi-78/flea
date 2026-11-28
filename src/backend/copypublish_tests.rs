@@ -19,8 +19,13 @@ fn a_refused_publish_fails_the_item_and_keeps_nothing() {
         copystage::test_fail_publish(Some(1));
         let flag = AtomicBool::new(false);
         let mut sink = |_: u64, _: u64| {};
-        copy_any(&src, &to.join("VID_big.mp4"), &mut quiet(&flag, &mut sink)).expect_err("EPERM on the publish fails the item");
-        assert_eq!(std::fs::read_dir(&to).unwrap().count(), 0, "sibling={sibling}");
+        copy_any(&src, &to.join("VID_big.mp4"), &mut quiet(&flag, &mut sink))
+            .expect_err("EPERM on the publish fails the item");
+        assert_eq!(
+            std::fs::read_dir(&to).unwrap().count(),
+            0,
+            "sibling={sibling}"
+        );
         assert_eq!(std::fs::read(&src).unwrap(), body());
     }
 }
@@ -63,10 +68,15 @@ fn a_sibling_that_will_not_go_is_reported_as_the_partial() {
     let flag = AtomicBool::new(false);
     let mut sink = |_: u64, _: u64| {};
     let mut p = quiet(&flag, &mut sink);
-    copy_any(Path::new("/proc/self/mem"), &to.join("mem.bin"), &mut p).expect_err("offset 0 of a mem file is not mapped");
+    copy_any(Path::new("/proc/self/mem"), &to.join("mem.bin"), &mut p)
+        .expect_err("offset 0 of a mem file is not mapped");
     let stuck = parts(&to);
     assert_eq!(stuck.len(), 1, "the sibling that would not go stays");
-    assert_eq!(p.partial, Some(to.join(&stuck[0])), "and is the partial the journal records");
+    assert_eq!(
+        p.partial,
+        Some(to.join(&stuck[0])),
+        "and is the partial the journal records"
+    );
     assert!(!to.join("mem.bin").exists(), "the name was never taken");
 }
 
@@ -88,7 +98,10 @@ fn a_destination_that_writes_in_place_copies_and_cancels_as_before() {
         let mut named = false;
         let mut sink = |_: u64, _: u64| named |= dst.exists();
         copy_any(&src, &dst, &mut quiet(&flag, &mut sink)).expect("the copy lands");
-        assert!(named, "in place, the name fills as it copies, unknown={unknown}");
+        assert!(
+            named,
+            "in place, the name fills as it copies, unknown={unknown}"
+        );
         assert_eq!(std::fs::read(&dst).unwrap(), body());
         std::fs::remove_file(&dst).unwrap();
         let mut sink = |_: u64, _: u64| flag.store(true, Ordering::Relaxed);
@@ -98,7 +111,12 @@ fn a_destination_that_writes_in_place_copies_and_cancels_as_before() {
         let mut sink = |_: u64, _: u64| {};
         let mut p = quiet(&flag, &mut sink);
         let mem = to.join("mem.bin");
-        copy_any(Path::new("/proc/self/mem"), &mem, &mut p).expect_err("offset 0 of a mem file is not mapped");
-        assert_eq!(p.partial, Some(mem), "a failure in place keeps its half for the journal, as before");
+        copy_any(Path::new("/proc/self/mem"), &mem, &mut p)
+            .expect_err("offset 0 of a mem file is not mapped");
+        assert_eq!(
+            p.partial,
+            Some(mem),
+            "a failure in place keeps its half for the journal, as before"
+        );
     }
 }

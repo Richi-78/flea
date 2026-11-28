@@ -45,7 +45,10 @@ impl Opener {
         Some(match status {
             Some(0) => Opened::Done,
             Some(IS_DIRECTORY) => Opened::Directory(path),
-            Some(ASK_RUN) if !stdout.is_empty() => Opened::AskRun { path, text: stdout.to_string() },
+            Some(ASK_RUN) if !stdout.is_empty() => Opened::AskRun {
+                path,
+                text: stdout.to_string(),
+            },
             Some(ASK_OPEN_WITH) => Opened::AskOpenWith(path),
             _ => Opened::Failed(path),
         })

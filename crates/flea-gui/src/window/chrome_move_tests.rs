@@ -93,6 +93,24 @@ fn control(cx: &mut TestAppContext, handle: Handle, index: usize) -> Point<Pixel
 }
 
 #[test]
+fn chrome_address_text_starts_at_the_configured_docked_sidebar_edge() {
+    let mut cx = crate::list::bench::real_cx();
+    let handle = open(&mut cx);
+    edit(&mut cx, handle, |shell, _, _| {
+        shell.launch.settings.rail_width = 320.;
+    });
+    frame(&mut cx, handle);
+    edit(&mut cx, handle, |shell, window, cx| {
+        let geometry = shell.geometry(window);
+        assert!(!geometry.rail_overlay);
+        let chrome = shell.chrome.view.as_ref().unwrap();
+        assert_eq!(chrome.read(cx).path_inset, 320.);
+        let area = chrome.read(cx).path.read(cx).paint.borrow().area.unwrap();
+        assert_eq!(f32::from(area.origin.x), geometry.rail.width);
+    });
+}
+
+#[test]
 fn pb_drag4_chrome_starts_one_system_move_after_four_pixels() {
     let mut cx = crate::list::bench::real_cx();
     let handle = open(&mut cx);

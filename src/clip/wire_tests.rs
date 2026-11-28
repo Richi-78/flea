@@ -60,10 +60,13 @@ fn five_and_twenty_eight_descriptors_arrive_whole_in_one_sendmsg() {
         let files: Vec<std::fs::File> = (0..n)
             .map(|i| std::fs::File::open(dir.file(&format!("f{}.txt", i), "x")).unwrap())
             .collect();
-        let want: Vec<(u64, u64)> = files.iter().map(|f| {
-            let m = f.metadata().unwrap();
-            (m.dev(), m.ino())
-        }).collect();
+        let want: Vec<(u64, u64)> = files
+            .iter()
+            .map(|f| {
+                let m = f.metadata().unwrap();
+                (m.dev(), m.ino())
+            })
+            .collect();
         let raw: Vec<std::os::fd::RawFd> = files.iter().map(|f| f.as_raw_fd()).collect();
         let (a, b) = crate::backend::fdpass::pair().unwrap();
         crate::backend::fdpass::send_stream(a.as_raw_fd(), &request(1, 0, &[]), &raw).unwrap();
@@ -88,11 +91,26 @@ fn five_and_twenty_eight_descriptors_arrive_whole_in_one_sendmsg() {
 fn the_socket_path_prefers_an_absolute_display() {
     use std::ffi::OsString;
     let name = |v: &str| Some(OsString::from(v));
-    assert_eq!(socket_path_in(name("/tmp/abs-wayland-0"), None).unwrap(), std::path::PathBuf::from("/tmp/abs-wayland-0"));
-    assert_eq!(socket_path_in(name("/tmp/abs-wayland-0"), name("/run/user/7")).unwrap(), std::path::PathBuf::from("/tmp/abs-wayland-0"));
-    assert_eq!(socket_path_in(name("wayland-0"), name("/run/user/7")).unwrap(), std::path::PathBuf::from("/run/user/7/wayland-0"));
-    assert_eq!(socket_path_in(name("wayland-0"), None).unwrap_err(), "XDG_RUNTIME_DIR is not set, so the display socket cannot be found");
-    assert_eq!(socket_path_in(None, name("/run/user/7")).unwrap_err(), "WAYLAND_DISPLAY is not set, so there is no clipboard to use");
+    assert_eq!(
+        socket_path_in(name("/tmp/abs-wayland-0"), None).unwrap(),
+        std::path::PathBuf::from("/tmp/abs-wayland-0")
+    );
+    assert_eq!(
+        socket_path_in(name("/tmp/abs-wayland-0"), name("/run/user/7")).unwrap(),
+        std::path::PathBuf::from("/tmp/abs-wayland-0")
+    );
+    assert_eq!(
+        socket_path_in(name("wayland-0"), name("/run/user/7")).unwrap(),
+        std::path::PathBuf::from("/run/user/7/wayland-0")
+    );
+    assert_eq!(
+        socket_path_in(name("wayland-0"), None).unwrap_err(),
+        "XDG_RUNTIME_DIR is not set, so the display socket cannot be found"
+    );
+    assert_eq!(
+        socket_path_in(None, name("/run/user/7")).unwrap_err(),
+        "WAYLAND_DISPLAY is not set, so there is no clipboard to use"
+    );
 }
 
 #[test]
@@ -116,7 +134,10 @@ fn a_partial_message_eof_names_the_closed_connection() {
     let mut conn = Conn::over(a.into());
     b.write_all(&request(9, 0, b"abcd")[..4]).unwrap();
     drop(b);
-    assert_eq!(conn.next_raw(0).err().unwrap(), "the compositor closed the connection mid-message");
+    assert_eq!(
+        conn.next_raw(0).err().unwrap(),
+        "the compositor closed the connection mid-message"
+    );
 }
 
 #[test]
@@ -124,6 +145,12 @@ fn a_silent_compositor_reports_timeout_instead_of_close() {
     const POLL_NOW_MS: u32 = 0;
     let (a, _silent) = std::os::unix::net::UnixStream::pair().unwrap();
     let mut conn = Conn::over(a.into());
-    let error = conn.next_raw(POLL_NOW_MS).err().expect("a silent compositor timeout");
-    assert_eq!(error, "the compositor timed out waiting for a message within 0 ms");
+    let error = conn
+        .next_raw(POLL_NOW_MS)
+        .err()
+        .expect("a silent compositor timeout");
+    assert_eq!(
+        error,
+        "the compositor timed out waiting for a message within 0 ms"
+    );
 }

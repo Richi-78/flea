@@ -1,9 +1,9 @@
-use flea::bytename::ExactText as _;
 use super::{
     model::Model,
     wire::{word, Wire},
 };
 use crate::jsondoc::Json;
+use flea::bytename::ExactText as _;
 use std::io;
 
 pub fn act(m: &mut Model, action: &str, w: &mut Wire) -> io::Result<()> {

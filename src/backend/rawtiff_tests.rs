@@ -32,12 +32,20 @@ impl Tb {
     }
 
     fn w16(&mut self, v: u16) {
-        let b = if self.le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let b = if self.le {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        };
         self.b.extend_from_slice(&b);
     }
 
     fn w32(&mut self, v: u32) {
-        let b = if self.le { v.to_le_bytes() } else { v.to_be_bytes() };
+        let b = if self.le {
+            v.to_le_bytes()
+        } else {
+            v.to_be_bytes()
+        };
         self.b.extend_from_slice(&b);
     }
 
@@ -84,14 +92,22 @@ impl Tb {
         for (pos, data) in patches {
             let doff = self.b.len() as u32;
             self.b.extend_from_slice(&data);
-            let eb = if self.le { doff.to_le_bytes() } else { doff.to_be_bytes() };
+            let eb = if self.le {
+                doff.to_le_bytes()
+            } else {
+                doff.to_be_bytes()
+            };
             self.b[pos..pos + 4].copy_from_slice(&eb);
         }
         off
     }
 
     pub(crate) fn set_ifd0(&mut self, off: u32) {
-        let eb = if self.le { off.to_le_bytes() } else { off.to_be_bytes() };
+        let eb = if self.le {
+            off.to_le_bytes()
+        } else {
+            off.to_be_bytes()
+        };
         self.b[4..8].copy_from_slice(&eb);
     }
 }
@@ -117,7 +133,10 @@ pub(crate) fn write(d: &TestDir, name: &str, bytes: &[u8]) -> std::path::PathBuf
 }
 
 pub(crate) fn pair(off: u32, len: usize) -> Vec<(u16, Ev)> {
-    vec![(ex::JPEG_OFF, Ev::T(4, off)), (ex::JPEG_LEN, Ev::T(4, len as u32))]
+    vec![
+        (ex::JPEG_OFF, Ev::T(4, off)),
+        (ex::JPEG_LEN, Ev::T(4, len as u32)),
+    ]
 }
 
 pub(crate) fn strip(off: u32, len: usize, compression: u32) -> Vec<(u16, Ev)> {
@@ -138,13 +157,18 @@ impl Src for Log<'_> {
     fn get(&mut self, off: u64, n: usize) -> Option<Vec<u8>> {
         self.reads.push((off, n));
         let end = off.checked_add(n as u64)?;
-        self.data.get(off as usize..end as usize).map(<[u8]>::to_vec)
+        self.data
+            .get(off as usize..end as usize)
+            .map(<[u8]>::to_vec)
     }
 }
 
 // Where a run of bytes sits in a finished file, so no offset is worked out by hand.
 pub(crate) fn at(bytes: &[u8], needle: &[u8]) -> u64 {
-    bytes.windows(needle.len()).position(|w| w == needle).expect("the bytes are in the file") as u64
+    bytes
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .expect("the bytes are in the file") as u64
 }
 
 // A placeholder a fixture writes where an offset is known only once the layout is fixed.
@@ -152,8 +176,16 @@ pub(crate) const PLACE: u32 = 0xDEAD_BEEF;
 
 // Replaces the one placeholder in the file with the offset the finished layout gives it.
 pub(crate) fn patch(bytes: &mut [u8], le: bool, value: u32) {
-    let from = if le { PLACE.to_le_bytes() } else { PLACE.to_be_bytes() };
-    let to = if le { value.to_le_bytes() } else { value.to_be_bytes() };
+    let from = if le {
+        PLACE.to_le_bytes()
+    } else {
+        PLACE.to_be_bytes()
+    };
+    let to = if le {
+        value.to_le_bytes()
+    } else {
+        value.to_be_bytes()
+    };
     let i = at(bytes, &from) as usize;
     bytes[i..i + 4].copy_from_slice(&to);
 }
@@ -261,7 +293,11 @@ fn several_previews_are_all_collected_for_the_chooser() {
     t.set_ifd0(ifd0);
     let p = write(&d, "a.arw", &t.b);
     let (cands, _) = inspect_file(&mut ctx_of(&p)).expect("walks");
-    assert_eq!(cands.len(), 2, "both IFDs contribute, the choice is rawembed's job");
+    assert_eq!(
+        cands.len(),
+        2,
+        "both IFDs contribute, the choice is rawembed's job"
+    );
     assert!(cands.contains(&(so as u64, small.len() as u64)));
     assert!(cands.contains(&(bo as u64, big.len() as u64)));
 }
@@ -300,7 +336,11 @@ fn a_jpeg_strip_is_a_preview_in_any_ifd_and_sof3_is_refused() {
     t2.set_ifd0(only);
     let p2 = write(&d, "raw.dng", &t2.b);
     let (cands2, _) = inspect_file(&mut ctx_of(&p2)).expect("walks");
-    assert_eq!(cands2.len(), 1, "collected, since the SOF rule is the validator's job");
+    assert_eq!(
+        cands2.len(),
+        1,
+        "collected, since the SOF rule is the validator's job"
+    );
     let (preview, _) = rawembed::inspect(&p2).expect("inspects");
     assert!(preview.is_none(), "SOF3 is raw sensor data, not a preview");
 }
@@ -354,17 +394,26 @@ fn hostile_files_are_none_or_empty_and_never_panic() {
         let _ = inspect_file(&mut ctx);
     }
     let p = write(&d, "whole.cr2", &t.b);
-    assert!(inspect_file(&mut ctx_of(&p)).is_some(), "the uncut file walks");
+    assert!(
+        inspect_file(&mut ctx_of(&p)).is_some(),
+        "the uncut file walks"
+    );
     // An IFD that points at itself ends at the visited set, not in a loop.
     let mut c = Tb::new(true);
     let cyc = c.ifd(vec![(ex::MAKE, Ev::B(2, b"T\0".to_vec()))], 8);
     c.set_ifd0(cyc);
     let pc = write(&d, "cycle.cr2", &c.b);
-    assert!(inspect_file(&mut ctx_of(&pc)).is_some(), "a self-cycle terminates");
+    assert!(
+        inspect_file(&mut ctx_of(&pc)).is_some(),
+        "a self-cycle terminates"
+    );
     // An empty file and a non-TIFF file walk nothing.
     let pz = write(&d, "empty.cr2", &[]);
     assert!(inspect_file(&mut ctx_of(&pz)).is_none());
-    assert_eq!(facts_from_slice(b"not a tiff at all....", false), RawFacts::default());
+    assert_eq!(
+        facts_from_slice(b"not a tiff at all....", false),
+        RawFacts::default()
+    );
 }
 
 #[test]

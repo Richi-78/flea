@@ -6,7 +6,11 @@ use crate::backend::testdir::TestDir;
 use std::sync::Arc;
 
 fn sh(script: &str) -> Vec<String> {
-    vec!["/usr/bin/sh".to_string(), "-c".to_string(), script.to_string()]
+    vec![
+        "/usr/bin/sh".to_string(),
+        "-c".to_string(),
+        script.to_string(),
+    ]
 }
 
 // The file the extract stub drops in its work directory, the one path the jail lets it write.
@@ -23,7 +27,13 @@ fn extract_cancelled_on_the_probe(
     let dest = d.join("out");
     let nonce = format!("rt2-{}-{}", tag, std::process::id());
     // The jail binds only this job's work directory, so the stub finds it by its prefix and the watcher reads the file before the job removes it.
-    let extract_stub = format!("for w in '{}'/{}*; do : > \"$w/{}\"; done; exit {}", d.path().display(), WORK_PREFIX, RAN, extract_exit);
+    let extract_stub = format!(
+        "for w in '{}'/{}*; do : > \"$w/{}\"; done; exit {}",
+        d.path().display(),
+        WORK_PREFIX,
+        RAN,
+        extract_exit
+    );
     // The trailing no-op keeps the shell from exec-ing the sleep away; only the cancel can end the probe early.
     let formats = Formats::test_stub(sh(&format!(": {}; sleep 20; :", nonce)), sh(&extract_stub));
     let formats = if password.is_some() {
@@ -34,15 +44,35 @@ fn extract_cancelled_on_the_probe(
         formats
     };
     let cancel = Arc::new(AtomicBool::new(false));
-    let watcher = procwatch::cancel_when_sleeping(nonce, Arc::clone(&cancel), Some((d.path().to_path_buf(), RAN.to_string())));
-    let err = extract(&formats, &archive, &dest, &cancel, password).expect_err("a cancelled extract is an error");
+    let watcher = procwatch::cancel_when_sleeping(
+        nonce,
+        Arc::clone(&cancel),
+        Some((d.path().to_path_buf(), RAN.to_string())),
+    );
+    let err = extract(&formats, &archive, &dest, &cancel, password)
+        .expect_err("a cancelled extract is an error");
     let seen = watcher.join().expect("watcher");
-    assert!(seen.slept, "the probe never ran, so the cancel did not land on it");
-    assert!(!dest.exists(), "a cancelled extract published a destination");
-    let litter = std::fs::read_dir(d.path()).unwrap()
-        .filter(|entry| entry.as_ref().map(|e| e.file_name().to_string_lossy().starts_with(WORK_PREFIX)).unwrap_or(false))
+    assert!(
+        seen.slept,
+        "the probe never ran, so the cancel did not land on it"
+    );
+    assert!(
+        !dest.exists(),
+        "a cancelled extract published a destination"
+    );
+    let litter = std::fs::read_dir(d.path())
+        .unwrap()
+        .filter(|entry| {
+            entry
+                .as_ref()
+                .map(|e| e.file_name().to_string_lossy().starts_with(WORK_PREFIX))
+                .unwrap_or(false)
+        })
         .count();
-    assert_eq!(litter, 0, "a cancelled extract left its staging directory behind");
+    assert_eq!(
+        litter, 0,
+        "a cancelled extract left its staging directory behind"
+    );
     let indexed = formats.indexed();
     (err, indexed, formats.technical_indexed(), seen.noted, d)
 }

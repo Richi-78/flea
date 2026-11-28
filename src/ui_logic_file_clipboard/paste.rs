@@ -42,15 +42,27 @@ pub struct PendingPaste {
 
 impl PendingPaste {
     pub fn transfer(dest: &str) -> Self {
-        Self { dest: dest.into(), link: None, force_move: false }
+        Self {
+            dest: dest.into(),
+            link: None,
+            force_move: false,
+        }
     }
 
     pub fn forced_move(dest: &str) -> Self {
-        Self { dest: dest.into(), link: None, force_move: true }
+        Self {
+            dest: dest.into(),
+            link: None,
+            force_move: true,
+        }
     }
 
     pub fn link(dest: &str, kind: LinkKind) -> Self {
-        Self { dest: dest.into(), link: Some(kind), force_move: false }
+        Self {
+            dest: dest.into(),
+            link: Some(kind),
+            force_move: false,
+        }
     }
 }
 
@@ -153,7 +165,11 @@ pub fn plan(
 ) -> Vec<Out> {
     use super::words;
     if pending.dest != path_now || list_in_flight || recent_mode {
-        let said = Said { text: words::dest_changed(i18n), error: false, paste_hint: false };
+        let said = Said {
+            text: words::dest_changed(i18n),
+            error: false,
+            paste_hint: false,
+        };
         return vec![Out::Say(said)];
     }
     if current.paths.is_empty() && pending.link.is_none() {
@@ -164,7 +180,11 @@ pub fn plan(
         })];
     }
     if current.paths.is_empty() {
-        let said = Said { text: i18n.tr("menu.refusal.empty_clipboard"), error: false, paste_hint: false };
+        let said = Said {
+            text: i18n.tr("menu.refusal.empty_clipboard"),
+            error: false,
+            paste_hint: false,
+        };
         return vec![Out::Say(said)];
     }
     if let Some(kind) = pending.link {
@@ -174,7 +194,11 @@ pub fn plan(
             dest: pending.dest.clone(),
         })];
     }
-    let op = if pending.force_move || current.moving { "move" } else { "copy" };
+    let op = if pending.force_move || current.moving {
+        "move"
+    } else {
+        "copy"
+    };
     vec![Out::Ask(PasteAsk::Transfer {
         op: op.into(),
         paths: current.paths.clone(),

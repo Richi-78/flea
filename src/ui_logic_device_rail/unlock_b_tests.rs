@@ -11,13 +11,21 @@ use super::{Group, Kind, RailEntry};
 fn label_of(row: &MenuRow) -> String {
     match row {
         MenuRow::Separator => "|".to_string(),
-        MenuRow::Action(a) => a.label_key().and_then(english).unwrap_or_default().to_string(),
+        MenuRow::Action(a) => a
+            .label_key()
+            .and_then(english)
+            .unwrap_or_default()
+            .to_string(),
     }
 }
 
 /// The catalog labels of a menu in order, bars included, joined by commas.
 fn labels(entry: &RailEntry) -> String {
-    rail_menu(entry).iter().map(label_of).collect::<Vec<_>>().join(",")
+    rail_menu(entry)
+        .iter()
+        .map(label_of)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 /// The sample lsblk body: an unlocked crypt on a stick, and a plain stick beside it.

@@ -42,7 +42,12 @@ pub(crate) fn under_usr(path: &Path) -> bool {
 }
 
 // The full argv: prlimit caps, the jail flags, the read-only binds, then qjs, the helper and its flags.
-pub(crate) fn figure_argv(qjs: &Path, vendor: &Path, bytecode: Option<&Path>, warm: &[&str]) -> Vec<String> {
+pub(crate) fn figure_argv(
+    qjs: &Path,
+    vendor: &Path,
+    bytecode: Option<&Path>,
+    warm: &[&str],
+) -> Vec<String> {
     let mut binds: Vec<PathBuf> = vec![vendor.to_path_buf()];
     binds.extend(bytecode.map(Path::to_path_buf));
     // Sample layout: vendor is <ui>/vendor, so its parent holds js/FigureWorker.mjs.
@@ -68,9 +73,15 @@ pub(crate) fn figure_argv(qjs: &Path, vendor: &Path, bytecode: Option<&Path>, wa
 
 // The helper formats with local getters, so its zone is pinned to UTC: after --clearenv, else after bwrap; a non-jail argv is left alone.
 pub(crate) fn pin_utc(argv: &mut Vec<String>) {
-    let at = argv.iter().position(|a| a == "--clearenv").or_else(|| argv.iter().position(|a| a == sandbox::BWRAP));
+    let at = argv
+        .iter()
+        .position(|a| a == "--clearenv")
+        .or_else(|| argv.iter().position(|a| a == sandbox::BWRAP));
     if let Some(at) = at.map(|i| i + 1) {
-        argv.splice(at..at, ["--setenv".to_string(), "TZ".to_string(), "UTC".to_string()]);
+        argv.splice(
+            at..at,
+            ["--setenv".to_string(), "TZ".to_string(), "UTC".to_string()],
+        );
     }
 }
 
@@ -86,24 +97,43 @@ pub(crate) fn reporting(mut argv: Vec<String>) -> Vec<String> {
 }
 
 // Checked in order, so a missing sandbox refuses before anything is probed.
-fn resolve_with(sandbox_ok: bool, qjs: &Path, ui: Option<&Path>, bytecode: Option<&Path>, warm: &[&str]) -> Result<Vec<String>, String> {
+fn resolve_with(
+    sandbox_ok: bool,
+    qjs: &Path,
+    ui: Option<&Path>,
+    bytecode: Option<&Path>,
+    warm: &[&str],
+) -> Result<Vec<String>, String> {
     if !sandbox_ok {
-        return Err(String::from("the figure helper needs bwrap and prlimit, and one of them is missing"));
+        return Err(String::from(
+            "the figure helper needs bwrap and prlimit, and one of them is missing",
+        ));
     }
     if !qjs.is_file() {
-        return Err(format!("the figure helper needs quickjs-ng at {}, and it is missing", qjs.display()));
+        return Err(format!(
+            "the figure helper needs quickjs-ng at {}, and it is missing",
+            qjs.display()
+        ));
     }
     let Some(root) = ui else {
-        return Err(String::from("the figure helper is missing from the UI tree"));
+        return Err(String::from(
+            "the figure helper is missing from the UI tree",
+        ));
     };
     let vendor = root.join("vendor");
     let helper = vendor.join(HELPER_NAME);
     if !helper.is_file() {
-        return Err(format!("the figure helper is missing at {}", helper.display()));
+        return Err(format!(
+            "the figure helper is missing at {}",
+            helper.display()
+        ));
     }
     let worker = root.join("js").join(WORKER_NAME);
     if !worker.is_file() {
-        return Err(format!("the figure worker module is missing at {}", worker.display()));
+        return Err(format!(
+            "the figure worker module is missing at {}",
+            worker.display()
+        ));
     }
     Ok(figure_argv(qjs, &vendor, bytecode, warm))
 }
@@ -127,7 +157,11 @@ const KINDS: [&str; 2] = ["math", "mermaid"];
 // Sample input: "--warm=mermaid,../x,math,mermaid" gives ["mermaid", "math"]; no argument gives none.
 fn warm_kinds(arg: Option<&str>) -> Vec<&'static str> {
     let mut kinds: Vec<&'static str> = Vec::new();
-    for name in arg.and_then(|a| a.strip_prefix("--warm=")).unwrap_or("").split(',') {
+    for name in arg
+        .and_then(|a| a.strip_prefix("--warm="))
+        .unwrap_or("")
+        .split(',')
+    {
         if let Some(kind) = KINDS.iter().find(|k| **k == name) {
             if !kinds.contains(kind) {
                 kinds.push(kind);
@@ -149,7 +183,11 @@ fn resolve(warm: &[&str]) -> Result<Vec<String>, String> {
         },
         None => source,
     };
-    Ok(if std::env::var_os(REPORT_ENV).is_some_and(|v| v == "1") { reporting(argv) } else { argv })
+    Ok(if std::env::var_os(REPORT_ENV).is_some_and(|v| v == "1") {
+        reporting(argv)
+    } else {
+        argv
+    })
 }
 
 // `warm` is the optional `--warm=KINDS` argument: those bundles load before the first request.
@@ -158,7 +196,9 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     let mode = args.get(1)?.as_str();
     match (mode, args.len()) {
         ("--figure-helper", 2) => Some(run(None)),
-        ("--figure-helper", 3) if args[2].starts_with("--warm=") => Some(run(Some(args[2].as_str()))),
+        ("--figure-helper", 3) if args[2].starts_with("--warm=") => {
+            Some(run(Some(args[2].as_str())))
+        }
         ("--figure-compile", 2) => Some(figurebuild::run()),
         ("--figure-store", 2) => Some(crate::figurestore::run()),
         _ => None,
@@ -172,7 +212,10 @@ fn run(warm: Option<&str>) -> i32 {
             cmd.args(&argv[1..]);
             // Exec replaces us, so the caller's stdin and stdout pipes reach qjs direct.
             let error = cmd.exec();
-            eprintln!("flea: the figure helper could not start {}: {}", argv[0], error);
+            eprintln!(
+                "flea: the figure helper could not start {}: {}",
+                argv[0], error
+            );
             REFUSED
         }
         Err(message) => {

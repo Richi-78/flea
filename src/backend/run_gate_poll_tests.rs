@@ -12,7 +12,9 @@ fn left_for(l: &mut Loop, tag: &str) -> (PathBuf, PathBuf, scanhold::Hold) {
     l.said();
     let hold = scanhold::hold(&text(&new), Stage::Read);
     assert!(l.request(&list(&new)) == Control::Continue);
-    hold.entered.recv_timeout(EVENT_DEADLINE).expect("the second scan is out and held at its read");
+    hold.entered
+        .recv_timeout(EVENT_DEADLINE)
+        .expect("the second scan is out and held at its read");
     (old, new, hold)
 }
 
@@ -29,9 +31,20 @@ fn a_poll_for_the_folder_being_left_answers_nothing_once_the_scan_lands() {
     let landed = l.wait(is_list);
     assert!(l.feed(landed) == Control::Continue);
     let said = l.said();
-    assert_eq!(said.lines().count(), 2, "listed and rows only, no changed line for the folder left: {said}");
-    assert_eq!(field_str(said.lines().next().unwrap(), "path"), Some(text(&new)), "{said}");
-    assert!(l.gate.take_held().is_empty(), "the held poll was judged once and is gone");
+    assert_eq!(
+        said.lines().count(),
+        2,
+        "listed and rows only, no changed line for the folder left: {said}"
+    );
+    assert_eq!(
+        field_str(said.lines().next().unwrap(), "path"),
+        Some(text(&new)),
+        "{said}"
+    );
+    assert!(
+        l.gate.take_held().is_empty(),
+        "the held poll was judged once and is gone"
+    );
 }
 
 // A scan that fails leaves the old folder on screen, so a poll held meanwhile is answered once against that folder.
@@ -49,7 +62,11 @@ fn a_poll_held_over_a_failed_scan_names_the_folder_still_on_screen() {
     let lines: Vec<&str> = said.lines().collect();
     assert_eq!(lines.len(), 2, "the error, then one changed line: {said}");
     assert_eq!(field_str(lines[0], "t").as_deref(), Some("error"), "{said}");
-    assert_eq!(lines[1], changed_line(&old), "the line names the folder still on screen: {said}");
+    assert_eq!(
+        lines[1],
+        changed_line(&old),
+        "the line names the folder still on screen: {said}"
+    );
 }
 
 // A probe's figures for the folder being left print nothing while the scan is out, and nothing once another folder landed.
@@ -58,7 +75,13 @@ fn figures_for_the_folder_being_left_print_nothing_over_the_scan() {
     let mut l = Loop::new("rungate-fsinfoleft");
     let _body = crate::backend::iomount::test_hold_body(remote_body(l.dir.path()));
     let (old, _new, hold) = left_for(&mut l, "new");
-    let figures = crate::backend::fsinforeq::Done { root: old.clone(), dir: old, seq: 0, info: None, tagable: false };
+    let figures = crate::backend::fsinforeq::Done {
+        root: old.clone(),
+        dir: old,
+        seq: 0,
+        info: None,
+        tagable: false,
+    };
     assert!(l.feed(Event::FsInfo(figures)) == Control::Continue);
     let early = l.said();
     assert!(early.is_empty(), "the figures wait for the scan: {early}");
@@ -66,7 +89,10 @@ fn figures_for_the_folder_being_left_print_nothing_over_the_scan() {
     let landed = l.wait(is_list);
     assert!(l.feed(landed) == Control::Continue);
     let said = l.said();
-    assert!(!said.contains(r#""t":"fsinfo""#), "no figures line for the folder left: {said}");
+    assert!(
+        !said.contains(r#""t":"fsinfo""#),
+        "no figures line for the folder left: {said}"
+    );
 }
 
 // A newer list takes the place of the held scan, so a poll held meanwhile is answered against the folder still current before the newer one lands.
@@ -83,8 +109,16 @@ fn a_poll_held_for_a_scan_let_go_is_answered_against_the_folder_still_current() 
     assert!(l.feed(landed) == Control::Continue);
     let said = l.said();
     let lines: Vec<&str> = said.lines().collect();
-    assert_eq!(lines.len(), 3, "the poll's changed line, then listed and rows for the newer folder: {said}");
-    assert_eq!(lines[0], changed_line(&here), "the poll was answered against the folder still current: {said}");
+    assert_eq!(
+        lines.len(),
+        3,
+        "the poll's changed line, then listed and rows for the newer folder: {said}"
+    );
+    assert_eq!(
+        lines[0],
+        changed_line(&here),
+        "the poll was answered against the folder still current: {said}"
+    );
     assert_eq!(field_str(lines[1], "path"), Some(text(&newer)), "{said}");
     hold.release();
 }

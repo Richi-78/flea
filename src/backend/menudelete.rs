@@ -1,9 +1,9 @@
 // Permanent deletion reuses the disk-backed tree review and durable recovery path used by Trash.
-use flea::bytename::ExactText as _;
 use super::menu_actions::Selected;
 use super::trashdelete::PathReview;
 use super::trashmanifest::{Cancellation, Manifest};
 use crate::json::escape;
+use flea::bytename::ExactText as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,7 +16,9 @@ struct Root {
 }
 
 fn check_cancel(cancel: &Cancellation) -> Result<(), String> {
-    cancel.check().map_err(|_| "Permanent deletion cancelled.".into())
+    cancel
+        .check()
+        .map_err(|_| "Permanent deletion cancelled.".into())
 }
 
 // Sample output: "3 selected items could not be fully deleted. The first: /d/a: boom."
@@ -38,11 +40,17 @@ pub(crate) struct Review {
 }
 
 impl Review {
-    pub fn prepare(items: &[Selected], scratch: &Path, cancel: &Cancellation) -> Result<Self, String> {
+    pub fn prepare(
+        items: &[Selected],
+        scratch: &Path,
+        cancel: &Cancellation,
+    ) -> Result<Self, String> {
         let mut selected: Vec<_> = items.iter().collect();
         selected.sort_by(|a, b| a.path.cmp(&b.path));
         selected.dedup_by(|a, b| a.path == b.path);
-        if selected.is_empty() { return Err("No items were selected for permanent deletion.".into()); }
+        if selected.is_empty() {
+            return Err("No items were selected for permanent deletion.".into());
+        }
         let mut manifest = Manifest::new(scratch)?;
         let mut roots: Vec<Root> = Vec::new();
         let mut covered: Option<PathBuf> = None;
@@ -50,19 +58,38 @@ impl Review {
         for item in &selected {
             check_cancel(cancel)?;
             let metadata = item.current()?;
-            if covered.as_ref().is_some_and(|parent| item.path.starts_with(parent)) {
+            if covered
+                .as_ref()
+                .is_some_and(|parent| item.path.starts_with(parent))
+            {
                 roots.last_mut().unwrap().selected += 1;
                 continue;
             }
             covered = metadata.is_dir().then(|| item.path.clone());
-            let (review, size) = PathReview::prepare(item.path.clone(), &mut manifest, scratch, cancel)?;
+            let (review, size) =
+                PathReview::prepare(item.path.clone(), &mut manifest, scratch, cancel)?;
             item.current()?;
-            bytes = bytes.checked_add(size).ok_or("The selected byte total exceeds the supported range.")?;
-            roots.push(Root { review, path: item.path.clone(), selected: 1 });
+            bytes = bytes
+                .checked_add(size)
+                .ok_or("The selected byte total exceeds the supported range.")?;
+            roots.push(Root {
+                review,
+                path: item.path.clone(),
+                selected: 1,
+            });
         }
-        for item in &selected { check_cancel(cancel)?; item.current()?; }
+        for item in &selected {
+            check_cancel(cancel)?;
+            item.current()?;
+        }
         let selection = selected.into_iter().cloned().collect::<Vec<_>>();
-        let review = Self { token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed), count: selection.len(), bytes, roots, selection };
+        let review = Self {
+            token: NEXT_TOKEN.fetch_add(1, Ordering::Relaxed),
+            count: selection.len(),
+            bytes,
+            roots,
+            selection,
+        };
         review.validate(cancel)?;
         Ok(review)
     }
@@ -84,19 +111,30 @@ impl Review {
         let mut first_error = String::new();
         let mut cancelled = false;
         for root in &self.roots {
-            if cancel.check().is_err() { cancelled = true; break; }
+            if cancel.check().is_err() {
+                cancelled = true;
+                break;
+            }
             // A claimed root completes or restores its survivors before cancellation stops the next root.
             match root.review.delete(recovery) {
                 Ok(()) => deleted += root.selected,
                 Err(error) => {
                     failed += root.selected;
-                    if first_error.is_empty() { first_error = format!("{}: {}", root.path.display(), error); }
+                    if first_error.is_empty() {
+                        first_error = format!("{}: {}", root.path.display(), error);
+                    }
                 }
             }
         }
         let error = failure_text(failed, &first_error);
-        Ok(format!(r#""deleted":{},"failed":{},"cancelled":{},"error":"{}","remaining":[{}]"#,
-            deleted, failed, cancelled, escape(&error), self.remaining()))
+        Ok(format!(
+            r#""deleted":{},"failed":{},"cancelled":{},"error":"{}","remaining":[{}]"#,
+            deleted,
+            failed,
+            cancelled,
+            escape(&error),
+            self.remaining()
+        ))
     }
 
     fn remaining(&self) -> String {
@@ -115,11 +153,17 @@ mod tests {
     use crate::backend::testdir::TestDir;
     use std::os::unix::fs::symlink;
 
-    fn selected(path: &Path) -> Selected { Selected::inspect(path.to_str().unwrap()).unwrap() }
+    fn selected(path: &Path) -> Selected {
+        Selected::inspect(path.to_str().unwrap()).unwrap()
+    }
     fn deletion_sandbox(d: &TestDir, paths: &[&Path]) {
         assert!(!d.path().as_os_str().is_empty() && d.path().is_absolute());
         assert!(d.path().join(".flea-test-sandbox").is_file());
-        for path in paths { assert!(!path.as_os_str().is_empty() && path.is_absolute() && path.starts_with(d.path())); }
+        for path in paths {
+            assert!(
+                !path.as_os_str().is_empty() && path.is_absolute() && path.starts_with(d.path())
+            );
+        }
     }
 
     #[test]
@@ -130,7 +174,17 @@ mod tests {
         let target = d.file("target", "untouched");
         let link = d.join("link");
         symlink(&target, &link).unwrap();
-        let review = Review::prepare(&[selected(&child), selected(&folder), selected(&link), selected(&child)], d.path(), &Cancellation::default()).unwrap();
+        let review = Review::prepare(
+            &[
+                selected(&child),
+                selected(&folder),
+                selected(&link),
+                selected(&child),
+            ],
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
         assert_eq!(review.count, 3);
         assert_eq!(review.roots.len(), 2);
         assert_eq!(review.bytes, 7 + link.symlink_metadata().unwrap().len());
@@ -149,25 +203,44 @@ mod tests {
         let d = TestDir::new("menu-delete-refusal");
         let folder = d.dir("folder");
         let child = d.file("folder/child", "original");
-        let review = Review::prepare(&[selected(&folder)], d.path(), &Cancellation::default()).unwrap();
+        let review =
+            Review::prepare(&[selected(&folder)], d.path(), &Cancellation::default()).unwrap();
         d.file("folder/new-arrival", "preserved");
         let recovery = d.join("recovery");
         deletion_sandbox(&d, &[&folder, &child, &recovery]);
-        assert_eq!(review.delete(&recovery, &Cancellation::default()).unwrap_err(), "Selected items changed; confirm again.");
+        assert_eq!(
+            review
+                .delete(&recovery, &Cancellation::default())
+                .unwrap_err(),
+            "Selected items changed; confirm again."
+        );
         assert_eq!(std::fs::read_to_string(&child).unwrap(), "original");
         let cancel = Cancellation::default();
         let current = Review::prepare(&[selected(&folder)], d.path(), &cancel).unwrap();
         cancel.next();
-        assert!(current.delete(&recovery, &cancel).unwrap_err().contains("cancelled"));
+        assert!(current
+            .delete(&recovery, &cancel)
+            .unwrap_err()
+            .contains("cancelled"));
         assert!(folder.join("new-arrival").exists());
     }
 
     #[test]
     fn a_partly_deleted_selection_says_how_many_items_and_why_the_first_failed() {
         assert_eq!(failure_text(0, ""), "");
-        assert_eq!(failure_text(1, "/a: boom"), "1 selected item could not be fully deleted: /a: boom.");
-        assert_eq!(failure_text(1, "/a: boom."), "1 selected item could not be fully deleted: /a: boom.", "a reason's own period is not doubled");
-        assert_eq!(failure_text(3, "/a: boom."), "3 selected items could not be fully deleted. The first: /a: boom.");
+        assert_eq!(
+            failure_text(1, "/a: boom"),
+            "1 selected item could not be fully deleted: /a: boom."
+        );
+        assert_eq!(
+            failure_text(1, "/a: boom."),
+            "1 selected item could not be fully deleted: /a: boom.",
+            "a reason's own period is not doubled"
+        );
+        assert_eq!(
+            failure_text(3, "/a: boom."),
+            "3 selected items could not be fully deleted. The first: /a: boom."
+        );
     }
 
     #[test]
@@ -175,12 +248,20 @@ mod tests {
         let d = TestDir::new("menu-delete-survivors");
         let first = d.file("first", "original");
         let kept = d.file("kept", "survivor");
-        let review = Review::prepare(&[selected(&first), selected(&kept)], d.path(), &Cancellation::default()).unwrap();
+        let review = Review::prepare(
+            &[selected(&first), selected(&kept)],
+            d.path(),
+            &Cancellation::default(),
+        )
+        .unwrap();
         let moved = d.join("first-moved");
         deletion_sandbox(&d, &[&first, &kept, &moved]);
         std::fs::rename(&first, &moved).unwrap();
         d.file("first", "replacement");
-        assert_eq!(review.remaining(), format!(r#""{}""#, escape(kept.to_str().unwrap())));
+        assert_eq!(
+            review.remaining(),
+            format!(r#""{}""#, escape(kept.to_str().unwrap()))
+        );
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "replacement");
     }
 }

@@ -77,7 +77,11 @@ pub fn probe(path: &Path) -> Media {
     };
     // prlimit's --cpu cannot bound a probe blocked in open(2) or read(2), because a blocked process burns no CPU at all.
     let watch = Arc::new(Watch::default());
-    let watchdog = watchdog(jailed.child.id() as i32, Arc::clone(&jailed.sandbox_pid), Arc::clone(&watch));
+    let watchdog = watchdog(
+        jailed.child.id() as i32,
+        Arc::clone(&jailed.sandbox_pid),
+        Arc::clone(&watch),
+    );
     let mut stdout = Vec::new();
     if let Some(mut pipe) = jailed.child.stdout.take() {
         let _ = pipe.read_to_end(&mut stdout);
@@ -93,7 +97,11 @@ pub fn probe(path: &Path) -> Media {
 }
 
 // One thread, one timed wait, one signal, waking the instant the probe is reaped rather than at the end of a sleep; the same shape metareq.rs uses to bound an archive listing.
-fn watchdog(pid: i32, sandbox_pid: Arc<std::sync::atomic::AtomicI32>, watch: Arc<Watch>) -> std::thread::JoinHandle<()> {
+fn watchdog(
+    pid: i32,
+    sandbox_pid: Arc<std::sync::atomic::AtomicI32>,
+    watch: Arc<Watch>,
+) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
         let deadline = Instant::now() + PROBE_LIMIT;
         let mut reaped = watch.reaped.lock().unwrap();
@@ -114,7 +122,10 @@ fn watchdog(pid: i32, sandbox_pid: Arc<std::sync::atomic::AtomicI32>, watch: Arc
 }
 
 // try_wait rather than wait, because the lock the watchdog kills under cannot be held across a blocking reap.
-fn reap(child: &mut std::process::Child, watch: &Watch) -> std::io::Result<std::process::ExitStatus> {
+fn reap(
+    child: &mut std::process::Child,
+    watch: &Watch,
+) -> std::io::Result<std::process::ExitStatus> {
     loop {
         {
             let mut reaped = watch.reaped.lock().unwrap();
@@ -191,7 +202,9 @@ pub fn parse(text: &str) -> Media {
 
 // ffprobe prints the display matrix's turn in degrees, either sign.
 fn quarter_turn(value: &str) -> bool {
-    value.parse::<f64>().is_ok_and(|degrees| (degrees.round() as i64).rem_euclid(180) == 90)
+    value
+        .parse::<f64>()
+        .is_ok_and(|degrees| (degrees.round() as i64).rem_euclid(180) == 90)
 }
 
 // ffprobe prints seconds with six decimals, and "N/A" for a stream it could not measure.
@@ -209,7 +222,15 @@ mod tests {
     #[test]
     fn a_video_stream_reports_pixels_and_the_format_reports_duration() {
         let m = parse("codec_type=video\nwidth=1920\nheight=1080\nduration=10.000000\n");
-        assert_eq!(m, Media { duration_ms: 10000, width: 1920, height: 1080, ..Media::default() });
+        assert_eq!(
+            m,
+            Media {
+                duration_ms: 10000,
+                width: 1920,
+                height: 1080,
+                ..Media::default()
+            }
+        );
     }
 
     #[test]
@@ -218,7 +239,10 @@ mod tests {
                     codec_type=audio\nwidth=N/A\nheight=N/A\nsample_rate=48000\n\
                     duration=125.400000\n";
         let m = parse(text);
-        assert_eq!(m.width, 1920, "the audio stream's N/A must not clear the video's own answer");
+        assert_eq!(
+            m.width, 1920,
+            "the audio stream's N/A must not clear the video's own answer"
+        );
         assert_eq!(m.height, 1080);
         assert_eq!(m.sample_rate, 48000);
         assert_eq!(m.duration_ms, 125400);
@@ -229,15 +253,29 @@ mod tests {
         // A phone's MOV: the video, its audio, then a timecode track, as ffprobe 7.1 prints one.
         let m = parse("codec_type=video\nwidth=1920\nheight=1080\nrotation=-90\ncodec_type=audio\nsample_rate=48000\ncodec_type=data\nduration=10.000000\n");
         assert_eq!((m.width, m.height), (1080, 1920));
-        assert_eq!(parse("codec_type=video\nwidth=640\nheight=360\nrotation=270\n").width, 360);
-        assert_eq!(parse("codec_type=video\nwidth=640\nheight=360\nrotation=180\n").width, 640, "a half turn keeps the sides");
+        assert_eq!(
+            parse("codec_type=video\nwidth=640\nheight=360\nrotation=270\n").width,
+            360
+        );
+        assert_eq!(
+            parse("codec_type=video\nwidth=640\nheight=360\nrotation=180\n").width,
+            640,
+            "a half turn keeps the sides"
+        );
         assert_eq!(parse("codec_type=video\nwidth=640\nheight=360\nrotation=90\ncodec_type=video\nwidth=320\nheight=240\n").width, 320);
     }
 
     #[test]
     fn an_audio_only_file_reports_a_rate_and_no_pixels() {
         let m = parse("codec_type=audio\nsample_rate=44100\nduration=245.000000\n");
-        assert_eq!(m, Media { duration_ms: 245000, sample_rate: 44100, ..Media::default() });
+        assert_eq!(
+            m,
+            Media {
+                duration_ms: 245000,
+                sample_rate: 44100,
+                ..Media::default()
+            }
+        );
     }
 
     #[test]
@@ -245,7 +283,11 @@ mod tests {
         assert!(parse("").is_empty());
         assert!(parse("no equals sign at all\n").is_empty());
         assert!(parse("duration=N/A\ncodec_type=video\nwidth=N/A\n").is_empty());
-        assert_eq!(parse("duration=-3.0\n").duration_ms, 0, "a negative duration is not a duration");
+        assert_eq!(
+            parse("duration=-3.0\n").duration_ms,
+            0,
+            "a negative duration is not a duration"
+        );
         assert_eq!(parse("duration=0.000000\n").duration_ms, 0);
     }
 
@@ -257,19 +299,36 @@ mod tests {
     #[test]
     fn the_codecs_and_the_bit_rate_come_off_the_same_probe_text() {
         let m = parse(MP4);
-        assert_eq!((m.video_codec.as_str(), m.audio_codec.as_str(), m.bit_rate), ("h264", "aac", 8_100_000));
-        assert_eq!((m.width, m.height, m.sample_rate, m.duration_ms), (1920, 1080, 48000, 10000), "the old answers are unmoved");
+        assert_eq!(
+            (m.video_codec.as_str(), m.audio_codec.as_str(), m.bit_rate),
+            ("h264", "aac", 8_100_000)
+        );
+        assert_eq!(
+            (m.width, m.height, m.sample_rate, m.duration_ms),
+            (1920, 1080, 48000, 10000),
+            "the old answers are unmoved"
+        );
     }
 
     #[test]
     fn a_codec_name_belongs_to_the_stream_whose_type_follows_it() {
         // An audio track first and a data track last: each name goes to its own type, and a data stream's goes nowhere.
         let m = parse("codec_name=opus\ncodec_type=audio\ncodec_name=vp9\ncodec_type=video\nwidth=640\nheight=360\ncodec_name=bin_data\ncodec_type=data\n");
-        assert_eq!((m.video_codec.as_str(), m.audio_codec.as_str()), ("vp9", "opus"));
+        assert_eq!(
+            (m.video_codec.as_str(), m.audio_codec.as_str()),
+            ("vp9", "opus")
+        );
         // Only the first video and first audio stream name the file: a cover picture after the real video does not.
         let m = parse("codec_name=hevc\ncodec_type=video\ncodec_name=mjpeg\ncodec_type=video\ncodec_name=aac\ncodec_type=audio\ncodec_name=ac3\ncodec_type=audio\n");
-        assert_eq!((m.video_codec.as_str(), m.audio_codec.as_str()), ("hevc", "aac"));
-        assert_eq!(parse("codec_name=aac\n").audio_codec, "", "a name with no type after it is not a stream");
+        assert_eq!(
+            (m.video_codec.as_str(), m.audio_codec.as_str()),
+            ("hevc", "aac")
+        );
+        assert_eq!(
+            parse("codec_name=aac\n").audio_codec,
+            "",
+            "a name with no type after it is not a stream"
+        );
     }
 
     #[test]
@@ -277,15 +336,31 @@ mod tests {
         assert_eq!(parse("bit_rate=N/A\n").bit_rate, 0);
         assert_eq!(parse("bit_rate=-4\n").bit_rate, 0);
         assert_eq!(parse("bit_rate=640000\n").bit_rate, 640_000);
-        assert_eq!(parse("codec_name=N/A\ncodec_type=video\n").video_codec, "", "N/A names no codec");
+        assert_eq!(
+            parse("codec_name=N/A\ncodec_type=video\n").video_codec,
+            "",
+            "N/A names no codec"
+        );
     }
 
     #[test]
     fn the_argv_asks_for_the_codec_name_and_the_format_bit_rate_in_the_one_probe() {
         let a = argv(Path::new("/home/gm/clip.mp4"));
-        assert!(a.iter().any(|s| s == "format=duration,bit_rate"), "one format entry, no second process");
-        assert!(a.iter().any(|s| s.starts_with("stream=") && s.split(':').next().unwrap().split(',').any(|f| f == "codec_name")));
-        assert_eq!(a.iter().filter(|s| *s == "-show_entries").count(), 2, "no third entry list");
+        assert!(
+            a.iter().any(|s| s == "format=duration,bit_rate"),
+            "one format entry, no second process"
+        );
+        assert!(a.iter().any(|s| s.starts_with("stream=")
+            && s.split(':')
+                .next()
+                .unwrap()
+                .split(',')
+                .any(|f| f == "codec_name")));
+        assert_eq!(
+            a.iter().filter(|s| *s == "-show_entries").count(),
+            2,
+            "no third entry list"
+        );
     }
 
     #[test]
@@ -294,7 +369,10 @@ mod tests {
         assert_eq!(a[0], "ffprobe");
         assert_eq!(a.last().unwrap(), "/home/gm/clip.mp4");
         assert!(a.contains(&"-show_entries".to_string()));
-        assert!(a.iter().any(|s| s.ends_with(":stream_side_data=rotation")), "the turn decides which side is the width");
+        assert!(
+            a.iter().any(|s| s.ends_with(":stream_side_data=rotation")),
+            "the turn decides which side is the width"
+        );
         // No decode and no write: the probe reads headers and prints key=value on stdout.
         assert!(!a.iter().any(|s| s == "-o" || s == "-f"));
     }

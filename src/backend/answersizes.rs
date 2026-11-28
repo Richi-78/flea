@@ -30,7 +30,14 @@ pub struct AnswerSizes {
 
 impl AnswerSizes {
     pub fn new(remote: bool) -> AnswerSizes {
-        AnswerSizes { wish: 0, walkable: !remote, budget: Duration::from_millis(BUDGET_MS), walk: walk_until, known: HashMap::new(), walks: 0 }
+        AnswerSizes {
+            wish: 0,
+            walkable: !remote,
+            budget: Duration::from_millis(BUDGET_MS),
+            walk: walk_until,
+            known: HashMap::new(),
+            walks: 0,
+        }
     }
 
     // A write under the scope can change the size of every folder above it, so the session forgets them all.
@@ -59,7 +66,9 @@ impl Session {
 
 // Fills st.dirsizes for the answer's leading folder rows from `start`: known paths at once, the rest walked until the budget runs out.
 pub fn fill(st: &mut State, start: usize, count: usize) {
-    let Some(session) = st.search_session.as_mut() else { return };
+    let Some(session) = st.search_session.as_mut() else {
+        return;
+    };
     let sizes = &mut session.sizes;
     sizes.walks = 0;
     let mut unknown = Vec::new();
@@ -85,21 +94,25 @@ pub fn fill(st: &mut State, start: usize, count: usize) {
     let begun = Arc::new(AtomicBool::new(false));
     let began = Arc::clone(&begun);
     // Its own thread, so a stat that blocks past the deadline holds that thread and never the read loop.
-    let spawned = std::thread::Builder::new().name("answersizes".into()).spawn(move || {
-        began.store(true, Ordering::Release);
-        for (row, path) in unknown {
-            let size = walk(&path, deadline);
-            if tx.send((row, path, size)).is_err() || size.partial {
-                return;
+    let spawned = std::thread::Builder::new()
+        .name("answersizes".into())
+        .spawn(move || {
+            began.store(true, Ordering::Release);
+            for (row, path) in unknown {
+                let size = walk(&path, deadline);
+                if tx.send((row, path, size)).is_err() || size.partial {
+                    return;
+                }
             }
-        }
-    });
+        });
     if spawned.is_err() {
         return;
     }
     let mut whole = 0;
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        let Ok((row, path, size)) = rx.recv_timeout(left) else { break };
+        let Ok((row, path, size)) = rx.recv_timeout(left) else {
+            break;
+        };
         sizes.walks += 1;
         if size.partial {
             break;
@@ -128,7 +141,11 @@ pub fn learn(st: &mut State, row: usize, size: DirSize) {
 }
 
 // Sample input: ({"t":"rows",...,"gen":3}, {0: (40, false), 2: (9, true)}, 0..3) answers {"t":"rows",...,"gen":3,"z":[[0,40]]}.
-pub fn with_sizes(mut line: String, dirsizes: &std::collections::HashMap<usize, (u64, bool)>, rows: Range<usize>) -> String {
+pub fn with_sizes(
+    mut line: String,
+    dirsizes: &std::collections::HashMap<usize, (u64, bool)>,
+    rows: Range<usize>,
+) -> String {
     let mut pairs: Vec<(usize, u64)> = dirsizes
         .iter()
         .filter(|(row, (_, partial))| rows.contains(row) && !partial)
@@ -138,7 +155,10 @@ pub fn with_sizes(mut line: String, dirsizes: &std::collections::HashMap<usize, 
         return line;
     }
     pairs.sort_unstable();
-    let z: Vec<String> = pairs.iter().map(|(row, bytes)| format!("[{},{}]", row, bytes)).collect();
+    let z: Vec<String> = pairs
+        .iter()
+        .map(|(row, bytes)| format!("[{},{}]", row, bytes))
+        .collect();
     line.insert_str(line.len() - 1, &format!(",\"z\":[{}]", z.join(",")));
     line
 }

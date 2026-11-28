@@ -17,9 +17,12 @@ use std::sync::Arc;
 pub const SHOWN: usize = 3;
 // The word Duplicate already uses, so a kept copy and a duplicate are named by one rule.
 const KEEP_WORD: &str = "copy";
-pub const TRASH_REFUSED: &str = "the item already there could not be moved to Trash, so nothing was replaced";
-pub const HOLDS_SOURCE: &str = "the item already there holds the one being moved in, so it was not replaced";
-pub const LINKS_HERE: &str = "the incoming link points at the item already there, so it was not replaced";
+pub const TRASH_REFUSED: &str =
+    "the item already there could not be moved to Trash, so nothing was replaced";
+pub const HOLDS_SOURCE: &str =
+    "the item already there holds the one being moved in, so it was not replaced";
+pub const LINKS_HERE: &str =
+    "the incoming link points at the item already there, so it was not replaced";
 pub const NO_FREE_NAME: &str = "every copy name for this item is already taken";
 // copyfile's own word for a cancelled item, which is what the transfer counts a cancel by.
 pub(crate) const CANCELLED: &str = "cancelled";
@@ -86,8 +89,12 @@ impl Ask {
     // Sample input: {"c":"transfer","op":"copy","paths":["/home/gm/a.png"],"dest":"/home/gm/Pictures","collide":"replace","collideId":7}
     // Sample input: {"c":"transfer","op":"copy","paths":["/home/gm/trip"],"dest":"/home/gm/Pictures","collide":"merge","collideId":8,"inner":"keep"}
     pub fn parse(line: &str) -> Ask {
-        Ask { word: field_str(line, "collide"), id: field_usize(line, "collideId").unwrap_or(0),
-              inner: field_str(line, "inner"), fat: super::fatnames::Choice::parse(line) }
+        Ask {
+            word: field_str(line, "collide"),
+            id: field_usize(line, "collideId").unwrap_or(0),
+            inner: field_str(line, "inner"),
+            fat: super::fatnames::Choice::parse(line),
+        }
     }
 
     // The choice covers only the question this request names, asked about this same destination.
@@ -98,8 +105,15 @@ impl Ask {
         };
         let inner = self.inner.as_deref().map(Collide::from_word);
         let on_fat = super::fatnames::answered_on_fat(self.fat, dest);
-        Policy { choice: self.word.as_deref().map(Collide::from_word), inner, fat: self.fat, on_fat,
-                 seen: Arc::new(seen), twins: Arc::new(twins), ..Policy::default() }
+        Policy {
+            choice: self.word.as_deref().map(Collide::from_word),
+            inner,
+            fat: self.fat,
+            on_fat,
+            seen: Arc::new(seen),
+            twins: Arc::new(twins),
+            ..Policy::default()
+        }
     }
 
     fn answers(&self, question: &Question, dest: &Path) -> bool {
@@ -108,19 +122,41 @@ impl Ask {
 }
 
 // The selection a menu transfer runs on: the one its question captured, else the menu's live one.
-pub(crate) fn menu_sources(ops: &Ops, id: usize, dest: &str, collide: &Ask) -> Result<(Vec<Selected>, Option<Selected>), String> {
-    let captured = ops.question.as_ref().filter(|q| collide.answers(q, &flea::bytename::view(dest))).and_then(|q| q.menu.as_ref());
+pub(crate) fn menu_sources(
+    ops: &Ops,
+    id: usize,
+    dest: &str,
+    collide: &Ask,
+) -> Result<(Vec<Selected>, Option<Selected>), String> {
+    let captured = ops
+        .question
+        .as_ref()
+        .filter(|q| collide.answers(q, &flea::bytename::view(dest)))
+        .and_then(|q| q.menu.as_ref());
     if let Some(menu) = captured.filter(|menu| menu.id == id) {
         return Ok((menu.items.clone(), menu.destination.clone()));
     }
-    ops.menuactions.as_ref().ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
-        .and_then(|menu| Ok((menu.selection(id)?, menu.provider_destination(id, &flea::bytename::view(dest))?)))
+    ops.menuactions
+        .as_ref()
+        .ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
+        .and_then(|menu| {
+            Ok((
+                menu.selection(id)?,
+                menu.provider_destination(id, &flea::bytename::view(dest))?,
+            ))
+        })
 }
 
 // An expired selection captures nothing, so the question answers no collision and the transfer its own error.
 fn capture(ops: &Ops, id: usize, dest: &str) -> Option<MenuCapture> {
     let menu = ops.menuactions.as_ref()?;
-    Some(MenuCapture { id, items: menu.selection(id).ok()?, destination: menu.provider_destination(id, &flea::bytename::view(dest)).ok()? })
+    Some(MenuCapture {
+        id,
+        items: menu.selection(id).ok()?,
+        destination: menu
+            .provider_destination(id, &flea::bytename::view(dest))
+            .ok()?,
+    })
 }
 
 // No choice at all is today's transfer exactly; any choice also turns on the same-folder rule.
@@ -167,17 +203,31 @@ impl Policy {
 
     // The second card's answer as its own policy over the same question, so inner names keep the race story.
     pub(crate) fn inner(&self) -> Policy {
-        Policy { choice: self.inner, inner: None, fat: self.fat, on_fat: self.on_fat, seen: Arc::clone(&self.seen), twins: Arc::clone(&self.twins), batch: self.batch.clone(), held: OnceCell::new() }
+        Policy {
+            choice: self.inner,
+            inner: None,
+            fat: self.fat,
+            on_fat: self.on_fat,
+            seen: Arc::clone(&self.seen),
+            twins: Arc::clone(&self.twins),
+            batch: self.batch.clone(),
+            held: OnceCell::new(),
+        }
     }
 
     // The question listed this source and its name still holds the item it saw there, or it is a twin that Skip leaves, as the sweep counted, or whose earlier twin landed.
     pub(crate) fn covers(&self, src: &Path, dst: &Path) -> bool {
-        covers(&self.seen, src, dst) || (self.twins.contains(src) && (self.choice == Some(Collide::Skip) || dst.symlink_metadata().is_ok()))
+        covers(&self.seen, src, dst)
+            || (self.twins.contains(src)
+                && (self.choice == Some(Collide::Skip) || dst.symlink_metadata().is_ok()))
     }
 
     // Skip's test for the sweep beside the copy, which leaves out of the batch's total what place will leave in place.
     pub fn skipping(&self) -> Option<Skipping> {
-        (self.choice == Some(Collide::Skip)).then(|| Skipping { seen: Arc::clone(&self.seen), twins: Arc::clone(&self.twins) })
+        (self.choice == Some(Collide::Skip)).then(|| Skipping {
+            seen: Arc::clone(&self.seen),
+            twins: Arc::clone(&self.twins),
+        })
     }
 
     // here says the item already lives in dest; a name the question did not see is left to the exclusive create, which refuses it.
@@ -187,22 +237,38 @@ impl Policy {
             return Place::Skip;
         };
         let Some(choice) = self.choice else {
-            return if here { Place::Refuse(ALREADY_THERE.to_string()) } else { Place::Land { to: dst, replace: false } };
+            return if here {
+                Place::Refuse(ALREADY_THERE.to_string())
+            } else {
+                Place::Land {
+                    to: dst,
+                    replace: false,
+                }
+            };
         };
         if here {
             // A move onto itself changes nothing, and a copy into its own folder is a Duplicate.
             return if moving { Place::Skip } else { keep_both(dst) };
         }
         if !self.covers(src, &dst) {
-            return Place::Land { to: dst, replace: false };
+            return Place::Land {
+                to: dst,
+                replace: false,
+            };
         }
         match choice {
-            Collide::Refuse => Place::Land { to: dst, replace: false },
+            Collide::Refuse => Place::Land {
+                to: dst,
+                replace: false,
+            },
             Collide::Keep => keep_both(dst),
             Collide::Skip => Place::Skip,
             Collide::Replace => match self.guard(&dst, src) {
                 Some(reason) => Place::Refuse(reason.to_string()),
-                None => Place::Land { to: dst, replace: true },
+                None => Place::Land {
+                    to: dst,
+                    replace: true,
+                },
             },
             Collide::Merge => super::merge::land_unmerged(dst),
         }
@@ -211,7 +277,11 @@ impl Policy {
     // What a trash of dst would take with it: any source this batch names, or the item an incoming link resolves to.
     fn guard(&self, dst: &Path, src: &Path) -> Option<&'static str> {
         let there = resolved_parent(dst)?;
-        if self.held.get_or_init(|| held_sources(&self.batch)).contains(&there) {
+        if self
+            .held
+            .get_or_init(|| held_sources(&self.batch))
+            .contains(&there)
+        {
             return Some(HOLDS_SOURCE);
         }
         super::collidelink::links_into(src, &there).then_some(LINKS_HERE)
@@ -220,7 +290,9 @@ impl Policy {
 
 // The question listed this source and its name still holds the item the question saw there: the one test every choice waits on.
 pub(crate) fn covers(seen: &HashMap<PathBuf, ItemIdentity>, src: &Path, dst: &Path) -> bool {
-    seen.get(src).is_some_and(|seen| ItemIdentity::inspect(dst).is_ok_and(|current| seen.same_item(&current)))
+    seen.get(src).is_some_and(|seen| {
+        ItemIdentity::inspect(dst).is_ok_and(|current| seen.same_item(&current))
+    })
 }
 
 // What a Skip leaves in place, shared with the sweep's own thread so the first byte never waits on its lstat per name.
@@ -241,9 +313,15 @@ fn held_sources(batch: &[PathBuf]) -> HashSet<PathBuf> {
     // A selection shares a folder or a few, so each folder is resolved once rather than once per item.
     let mut folders: HashMap<&Path, Option<PathBuf>> = HashMap::new();
     for src in batch {
-        let (Some(parent), Some(name)) = (src.parent(), src.file_name()) else { continue };
-        let folder = folders.entry(parent).or_insert_with(|| parent.canonicalize().ok());
-        let Some(resolved) = folder.as_ref().map(|folder| folder.join(name)) else { continue };
+        let (Some(parent), Some(name)) = (src.parent(), src.file_name()) else {
+            continue;
+        };
+        let folder = folders
+            .entry(parent)
+            .or_insert_with(|| parent.canonicalize().ok());
+        let Some(resolved) = folder.as_ref().map(|folder| folder.join(name)) else {
+            continue;
+        };
         for ancestor in resolved.ancestors() {
             if !held.insert(ancestor.to_path_buf()) {
                 break;
@@ -255,7 +333,10 @@ fn held_sources(batch: &[PathBuf]) -> HashSet<PathBuf> {
 
 fn keep_both(dst: PathBuf) -> Place {
     match free_copy_path(&dst, KEEP_WORD) {
-        Some(free) => Place::Land { to: free, replace: false },
+        Some(free) => Place::Land {
+            to: free,
+            replace: false,
+        },
         None => Place::Refuse(NO_FREE_NAME.to_string()),
     }
 }
@@ -270,7 +351,13 @@ pub fn already_there(src: &Path, name: &str, dst: &Path, dest_real: &Path) -> bo
     already_there_in(src, name, dst, dest_real, &mut Parents::default())
 }
 
-pub(crate) fn already_there_in(src: &Path, name: &str, dst: &Path, dest_real: &Path, parents: &mut Parents) -> bool {
+pub(crate) fn already_there_in(
+    src: &Path,
+    name: &str,
+    dst: &Path,
+    dest_real: &Path,
+    parents: &mut Parents,
+) -> bool {
     let src_here = match src.parent() {
         Some(parent) => parents.resolve(parent).join(flea::bytename::view(name)),
         None => src.to_path_buf(),
@@ -280,12 +367,14 @@ pub(crate) fn already_there_in(src: &Path, name: &str, dst: &Path, dest_real: &P
 
 // The put-back gate without the restore, so a deferred batch marks now and restores at settle.
 pub(crate) fn put_back_vacant(dst: &Path, steps: &[Step], at: usize) -> bool {
-    matches!(dst.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) && steps.len() == at + 1
+    matches!(dst.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        && steps.len() == at + 1
 }
 
 // A cancel, bare or with the put-back that failed after it: either way the batch stops, and only the bare one is a skip.
 pub(crate) fn cancelled(msg: &str) -> bool {
-    msg.strip_prefix(CANCELLED).is_some_and(|rest| rest.is_empty() || rest.starts_with(STILL_IN_TRASH))
+    msg.strip_prefix(CANCELLED)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(STILL_IN_TRASH))
 }
 
 // A test's hold on the next question's thread, released once the requests that must come first are sent.
@@ -295,31 +384,70 @@ thread_local! {
 }
 
 // Measured 0.9 s for 100,000 local sources, a stall per network round trip on a mount, so the question runs beside the loop.
-pub(crate) fn ask_beside(ops: &mut Ops, id: usize, menu_id: usize, named: Vec<String>, dest: &str, fat: Option<super::fatnames::Choice>, (mime, icons): (&Arc<Db>, &Arc<Names>)) {
+pub(crate) fn ask_beside(
+    ops: &mut Ops,
+    id: usize,
+    menu_id: usize,
+    named: Vec<String>,
+    dest: &str,
+    fat: Option<super::fatnames::Choice>,
+    (mime, icons): (&Arc<Db>, &Arc<Names>),
+) {
     // Captured here and not on the thread, because the close that expires the live selection may be the very next request.
-    let menu = if menu_id == 0 { None } else { capture(ops, menu_id, dest) };
+    let menu = if menu_id == 0 {
+        None
+    } else {
+        capture(ops, menu_id, dest)
+    };
     let paths = match (&menu, menu_id) {
-        (Some(menu), _) => menu.items.iter().map(|item| item.path.exact_text().to_string()).collect(),
+        (Some(menu), _) => menu
+            .items
+            .iter()
+            .map(|item| item.path.exact_text().to_string())
+            .collect(),
         (None, 0) => named,
         (None, _) => Vec::new(),
     };
     ops.asked += 1;
-    let (turn, tx, dest, mime, icons) = (ops.asked, ops.tx.clone(), dest.to_string(), Arc::clone(mime), Arc::clone(icons));
+    let (turn, tx, dest, mime, icons) = (
+        ops.asked,
+        ops.tx.clone(),
+        dest.to_string(),
+        Arc::clone(mime),
+        Arc::clone(icons),
+    );
     #[cfg(test)]
     let hold = HOLD.with(|slot| slot.borrow_mut().take());
     std::thread::spawn(move || {
         #[cfg(test)]
-        if let Some(hold) = hold { let _ = hold.recv(); }
+        if let Some(hold) = hold {
+            let _ = hold.recv();
+        }
         // The FAT names answer comes before any collision is asked, so nothing is asked about a name that is about to change.
-        if let Some(line) = fat.is_none().then(|| super::fatnames::answer(id, &paths, &dest, &mime, &icons)).flatten() {
+        if let Some(line) = fat
+            .is_none()
+            .then(|| super::fatnames::answer(id, &paths, &dest, &mime, &icons))
+            .flatten()
+        {
             let _ = tx.send(OpMsg::Meta { line });
             return;
         }
         let (mut question, shown) = ask(id, &paths, &dest, fat);
         let mergeable = super::merge::mergeable(&paths, &dest);
         question.menu = menu;
-        let line = collisions_line(id, question.seen.len() + question.twins.len(), &shown, mergeable, &mime, &icons);
-        let _ = tx.send(OpMsg::Asked { turn, question, line });
+        let line = collisions_line(
+            id,
+            question.seen.len() + question.twins.len(),
+            &shown,
+            mergeable,
+            &mime,
+            &icons,
+        );
+        let _ = tx.send(OpMsg::Asked {
+            turn,
+            question,
+            line,
+        });
     });
 }
 
@@ -341,11 +469,11 @@ mod table;
 pub(crate) use table::{identity_in, Parents, Table};
 
 #[cfg(test)]
-#[path = "collide_tests.rs"]
-pub(crate) mod tests;
-#[cfg(test)]
 #[path = "collide_replace_tests.rs"]
 mod replace_tests;
 #[cfg(test)]
 #[path = "replacebatch_tests.rs"]
 mod replacebatch_tests;
+#[cfg(test)]
+#[path = "collide_tests.rs"]
+pub(crate) mod tests;

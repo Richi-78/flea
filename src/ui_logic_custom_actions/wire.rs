@@ -88,7 +88,11 @@ pub fn parse_listing(line: &str) -> Option<Listing> {
             selection: text(item, "selection"),
             script: item.get("script").and_then(Json::as_bool).unwrap_or(false),
             mime: match item.get("mime") {
-                Some(Json::Arr(globs)) => globs.iter().filter_map(Json::as_str).map(String::from).collect(),
+                Some(Json::Arr(globs)) => globs
+                    .iter()
+                    .filter_map(Json::as_str)
+                    .map(String::from)
+                    .collect(),
                 _ => Vec::new(),
             },
         })
@@ -224,7 +228,8 @@ pub const READ_KEY: &str = "actions.manifest.io";
 pub fn manifest_key(file: &str, error: &str) -> Option<(&'static str, Vec<String>)> {
     let filed = || vec![file.to_string()];
     let keyed = |key: &'static str| Some((key, filed()));
-    let syntax = |diagnostic: &str| Some((SYNTAX_KEY, vec![file.to_string(), diagnostic.to_string()]));
+    let syntax =
+        |diagnostic: &str| Some((SYNTAX_KEY, vec![file.to_string(), diagnostic.to_string()]));
     if let Some(field) = error
         .strip_suffix(" must be a nonempty string")
         .or_else(|| error.strip_suffix(" must be a nonempty string array"))

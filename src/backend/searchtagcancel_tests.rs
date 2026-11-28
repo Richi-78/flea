@@ -14,7 +14,10 @@ fn fixture(tag: &str, count: usize) -> (TestDir, Vec<Vec<u8>>) {
 
 fn mount_body(d: &TestDir, remote: bool) -> String {
     let kind = if remote { "nfs" } else { "ext4" };
-    format!("1 0 8:1 / / rw - ext4 /dev/a rw\n30 1 0:45 / {} rw - {kind} server:/share rw\n", d.path().display())
+    format!(
+        "1 0 8:1 / / rw - ext4 /dev/a rw\n30 1 0:45 / {} rw - {kind} server:/share rw\n",
+        d.path().display()
+    )
 }
 
 #[test]
@@ -50,7 +53,11 @@ fn search_tag_remote_worker_stops_before_the_next_path_and_chunk() {
     let (result, calls) = worker.join().unwrap();
     assert_eq!(hold.reads(), 1);
     assert_eq!(calls, 1, "only the first remote chunk reached the bound");
-    assert_eq!(result, vec![None; TAG_CHUNK * 2 + 1], "discard a read that returned after stop");
+    assert_eq!(
+        result,
+        vec![None; TAG_CHUNK * 2 + 1],
+        "discard a read that returned after stop"
+    );
 }
 
 #[test]
@@ -58,7 +65,9 @@ fn search_tag_reread_stops_before_the_next_path_and_preserves_cached_names() {
     for remote in [false, true] {
         let (d, rels) = fixture("tagrereadstop", 21);
         let mut index = Index::new();
-        for rel in &rels { assert!(index.push(OsStr::from_bytes(rel), false)); }
+        for rel in &rels {
+            assert!(index.push(OsStr::from_bytes(rel), false));
+        }
         let index = Arc::new(Mutex::new(index));
         let pass = Pass::new(rels.len(), Bound::new(d.path(), &mount_body(&d, remote)));
         *pass.names.lock().unwrap() = vec![Some(vec!["Old".to_string()]); rels.len()];
@@ -70,6 +79,11 @@ fn search_tag_reread_stops_before_the_next_path_and_preserves_cached_names() {
         hold.release();
         worker.join().unwrap();
         assert_eq!(hold.reads(), 1);
-        assert!(pass.names.lock().unwrap().iter().all(|names| *names == Some(vec!["Old".to_string()])));
+        assert!(pass
+            .names
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|names| *names == Some(vec!["Old".to_string()])));
     }
 }

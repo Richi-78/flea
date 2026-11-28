@@ -1,10 +1,10 @@
 // The thread that turns the columns' peek watch descriptor into events, and ends when its owner says so.
 use crate::backend::events::Event;
+use crate::backend::events::Sender;
 use crate::backend::inotifyburst::each_event;
 use crate::backend::watch::{classify_burst, BUF, COALESCE, IN_IGNORED, IN_UNMOUNT};
 use std::ffi::{c_int, c_void};
 use std::io;
-use crate::backend::events::Sender;
 
 // poll(2) struct pollfd, whose three fields are int, short, short in that order.
 #[repr(C)]
@@ -38,14 +38,31 @@ enum Wake {
 }
 
 fn wait(fd: c_int, stop: c_int, timeout_ms: c_int) -> Wake {
-    let mut fds = [PollFd { fd, events: POLLIN, revents: 0 }, PollFd { fd: stop, events: POLLIN, revents: 0 }];
+    let mut fds = [
+        PollFd {
+            fd,
+            events: POLLIN,
+            revents: 0,
+        },
+        PollFd {
+            fd: stop,
+            events: POLLIN,
+            revents: 0,
+        },
+    ];
     loop {
         let n = unsafe { poll(fds.as_mut_ptr(), POLL_BOTH, timeout_ms) };
         if n < 0 && io::Error::last_os_error().raw_os_error() == Some(EINTR) {
             continue;
         }
         // Anything but a quiet stop descriptor ends the pump, a failed poll included.
-        return if n == 0 { Wake::Timeout } else if n < 0 || fds[1].revents != 0 { Wake::Stop } else { Wake::Ready };
+        return if n == 0 {
+            Wake::Timeout
+        } else if n < 0 || fds[1].revents != 0 {
+            Wake::Stop
+        } else {
+            Wake::Ready
+        };
     }
 }
 
@@ -75,7 +92,10 @@ pub(crate) fn pump(fd: c_int, tx: Sender<Event>, stop: c_int) {
         // An unmounted or deleted column re-asks, so classify_burst's unmounted and vanished watches are named changed too.
         let (mut changed, unmounted, vanished) = classify_burst(burst);
         changed.extend(unmounted.into_iter().chain(vanished));
-        let events = changed.into_iter().map(Event::PeekChanged).chain(dropped_in(burst).into_iter().map(Event::PeekGone));
+        let events = changed
+            .into_iter()
+            .map(Event::PeekChanged)
+            .chain(dropped_in(burst).into_iter().map(Event::PeekGone));
         for event in events {
             if tx.send(event).is_err() {
                 return;
@@ -96,7 +116,12 @@ mod tests {
     #[test]
     fn a_burst_names_each_watch_the_kernel_dropped_once() {
         let mut buf = Vec::new();
-        for (wd, mask) in [(3i32, 0x100u32), (7, IN_IGNORED), (7, IN_IGNORED), (8, IN_UNMOUNT)] {
+        for (wd, mask) in [
+            (3i32, 0x100u32),
+            (7, IN_IGNORED),
+            (7, IN_IGNORED),
+            (8, IN_UNMOUNT),
+        ] {
             buf.extend_from_slice(&crate::backend::inotifyburst::event(wd, mask, &[]));
         }
         assert_eq!(dropped_in(&buf), vec![7, 8]);
@@ -119,7 +144,10 @@ mod tests {
         for (wd, mask) in burst {
             bytes.extend_from_slice(&crate::backend::inotifyburst::event(*wd, *mask, &[]));
         }
-        assert_eq!(unsafe { write(ends[1], bytes.as_ptr().cast(), bytes.len()) }, bytes.len() as isize);
+        assert_eq!(
+            unsafe { write(ends[1], bytes.as_ptr().cast(), bytes.len()) },
+            bytes.len() as isize
+        );
         unsafe { close(ends[1]) };
         let (tx, rx) = crate::backend::events::channel();
         pump(ends[0], tx, SKIPPED);
@@ -136,11 +164,17 @@ mod tests {
     // An unmounted column must re-ask and draw the truth, so its last changed line goes out before the watch is forgotten.
     #[test]
     fn an_unmounted_peeked_directory_sends_its_changed_line_before_it_is_forgotten() {
-        assert_eq!(events_for(&[(7, IN_UNMOUNT), (7, IN_IGNORED)]), vec![("changed", 7), ("gone", 7)]);
+        assert_eq!(
+            events_for(&[(7, IN_UNMOUNT), (7, IN_IGNORED)]),
+            vec![("changed", 7), ("gone", 7)]
+        );
     }
 
     #[test]
     fn a_deleted_peeked_directory_sends_its_changed_line_before_it_is_forgotten() {
-        assert_eq!(events_for(&[(7, IN_DELETE_SELF_BITS), (7, IN_IGNORED)]), vec![("changed", 7), ("gone", 7)]);
+        assert_eq!(
+            events_for(&[(7, IN_DELETE_SELF_BITS), (7, IN_IGNORED)]),
+            vec![("changed", 7), ("gone", 7)]
+        );
     }
 }

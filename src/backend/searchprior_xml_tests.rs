@@ -9,24 +9,39 @@ fn reject_after_bookmark(fragments: &[&str]) {
             format!("<xbel>{bookmark}<info>{fragment}</info></xbel>"),
             format!("<xbel>{bookmark}</xbel>{fragment}"),
         ] {
-            if xbel(&xml).is_some() { accepted.push(xml); }
+            if xbel(&xml).is_some() {
+                accepted.push(xml);
+            }
         }
     }
-    assert!(accepted.is_empty(), "malformed XML retained earlier priors: {accepted:?}");
+    assert!(
+        accepted.is_empty(),
+        "malformed XML retained earlier priors: {accepted:?}"
+    );
 }
 
 #[test]
 fn searchprior_fix2_processing_instructions_reject_invalid_targets_and_characters() {
     reject_after_bookmark(&[
-        "<??>", "<?1bad?>", "<?-bad?>", "<?.bad?>", "<?target!?>",
-        "<?target \u{0}?>", "<?target \u{ffff}?>", "<?xml version='1.0'?>", "<?XML?>",
+        "<??>",
+        "<?1bad?>",
+        "<?-bad?>",
+        "<?.bad?>",
+        "<?target!?>",
+        "<?target \u{0}?>",
+        "<?target \u{ffff}?>",
+        "<?xml version='1.0'?>",
+        "<?XML?>",
     ]);
 }
 
 #[test]
 fn searchprior_fix2_cdata_rejects_invalid_xml_characters() {
     reject_after_bookmark(&[
-        "<![CDATA[\u{0}]]>", "<![CDATA[\u{b}]]>", "<![CDATA[\u{fffe}]]>", "<![CDATA[\u{ffff}]]>",
+        "<![CDATA[\u{0}]]>",
+        "<![CDATA[\u{b}]]>",
+        "<![CDATA[\u{fffe}]]>",
+        "<![CDATA[\u{ffff}]]>",
     ]);
 }
 
@@ -43,12 +58,21 @@ fn searchprior_fix2_comments_reject_invalid_characters_and_endings() {
 #[test]
 fn searchprior_fix2_declarations_whitespace_and_character_references_are_validated() {
     for prefix in [
-        "<?xml?>", "<?XML version='1.0'?>", " <?xml version='1.0'?>",
-        "<?xml encoding='UTF-8'?>", "<?xml version='1.0' unknown='value'?>",
+        "<?xml?>",
+        "<?XML version='1.0'?>",
+        " <?xml version='1.0'?>",
+        "<?xml encoding='UTF-8'?>",
+        "<?xml version='1.0' unknown='value'?>",
         "<?xml version='1.0' standalone='yes' encoding='UTF-8'?>",
         "<?xml version='1.0' standalone='maybe'?>",
     ] {
-        assert!(xbel(&format!("{prefix}<xbel><bookmark href='file:///work/real'/></xbel>")).is_none(), "{prefix:?}");
+        assert!(
+            xbel(&format!(
+                "{prefix}<xbel><bookmark href='file:///work/real'/></xbel>"
+            ))
+            .is_none(),
+            "{prefix:?}"
+        );
     }
     reject_after_bookmark(&["<info\u{a0}id='bad'/>", "&#x+20;", "&#+32;"]);
 }
@@ -57,7 +81,10 @@ fn searchprior_fix2_declarations_whitespace_and_character_references_are_validat
 fn searchprior_fix2_corruption_after_the_record_cap_still_drops_the_provider() {
     let bookmarks = "<bookmark href='file:///work/real'/>".repeat(RECORDS);
     for fragment in ["<??>", "<![CDATA[\u{0}]]>", "]]>"] {
-        assert!(xbel(&format!("<xbel>{bookmarks}{fragment}</xbel>")).is_none(), "{fragment:?}");
+        assert!(
+            xbel(&format!("<xbel>{bookmarks}{fragment}</xbel>")).is_none(),
+            "{fragment:?}"
+        );
     }
 }
 

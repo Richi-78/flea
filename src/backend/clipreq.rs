@@ -7,7 +7,8 @@ static SETS: std::sync::OnceLock<SetQueue> = std::sync::OnceLock::new();
 
 // Validated before any spawn: a bad op or path answers rather than owning.
 pub fn request_set(replies: Sender<OpMsg>, op: String, paths: Vec<String>) {
-    SETS.get_or_init(SetQueue::new).start(replies, move || own::spawn_owner(&op, &paths));
+    SETS.get_or_init(SetQueue::new)
+        .start(replies, move || own::spawn_owner(&op, &paths));
 }
 
 struct SetWork {
@@ -26,10 +27,15 @@ impl SetQueue {
         let (tx, rx) = std::sync::mpsc::channel::<SetWork>();
         std::thread::spawn(move || {
             for work in rx {
-                let line = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work.start)) {
+                let line = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(work.start))
+                {
                     Ok(line) => line,
                     Err(_) => {
-                        let error = if work.op == "set" { "the clipboard owner start panicked" } else { "the clipboard clear start panicked" };
+                        let error = if work.op == "set" {
+                            "the clipboard owner start panicked"
+                        } else {
+                            "the clipboard clear start panicked"
+                        };
                         mutation_failure(work.op, error)
                     }
                 };
@@ -39,7 +45,11 @@ impl SetQueue {
         Self { sets: tx }
     }
 
-    fn start(&self, replies: Sender<OpMsg>, start: impl FnOnce() -> Result<String, String> + Send + 'static) {
+    fn start(
+        &self,
+        replies: Sender<OpMsg>,
+        start: impl FnOnce() -> Result<String, String> + Send + 'static,
+    ) {
         self.enqueue(replies, "set", move || match start() {
             Ok(token) => reply::reply_set(Ok(token.as_str())),
             Err(e) => reply::reply_set(Err(e.as_str())),
@@ -50,8 +60,17 @@ impl SetQueue {
         self.enqueue(replies, "clear", clear);
     }
 
-    fn enqueue(&self, replies: Sender<OpMsg>, op: &'static str, start: impl FnOnce() -> String + Send + 'static) {
-        if let Err(error) = self.sets.send(SetWork { replies, start: Box::new(start), op }) {
+    fn enqueue(
+        &self,
+        replies: Sender<OpMsg>,
+        op: &'static str,
+        start: impl FnOnce() -> String + Send + 'static,
+    ) {
+        if let Err(error) = self.sets.send(SetWork {
+            replies,
+            start: Box::new(start),
+            op,
+        }) {
             let line = mutation_failure(op, &format!("the clipboard {} worker stopped", op));
             let _ = error.0.replies.send(OpMsg::Meta { line });
         }
@@ -75,7 +94,8 @@ pub fn request_get(replies: Sender<OpMsg>) {
 
 // Either clear form can block on a foreign owner, so it waits in the mutation queue off the loop.
 pub fn request_clear(replies: Sender<OpMsg>, token: String, cut: Vec<String>) {
-    SETS.get_or_init(SetQueue::new).clear(replies, move || clear_line(&token, &cut, None));
+    SETS.get_or_init(SetQueue::new)
+        .clear(replies, move || clear_line(&token, &cut, None));
 }
 
 // The socket is None in production, the session's display; a test names the fake compositor's.
@@ -92,7 +112,10 @@ fn clear_line(token: &str, cut: &[String], socket: Option<&std::path::Path>) -> 
     }
 }
 
-pub(crate) fn clear_token_line(token: &str, clear: impl FnOnce(&str) -> Result<bool, String>) -> String {
+pub(crate) fn clear_token_line(
+    token: &str,
+    clear: impl FnOnce(&str) -> Result<bool, String>,
+) -> String {
     if own::withdraw(token) {
         return reply::reply_clear(Ok(true));
     }
@@ -111,7 +134,11 @@ fn beside(replies: Sender<OpMsg>, work: impl FnOnce() -> String + Send + 'static
 
 // Idempotent: the first starts the watcher's one thread, later ones answer nothing.
 // The socket is None in production, the session's display; a test names the fake compositor's.
-pub fn request_watch(replies: Sender<OpMsg>, watching: &mut bool, socket: Option<std::path::PathBuf>) {
+pub fn request_watch(
+    replies: Sender<OpMsg>,
+    watching: &mut bool,
+    socket: Option<std::path::PathBuf>,
+) {
     if *watching {
         return;
     }
@@ -128,21 +155,32 @@ mod tests {
     fn mutation_wrappers_use_one_queue_and_refuse_bad_input() {
         // A captured queue pins both wrappers without starting an owner or sharing it with another test.
         let (sets, pending) = std::sync::mpsc::channel();
-        assert!(SETS.set(SetQueue { sets }).is_ok(), "only this test may use the static mutation queue");
+        assert!(
+            SETS.set(SetQueue { sets }).is_ok(),
+            "only this test may use the static mutation queue"
+        );
         for (op, path) in [("move", "/tmp/a"), ("copy", "relative/a")] {
             let (tx, _rx) = std::sync::mpsc::channel();
             request_set(tx, op.into(), vec![path.into()]);
-            let work = pending.try_recv().expect("request_set must enqueue on the static mutation queue");
+            let work = pending
+                .try_recv()
+                .expect("request_set must enqueue on the static mutation queue");
             assert_eq!(work.op, "set");
             let line = (work.start)();
             assert_eq!(field_str(&line, "t").as_deref(), Some("clip"));
             assert_eq!(field_str(&line, "op").as_deref(), Some("set"));
             assert!(line.contains(r#""ok":false"#));
-            assert!(line.contains(if op == "move" { "the clipboard operation must be copy or cut" } else { "absolute" }));
+            assert!(line.contains(if op == "move" {
+                "the clipboard operation must be copy or cut"
+            } else {
+                "absolute"
+            }));
         }
         let (tx, _rx) = std::sync::mpsc::channel();
         request_clear(tx, String::new(), Vec::new());
-        let work = pending.try_recv().expect("request_clear must enqueue on the same static mutation queue");
+        let work = pending
+            .try_recv()
+            .expect("request_clear must enqueue on the same static mutation queue");
         assert_eq!(work.op, "clear");
         let line = (work.start)();
         assert_eq!(field_str(&line, "op").as_deref(), Some("clear"));
@@ -153,9 +191,18 @@ mod tests {
     fn a_foreign_token_uses_the_verified_clear_result() {
         const TOKEN: &str = "cb1acb1acb1acb1acb1acb1acb1acb1a";
         for (result, expected) in [
-            (Ok(true), r#"{"t":"clip","op":"clear","ok":true,"cleared":true}"#),
-            (Ok(false), r#"{"t":"clip","op":"clear","ok":true,"cleared":false}"#),
-            (Err("foreign owner refused".to_string()), r#"{"t":"clip","op":"clear","ok":false,"error":"foreign owner refused"}"#),
+            (
+                Ok(true),
+                r#"{"t":"clip","op":"clear","ok":true,"cleared":true}"#,
+            ),
+            (
+                Ok(false),
+                r#"{"t":"clip","op":"clear","ok":true,"cleared":false}"#,
+            ),
+            (
+                Err("foreign owner refused".to_string()),
+                r#"{"t":"clip","op":"clear","ok":false,"error":"foreign owner refused"}"#,
+            ),
         ] {
             let called = std::cell::Cell::new(false);
             let line = clear_token_line(TOKEN, |token| {
@@ -163,7 +210,10 @@ mod tests {
                 called.set(true);
                 result
             });
-            assert!(called.get(), "an unowned token must reach the verified selection clear");
+            assert!(
+                called.get(),
+                "an unowned token must reach the verified selection clear"
+            );
             assert_eq!(line, expected);
         }
     }
@@ -174,7 +224,11 @@ mod tests {
         assert_eq!(field_str(&line, "t").as_deref(), Some("clip"));
         assert!(line.contains(r#""ok":false"#));
         let line = reply::reply_get(Ok(&control::OfferFiles {
-            op: "cut".into(), paths: vec!["/a".into()], token: "t".into(), skipped: 1, owner_pid: None,
+            op: "cut".into(),
+            paths: vec!["/a".into()],
+            token: "t".into(),
+            skipped: 1,
+            owner_pid: None,
         }));
         assert_eq!(field_str(&line, "clip").as_deref(), Some("cut"));
         assert_eq!(field_usize(&line, "skipped"), Some(1));

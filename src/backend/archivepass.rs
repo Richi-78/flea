@@ -1,6 +1,8 @@
 // A 7z password travels on the child's stdin and never in argv: only a compress carries a bare `-p`.
 use crate::backend::archive::{Formats, Reader, STORE_LINKS, ZIP_TYPE};
-use crate::backend::archivework::{cancel_failure, failure_message, spawn_stderr_reader, Work, SANDBOX_MISSING};
+use crate::backend::archivework::{
+    cancel_failure, failure_message, spawn_stderr_reader, Work, SANDBOX_MISSING,
+};
 use crate::backend::opsreq::op_err;
 use crate::backend::sandbox;
 use crate::error::{from_io, FleaError};
@@ -31,9 +33,21 @@ const PW_POLL: Duration = Duration::from_millis(50);
 pub const NO_PASSWORD_READER: &str = "only an archive that 7-Zip reads can take a password";
 
 // A compress prompts on stdin only when -p is bare, so the secret never rides argv.
-pub fn compress_argv(format: &str, staged: &Path, parent: &Path, names: &[String], encrypt_names: bool) -> Vec<String> {
-    let mut argv = vec!["7z".to_string(), "a".to_string(), PASSWORD_PROMPT.to_string(), "-bd".to_string(),
-                        "-spd".to_string(), STORE_LINKS.to_string()];
+pub fn compress_argv(
+    format: &str,
+    staged: &Path,
+    parent: &Path,
+    names: &[String],
+    encrypt_names: bool,
+) -> Vec<String> {
+    let mut argv = vec![
+        "7z".to_string(),
+        "a".to_string(),
+        PASSWORD_PROMPT.to_string(),
+        "-bd".to_string(),
+        "-spd".to_string(),
+        STORE_LINKS.to_string(),
+    ];
     if format == "zip" {
         argv.extend([ZIP_TYPE.to_string(), ZIP_AES.to_string()]);
     } else if encrypt_names {
@@ -65,7 +79,11 @@ pub fn extract_argv(formats: &Formats, archive: &Path, staged: &Path) -> Option<
 }
 
 // A failed extract's code; 7z exits 2 on a non-archive too, so wrong-password needs `guarded` to prove a password.
-pub fn extract_verdict(code: Option<i32>, with_password: bool, guarded: impl FnOnce() -> Option<bool>) -> Option<&'static str> {
+pub fn extract_verdict(
+    code: Option<i32>,
+    with_password: bool,
+    guarded: impl FnOnce() -> Option<bool>,
+) -> Option<&'static str> {
     match (code, with_password) {
         (Some(WRONG_PASSWORD_CODE), true) => (guarded() == Some(true)).then_some(WRONG_PASSWORD),
         (Some(NEEDS_PASSWORD_CODE), false) => Some(ENCRYPTED),
@@ -108,9 +126,17 @@ pub fn answer_prompt(child: &mut Child, secret: &str) -> std::io::Result<()> {
 }
 
 // 7z reads one stdin line, so a line break would lock the archive with only the text before it.
-pub(crate) fn refuse_line_break(what: &str, archive: &str, secret: Option<&str>) -> Result<(), FleaError> {
+pub(crate) fn refuse_line_break(
+    what: &str,
+    archive: &str,
+    secret: Option<&str>,
+) -> Result<(), FleaError> {
     if secret.is_some_and(|s| s.contains(['\n', '\r'])) {
-        return Err(op_err(what, archive, &format!("the password for {archive} cannot hold a line break")));
+        return Err(op_err(
+            what,
+            archive,
+            &format!("the password for {archive} cannot hold a line break"),
+        ));
     }
     Ok(())
 }
@@ -146,7 +172,11 @@ fn run_with(
     let mut full = sandbox::wrap_archive(&inner, read_only, &work.dir);
     sandbox::add_status(&mut full, inner.len());
     let mut jailed = crate::backend::jail::spawn_jailed(&full, |cmd| {
-        cmd.stdin(if secret.is_some() { Stdio::piped() } else { Stdio::null() });
+        cmd.stdin(if secret.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
         cmd.stdout(Stdio::null());
         cmd.stderr(Stdio::piped());
     })
@@ -166,7 +196,10 @@ fn run_with(
                 if status.success() {
                     return Ok(None);
                 }
-                return Ok(Some(SevenFailure { code: status.code(), message: failure_message(what, &status, &text) }));
+                return Ok(Some(SevenFailure {
+                    code: status.code(),
+                    message: failure_message(what, &status, &text),
+                }));
             }
             Ok(None) => std::thread::sleep(PW_POLL),
             Err(e) => {

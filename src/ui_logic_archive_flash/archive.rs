@@ -1,11 +1,20 @@
 //! Which rows get an Extract and what a new archive is called; the backend sends no is-archive flag, so this is the mechanism.
 
 // Longest form first, so ".tar.gz" matches before ".gz"; .rar is read here and never offered to write.
-pub const EXTENSIONS: [&str; 9] =
-    [".tar.zst", ".tar.bz2", ".tar.gz", ".tar.xz", ".tgz", ".tar", ".zip", ".7z", ".rar"];
+pub const EXTENSIONS: [&str; 9] = [
+    ".tar.zst", ".tar.bz2", ".tar.gz", ".tar.xz", ".tgz", ".tar", ".zip", ".7z", ".rar",
+];
 // The widened tail of EXTENSIONS, which 7z reads; tar and the zip class keep their own rules.
-pub const SEVEN_TAILS: [&str; 8] =
-    [".appimage", ".cpio", ".cab", ".jar", ".apk", ".rpm", ".deb", ".iso"];
+pub const SEVEN_TAILS: [&str; 8] = [
+    ".appimage",
+    ".cpio",
+    ".cab",
+    ".jar",
+    ".apk",
+    ".rpm",
+    ".deb",
+    ".iso",
+];
 // A disk image lists in the archive preview and is never extracted.
 pub const LIST_ONLY: [&str; 1] = [".iso"];
 // The board's chip order, 7z first, whatever order the backend reports its formats in.
@@ -14,7 +23,10 @@ pub const BOARD_ORDER: [&str; 2] = ["7z", "zip"];
 // Sample input: "backup.tar.gz" reads true and unpacks under "backup"; "notes.txt" reads false.
 pub fn is_archive(name: &str) -> bool {
     let lower = name.to_lowercase();
-    EXTENSIONS.iter().chain(SEVEN_TAILS.iter()).any(|ext| lower.len() > ext.len() && lower.ends_with(ext))
+    EXTENSIONS
+        .iter()
+        .chain(SEVEN_TAILS.iter())
+        .any(|ext| lower.len() > ext.len() && lower.ends_with(ext))
 }
 
 // Sample input: "photos.zip" unpacks into "photos"; "plain" is its own directory name.
@@ -49,7 +61,11 @@ pub fn archive_stem(names: &[&str], parent_leaf: &str) -> String {
     if names.len() == 1 {
         return strip_extension(names[0]);
     }
-    if parent_leaf.is_empty() { "archive".into() } else { parent_leaf.into() }
+    if parent_leaf.is_empty() {
+        "archive".into()
+    } else {
+        parent_leaf.into()
+    }
 }
 
 pub fn strip_extension(name: &str) -> String {
@@ -97,9 +113,16 @@ pub fn can_extract(name: &str, caps: Caps) -> bool {
 
 // Sample input: "7z" is offered first even when the backend reports "zip" first.
 pub fn board_formats(reported: &[&str]) -> Vec<String> {
-    let offered: Vec<String> =
-        BOARD_ORDER.iter().filter(|f| reported.contains(f)).map(|f| (*f).to_string()).collect();
-    if offered.is_empty() { vec!["7z".into()] } else { offered }
+    let offered: Vec<String> = BOARD_ORDER
+        .iter()
+        .filter(|f| reported.contains(f))
+        .map(|f| (*f).to_string())
+        .collect();
+    if offered.is_empty() {
+        vec!["7z".into()]
+    } else {
+        offered
+    }
 }
 
 // The backend's two password codes, matched exactly the way "cancelled" routes, never as sentences.

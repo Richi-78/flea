@@ -29,7 +29,11 @@ impl Gate {
 
     // Fills the batch's reservation; an id with none gives the entry back, to be held like any other.
     pub(crate) fn fill(&mut self, id: usize, entry: Entry) -> Option<Entry> {
-        match self.queue.iter_mut().find(|slot| matches!(slot, Slot::Reserved(held) if *held == id)) {
+        match self
+            .queue
+            .iter_mut()
+            .find(|slot| matches!(slot, Slot::Reserved(held) if *held == id))
+        {
             Some(slot) => {
                 *slot = Slot::Ready(entry);
                 None
@@ -40,13 +44,35 @@ impl Gate {
 
     // A quit whose drain ran out keeps every ready entry, oldest first, and drops the places nothing will fill now.
     pub(crate) fn release(&mut self) -> Vec<Entry> {
-        self.queue.drain(..).filter_map(|slot| if let Slot::Ready(entry) = slot { Some(entry) } else { None }).collect()
+        self.queue
+            .drain(..)
+            .filter_map(|slot| {
+                if let Slot::Ready(entry) = slot {
+                    Some(entry)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     // Every ready entry ahead of the first open reservation, oldest first.
     pub(crate) fn flush(&mut self) -> Vec<Entry> {
-        let open = self.queue.iter().position(|slot| matches!(slot, Slot::Reserved(_))).unwrap_or(self.queue.len());
-        self.queue.drain(..open).filter_map(|slot| if let Slot::Ready(entry) = slot { Some(entry) } else { None }).collect()
+        let open = self
+            .queue
+            .iter()
+            .position(|slot| matches!(slot, Slot::Reserved(_)))
+            .unwrap_or(self.queue.len());
+        self.queue
+            .drain(..open)
+            .filter_map(|slot| {
+                if let Slot::Ready(entry) = slot {
+                    Some(entry)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 }
 
@@ -55,7 +81,10 @@ mod tests {
     use super::*;
 
     fn entry(op: &str) -> Entry {
-        Entry { op: op.to_string(), steps: Vec::new() }
+        Entry {
+            op: op.to_string(),
+            steps: Vec::new(),
+        }
     }
 
     fn ops(list: Vec<Entry>) -> Vec<String> {
@@ -74,10 +103,16 @@ mod tests {
         let mut gate = Gate::default();
         gate.reserve(1);
         assert!(gate.hold(entry("rename")).is_none());
-        assert!(gate.flush().is_empty(), "the open reservation holds everything behind it");
+        assert!(
+            gate.flush().is_empty(),
+            "the open reservation holds everything behind it"
+        );
         assert!(gate.fill(1, entry("trash")).is_none());
         assert_eq!(ops(gate.flush()), ["trash", "rename"]);
-        assert!(gate.hold(entry("later")).is_some(), "the gate is closed again once it drained");
+        assert!(
+            gate.hold(entry("later")).is_some(),
+            "the gate is closed again once it drained"
+        );
     }
 
     #[test]
@@ -99,12 +134,18 @@ mod tests {
         gate.reserve(2);
         assert!(gate.hold(entry("mkdir")).is_none());
         assert_eq!(ops(gate.release()), ["rename", "mkdir"]);
-        assert!(gate.hold(entry("later")).is_some(), "nothing is left to wait behind");
+        assert!(
+            gate.hold(entry("later")).is_some(),
+            "nothing is left to wait behind"
+        );
     }
 
     #[test]
     fn a_fill_with_no_reservation_gives_the_entry_back() {
         let mut gate = Gate::default();
-        assert_eq!(gate.fill(7, entry("x")).map(|e| e.op), Some("x".to_string()));
+        assert_eq!(
+            gate.fill(7, entry("x")).map(|e| e.op),
+            Some("x".to_string())
+        );
     }
 }

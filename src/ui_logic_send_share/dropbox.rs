@@ -19,10 +19,18 @@ pub struct Status {
 
 pub fn account(raw: &str, error: &str) -> Account {
     if !error.is_empty() {
-        return Account { path: String::new(), reason: error.into(), code: "readFailed".into() };
+        return Account {
+            path: String::new(),
+            reason: error.into(),
+            code: "readFailed".into(),
+        };
     }
     if raw.is_empty() {
-        return Account { path: String::new(), reason: "Dropbox is signed out".into(), code: "signedOut".into() };
+        return Account {
+            path: String::new(),
+            reason: "Dropbox is signed out".into(),
+            code: "signedOut".into(),
+        };
     }
     let data = match jsondoc::parse(raw) {
         Ok(data) => data,
@@ -39,20 +47,36 @@ pub fn account(raw: &str, error: &str) -> Account {
         match value.get("path").and_then(Json::as_str) {
             Some(path) if valid_root(path.trim_end_matches('/')) => {
                 let path = path.trim_end_matches('/').to_string();
-                return Account { path, reason: String::new(), code: String::new() };
+                return Account {
+                    path,
+                    reason: String::new(),
+                    code: String::new(),
+                };
             }
             _ => return invalid_folder(),
         }
     }
-    Account { path: String::new(), reason: "Dropbox is signed out".into(), code: "signedOut".into() }
+    Account {
+        path: String::new(),
+        reason: "Dropbox is signed out".into(),
+        code: "signedOut".into(),
+    }
 }
 
 fn invalid_account() -> Account {
-    Account { path: String::new(), reason: "Dropbox account details could not be read".into(), code: "invalid".into() }
+    Account {
+        path: String::new(),
+        reason: "Dropbox account details could not be read".into(),
+        code: "invalid".into(),
+    }
 }
 
 fn invalid_folder() -> Account {
-    Account { path: String::new(), reason: "The Dropbox folder could not be found".into(), code: "invalid".into() }
+    Account {
+        path: String::new(),
+        reason: "The Dropbox folder could not be found".into(),
+        code: "invalid".into(),
+    }
 }
 
 // An account root is absolute and never the filesystem root; anything else refuses the account.
@@ -74,15 +98,34 @@ pub fn status(output: &str, exit_code: i32, error: &str) -> Status {
     let text = output.trim();
     let detail = error.trim();
     if exit_code != 0 {
-        let reason = if !detail.is_empty() { detail } else if !text.is_empty() { text } else { "Dropbox could not be checked" };
-        return Status { reason: reason.into(), code: "statusFailed".into() };
+        let reason = if !detail.is_empty() {
+            detail
+        } else if !text.is_empty() {
+            text
+        } else {
+            "Dropbox could not be checked"
+        };
+        return Status {
+            reason: reason.into(),
+            code: "statusFailed".into(),
+        };
     }
     if text.is_empty() {
-        let reason = if !detail.is_empty() { detail } else { "Dropbox did not report its status" };
-        return Status { reason: reason.into(), code: "statusFailed".into() };
+        let reason = if !detail.is_empty() {
+            detail
+        } else {
+            "Dropbox did not report its status"
+        };
+        return Status {
+            reason: reason.into(),
+            code: "statusFailed".into(),
+        };
     }
     if !detail.is_empty() {
-        return Status { reason: detail.into(), code: "statusFailed".into() };
+        return Status {
+            reason: detail.into(),
+            code: "statusFailed".into(),
+        };
     }
     let lower = text.to_lowercase();
     if lower.contains("not running")
@@ -92,9 +135,15 @@ pub fn status(output: &str, exit_code: i32, error: &str) -> Status {
         || text == "Dropbox isn't responding!"
         || text == "Dropbox daemon stopped."
     {
-        return Status { reason: text.into(), code: "notRunning".into() };
+        return Status {
+            reason: text.into(),
+            code: "notRunning".into(),
+        };
     }
-    Status { reason: String::new(), code: String::new() }
+    Status {
+        reason: String::new(),
+        code: String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -107,7 +156,10 @@ mod tests {
         assert_eq!(account("", "").code, "signedOut");
         assert_eq!(account("", "Permission denied").reason, "Permission denied");
         assert_eq!(account("", "Permission denied").code, "readFailed");
-        assert_eq!(account("{", "").reason, "Dropbox account details could not be read");
+        assert_eq!(
+            account("{", "").reason,
+            "Dropbox account details could not be read"
+        );
         assert_eq!(account("{", "").code, "invalid");
         assert_eq!(account("[]", "").code, "invalid");
         assert_eq!(account("{}", "").code, "signedOut");
@@ -115,22 +167,36 @@ mod tests {
 
     #[test]
     fn personal_precedes_business_and_bad_paths_refuse() {
-        let both = r#"{"personal":{"path":"/custom/personal/"},"business":{"path":"/custom/business"}}"#;
+        let both =
+            r#"{"personal":{"path":"/custom/personal/"},"business":{"path":"/custom/business"}}"#;
         assert_eq!(account(both, "").path, "/custom/personal");
         assert_eq!(account(both, "").code, "");
         let business = r#"{"business":{"path":"/custom/business"}}"#;
         assert_eq!(account(business, "").path, "/custom/business");
         assert_eq!(account(r#"{"personal":{"path":"relative"}}"#, "").path, "");
-        assert_eq!(account(r#"{"personal":{"path":"relative"}}"#, "").code, "invalid");
-        assert_eq!(account(r#"{"personal":{},"business":{"path":"/other"}}"#, "").path, "");
-        assert_eq!(account(r#"{"personal":{"path":"//"}}"#, "").code, "invalid", "a slash-only root is the filesystem root");
+        assert_eq!(
+            account(r#"{"personal":{"path":"relative"}}"#, "").code,
+            "invalid"
+        );
+        assert_eq!(
+            account(r#"{"personal":{},"business":{"path":"/other"}}"#, "").path,
+            ""
+        );
+        assert_eq!(
+            account(r#"{"personal":{"path":"//"}}"#, "").code,
+            "invalid",
+            "a slash-only root is the filesystem root"
+        );
     }
 
     #[test]
     fn membership_is_a_root_or_a_child_and_never_a_sibling() {
         assert!(contains("/custom/Dropbox", "/custom/Dropbox"));
         assert!(contains("/custom/Dropbox", "/custom/Dropbox/file.txt"));
-        assert!(contains("/custom/Dropbox", "/custom/Dropbox/nested/file.txt"));
+        assert!(contains(
+            "/custom/Dropbox",
+            "/custom/Dropbox/nested/file.txt"
+        ));
         assert!(!contains("/custom/Dropbox", "/custom/Dropbox-old/file.txt"));
         assert!(!contains("/custom/Dropbox", "/custom"));
         assert!(!contains("", "/custom/file.txt"));
@@ -145,20 +211,41 @@ mod tests {
         assert_eq!(status("Up to date", 0, "").code, "");
         assert_eq!(status("Idle", 0, "").reason, "");
         assert_eq!(status("Idle", 0, "").code, "");
-        assert_eq!(status("Dropbox isn't running!", 0, "").reason, "Dropbox isn't running!");
+        assert_eq!(
+            status("Dropbox isn't running!", 0, "").reason,
+            "Dropbox isn't running!"
+        );
         assert_eq!(status("Dropbox isn't running!", 0, "").code, "notRunning");
-        assert_eq!(status("Dropbox isn't responding!", 0, "").reason, "Dropbox isn't responding!");
-        assert_eq!(status("Dropbox isn't responding!", 0, "").code, "notRunning");
-        assert_eq!(status("Dropbox daemon stopped.", 0, "").reason, "Dropbox daemon stopped.");
+        assert_eq!(
+            status("Dropbox isn't responding!", 0, "").reason,
+            "Dropbox isn't responding!"
+        );
+        assert_eq!(
+            status("Dropbox isn't responding!", 0, "").code,
+            "notRunning"
+        );
+        assert_eq!(
+            status("Dropbox daemon stopped.", 0, "").reason,
+            "Dropbox daemon stopped."
+        );
         assert_eq!(status("Dropbox daemon stopped.", 0, "").code, "notRunning");
         assert_eq!(
             status("Couldn't get status: daemon isn't responding", 0, "").reason,
             "Couldn't get status: daemon isn't responding"
         );
-        assert_eq!(status("Couldn't get status: daemon isn't responding", 0, "").code, "notRunning");
-        assert_eq!(status("", 0, "").reason, "Dropbox did not report its status");
+        assert_eq!(
+            status("Couldn't get status: daemon isn't responding", 0, "").code,
+            "notRunning"
+        );
+        assert_eq!(
+            status("", 0, "").reason,
+            "Dropbox did not report its status"
+        );
         assert_eq!(status("", 0, "").code, "statusFailed");
-        assert_eq!(status("", 1, "Permission denied").reason, "Permission denied");
+        assert_eq!(
+            status("", 1, "Permission denied").reason,
+            "Permission denied"
+        );
         assert_eq!(status("", 1, "Permission denied").code, "statusFailed");
         assert_eq!(status("Up to date", 0, "warning").code, "statusFailed");
     }

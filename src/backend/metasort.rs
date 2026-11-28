@@ -9,18 +9,41 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 // A size sort walks folders under one shared deadline and returns those sizes in final row order.
-pub fn sort_by_stat(l: &mut Listing, base: &Path, by: SortBy, desc: bool, hidden_last: bool) -> (f64, f64, Vec<Option<DirSize>>) {
-    let class = if matches!(by, SortBy::Size) { classify(base) } else { "" };
+pub fn sort_by_stat(
+    l: &mut Listing,
+    base: &Path,
+    by: SortBy,
+    desc: bool,
+    hidden_last: bool,
+) -> (f64, f64, Vec<Option<DirSize>>) {
+    let class = if matches!(by, SortBy::Size) {
+        classify(base)
+    } else {
+        ""
+    };
     sort_by_stat_as(l, base, class, by, desc, hidden_last)
 }
 
 // The class is a parameter so a test can sort a local tree as a share; only a size sort reads it.
-fn sort_by_stat_as(l: &mut Listing, base: &Path, class: &str, by: SortBy, desc: bool, hidden_last: bool) -> (f64, f64, Vec<Option<DirSize>>) {
+fn sort_by_stat_as(
+    l: &mut Listing,
+    base: &Path,
+    class: &str,
+    by: SortBy,
+    desc: bool,
+    hidden_last: bool,
+) -> (f64, f64, Vec<Option<DirSize>>) {
     let (stats, mut pass_ms) = stat_all(base, l);
     let walked = match by {
         SortBy::Size => {
             let t = Instant::now();
-            let walked = sort_walk(base, class, l, &stats, t + Duration::from_millis(SORT_BUDGET_MS));
+            let walked = sort_walk(
+                base,
+                class,
+                l,
+                &stats,
+                t + Duration::from_millis(SORT_BUDGET_MS),
+            );
             pass_ms += t.elapsed().as_secs_f64() * 1000.0;
             walked
         }
@@ -33,7 +56,10 @@ fn sort_by_stat_as(l: &mut Listing, base: &Path, class: &str, by: SortBy, desc: 
         let (a, b) = (a as usize, b as usize);
         // Hidden entries follow every visible one in both directions, outside the folder grouping, and no partition here reverses.
         if hidden_last {
-            match (super::sort::is_hidden(l.name(a)), super::sort::is_hidden(l.name(b))) {
+            match (
+                super::sort::is_hidden(l.name(a)),
+                super::sort::is_hidden(l.name(b)),
+            ) {
                 (true, false) => return Ordering::Greater,
                 (false, true) => return Ordering::Less,
                 _ => {}
@@ -57,7 +83,14 @@ fn sort_by_stat_as(l: &mut Listing, base: &Path, class: &str, by: SortBy, desc: 
 }
 
 // Inside one group: the key, then the name, so two equal sizes list the same way every run.
-fn key_order(l: &Listing, stats: &[Stat], walked: &[Option<DirSize>], by: SortBy, a: usize, b: usize) -> Ordering {
+fn key_order(
+    l: &Listing,
+    stats: &[Stat],
+    walked: &[Option<DirSize>],
+    by: SortBy,
+    a: usize,
+    b: usize,
+) -> Ordering {
     let by_key = match by {
         // A folder orders by its walked recursive size, the same number dirsized reports.
         SortBy::Size if l.is_dir(a) => walked_bytes(walked, a).cmp(&walked_bytes(walked, b)),
@@ -104,11 +137,17 @@ mod tests {
 
     fn stamp(path: &Path, seconds: u64) {
         let when = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
-        std::fs::File::open(path).unwrap().set_modified(when).unwrap();
+        std::fs::File::open(path)
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
     }
 
     fn names(l: &Listing) -> String {
-        (0..l.len()).map(|i| l.name(i)).collect::<Vec<_>>().join(" ")
+        (0..l.len())
+            .map(|i| l.name(i))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     #[test]
@@ -133,7 +172,12 @@ mod tests {
         stamp(&d.join(".cache"), 1002);
         let pushed = || {
             let mut l = Listing::new();
-            for (name, dir) in [("notes.md", false), (".bashrc", false), ("Work", true), (".cache", true)] {
+            for (name, dir) in [
+                ("notes.md", false),
+                (".bashrc", false),
+                ("Work", true),
+                (".cache", true),
+            ] {
                 l.push(name, dir);
             }
             l
@@ -143,15 +187,26 @@ mod tests {
                 let mut l = pushed();
                 sort_by_stat(&mut l, d.path(), by, desc, true);
                 let got = names(&l);
-                let first_hidden = got.split(' ').position(|n| n.starts_with('.')).expect("dotfiles");
+                let first_hidden = got
+                    .split(' ')
+                    .position(|n| n.starts_with('.'))
+                    .expect("dotfiles");
                 let parts: Vec<&str> = got.split(' ').collect();
-                assert!(parts[..first_hidden].iter().all(|n| !n.starts_with('.')),
-                    "{by:?} desc={desc} keeps every visible entry first: {got}");
-                assert!(parts[first_hidden..].iter().all(|n| n.starts_with('.')),
-                    "{by:?} desc={desc} keeps every dotfile last: {got}");
+                assert!(
+                    parts[..first_hidden].iter().all(|n| !n.starts_with('.')),
+                    "{by:?} desc={desc} keeps every visible entry first: {got}"
+                );
+                assert!(
+                    parts[first_hidden..].iter().all(|n| n.starts_with('.')),
+                    "{by:?} desc={desc} keeps every dotfile last: {got}"
+                );
                 let mut off = pushed();
                 sort_by_stat(&mut off, d.path(), by, desc, false);
-                assert_ne!(names(&off), got, "{by:?} desc={desc} must differ with the flag off");
+                assert_ne!(
+                    names(&off),
+                    got,
+                    "{by:?} desc={desc} must differ with the flag off"
+                );
             }
         }
         // Folders still lead each block, by walked size and by time alike.
@@ -174,7 +229,11 @@ mod tests {
     fn mtime_orders_both_groups_by_time_directories_still_first_in_both_directions() {
         let (d, mut l) = tree("mtime");
         sort_by_stat(&mut l, d.path(), SortBy::Mtime, false, false);
-        assert_eq!(names(&l), "11 1 2 3", "a build that lost the grouping answers 2 11 1 3");
+        assert_eq!(
+            names(&l),
+            "11 1 2 3",
+            "a build that lost the grouping answers 2 11 1 3"
+        );
         sort_by_stat(&mut l, d.path(), SortBy::Mtime, true, false);
         assert_eq!(names(&l), "1 11 3 2");
     }
@@ -196,7 +255,11 @@ mod tests {
         }
         sort_by_stat(&mut once, d.path(), SortBy::Size, false, false);
         sort_by_stat(&mut again, d.path(), SortBy::Size, false, false);
-        assert_eq!(names(&once), "a B b file_2 file_10", "the tie-break is the name order, digits by value");
+        assert_eq!(
+            names(&once),
+            "a B b file_2 file_10",
+            "the tie-break is the name order, digits by value"
+        );
         assert_eq!(names(&once), names(&again), "whatever readdir said");
     }
 
@@ -209,7 +272,11 @@ mod tests {
         // Named to sort after real by name, so this can only pass on size.
         l.push("zzz-gone", false);
         sort_by_stat(&mut l, d.path(), SortBy::Size, false, false);
-        assert_eq!(names(&l), "zzz-gone real", "the zeroes stat_range would send sort as the smallest");
+        assert_eq!(
+            names(&l),
+            "zzz-gone real",
+            "the zeroes stat_range would send sort as the smallest"
+        );
         let mut empty = Listing::new();
         let (pass, sort, _) = sort_by_stat(&mut empty, d.path(), SortBy::Mtime, true, false);
         assert_eq!(empty.len(), 0);
@@ -219,12 +286,19 @@ mod tests {
     #[test]
     fn the_gather_moves_spans_and_leaves_every_name_and_flag_intact() {
         let (d, mut l) = tree("gather");
-        let mut before: Vec<(String, bool)> = (0..l.len()).map(|i| (l.name(i).to_string(), l.is_dir(i))).collect();
+        let mut before: Vec<(String, bool)> = (0..l.len())
+            .map(|i| (l.name(i).to_string(), l.is_dir(i)))
+            .collect();
         sort_by_stat(&mut l, d.path(), SortBy::Mtime, true, false);
-        let mut after: Vec<(String, bool)> = (0..l.len()).map(|i| (l.name(i).to_string(), l.is_dir(i))).collect();
+        let mut after: Vec<(String, bool)> = (0..l.len())
+            .map(|i| (l.name(i).to_string(), l.is_dir(i)))
+            .collect();
         before.sort();
         after.sort();
-        assert_eq!(before, after, "a sort is a permutation of the rows and nothing else");
+        assert_eq!(
+            before, after,
+            "a sort is a permutation of the rows and nothing else"
+        );
     }
 
     #[test]
@@ -255,7 +329,11 @@ mod tests {
         l.push("many", true);
         l.push("one", true);
         sort_by_stat(&mut l, d.path(), SortBy::Size, false, false);
-        assert_eq!(names(&l), "many one", "ten small files still total less than one large file");
+        assert_eq!(
+            names(&l),
+            "many one",
+            "ten small files still total less than one large file"
+        );
         sort_by_stat(&mut l, d.path(), SortBy::Size, true, false);
         assert_eq!(names(&l), "one many");
     }
@@ -275,7 +353,11 @@ mod tests {
         }
         sort_by_stat(&mut once, d.path(), SortBy::Size, false, false);
         sort_by_stat(&mut again, d.path(), SortBy::Size, false, false);
-        assert_eq!(names(&once), "a b", "the tie-break is the name order, digits by value");
+        assert_eq!(
+            names(&once),
+            "a b",
+            "the tie-break is the name order, digits by value"
+        );
         assert_eq!(names(&once), names(&again), "whatever readdir said");
     }
 
@@ -291,7 +373,8 @@ mod tests {
         std::fs::set_permissions(d.join("locked"), std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::read_dir(d.join("locked")).is_ok() {
             // Root bypasses the mode, so this fixture cannot deny anything here.
-            std::fs::set_permissions(d.join("locked"), std::fs::Permissions::from_mode(0o755)).unwrap();
+            std::fs::set_permissions(d.join("locked"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
             return;
         }
         let mut l = Listing::new();
@@ -305,7 +388,10 @@ mod tests {
         assert!(locked.partial, "the unreadable row carries partial");
         let big = walked[1].expect("a readable directory carries its walked size");
         assert!(!big.partial, "the readable row carries no partial");
-        assert_eq!(ordered, "big locked", "a floor still orders, below what counted more");
+        assert_eq!(
+            ordered, "big locked",
+            "a floor still orders, below what counted more"
+        );
     }
 
     #[test]
@@ -321,10 +407,19 @@ mod tests {
         l.push("gone-dir", true);
         let walked = walk_all(d.path(), &l, Instant::now() + Duration::from_secs(60));
         assert_eq!(walked.len(), 3);
-        assert!(walked[0].is_some(), "a directory row carries its walked size");
-        assert!(walked[1].is_none(), "a file row carries nothing to sort a folder by");
+        assert!(
+            walked[0].is_some(),
+            "a directory row carries its walked size"
+        );
+        assert!(
+            walked[1].is_none(),
+            "a file row carries nothing to sort a folder by"
+        );
         let missing = walked[2].expect("a vanished directory is a floor, never an unknown");
-        assert!(missing.partial, "nothing was counted past the missing entry itself");
+        assert!(
+            missing.partial,
+            "nothing was counted past the missing entry itself"
+        );
     }
 
     #[test]
@@ -342,13 +437,26 @@ mod tests {
         assert_eq!(walked.len(), 2);
         for (i, w) in walked.iter().enumerate() {
             let w = w.expect("an over-budget folder is a floor, never an unknown");
-            assert!(w.partial, "row {} carries partial under an exhausted budget", i);
+            assert!(
+                w.partial,
+                "row {} carries partial under an exhausted budget",
+                i
+            );
         }
         let full = crate::backend::dirsize::walk(&d.join("one"));
-        assert!(!full.partial, "the full walk sets the total this floors against");
-        assert!(walked[0].unwrap().bytes < full.bytes, "the floor counts less than the subtree total");
+        assert!(
+            !full.partial,
+            "the full walk sets the total this floors against"
+        );
+        assert!(
+            walked[0].unwrap().bytes < full.bytes,
+            "the floor counts less than the subtree total"
+        );
         let full = crate::backend::dirsize::walk(&d.join("two"));
-        assert!(walked[1].unwrap().bytes < full.bytes, "the second floor too");
+        assert!(
+            walked[1].unwrap().bytes < full.bytes,
+            "the second floor too"
+        );
     }
 
     // The listing sorted by a walk whose deadline had already passed, the order a share must keep.
@@ -356,7 +464,10 @@ mod tests {
         let walked = walk_all(d.path(), l, Instant::now() - Duration::from_secs(1));
         let mut rows: Vec<usize> = (0..l.len()).filter(|&i| l.is_dir(i)).collect();
         rows.sort_by_key(|&i| (walked_bytes(&walked, i), l.name(i).to_string()));
-        rows.iter().map(|&i| l.name(i)).collect::<Vec<_>>().join(" ")
+        rows.iter()
+            .map(|&i| l.name(i))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     #[test]
@@ -366,11 +477,24 @@ mod tests {
         let (_, _, seed) = sort_by_stat_as(&mut l, d.path(), "network", SortBy::Size, false, false);
         let folders: Vec<DirSize> = seed.iter().flatten().copied().collect();
         assert_eq!(folders.len(), 2, "both folders carry an answer");
-        assert!(folders.iter().all(|f| f.partial), "a refused walk answers a floor, never a total");
+        assert!(
+            folders.iter().all(|f| f.partial),
+            "a refused walk answers a floor, never a total"
+        );
         let own = std::fs::symlink_metadata(d.join("1")).unwrap().len();
         // "1" holds a 512-byte file, so a walk would count it; the floor is the folder entry alone.
-        assert!(folders.iter().any(|f| f.bytes == own), "the floor is the entry size, not the subtree");
-        assert_eq!(names(&l).split(' ').filter(|n| *n == "1" || *n == "11").collect::<Vec<_>>().join(" "), expired);
+        assert!(
+            folders.iter().any(|f| f.bytes == own),
+            "the floor is the entry size, not the subtree"
+        );
+        assert_eq!(
+            names(&l)
+                .split(' ')
+                .filter(|n| *n == "1" || *n == "11")
+                .collect::<Vec<_>>()
+                .join(" "),
+            expired
+        );
     }
 
     #[test]
@@ -378,12 +502,20 @@ mod tests {
         for class in ["network", "phone"] {
             let (d, mut l) = tree("sizephone");
             let (_, _, seed) = sort_by_stat_as(&mut l, d.path(), class, SortBy::Size, false, false);
-            assert!(seed.iter().flatten().all(|f| f.partial), "{} walks nothing", class);
+            assert!(
+                seed.iter().flatten().all(|f| f.partial),
+                "{} walks nothing",
+                class
+            );
         }
         for class in ["", "usb"] {
             let (d, mut l) = tree("sizelocal");
             let (_, _, seed) = sort_by_stat_as(&mut l, d.path(), class, SortBy::Size, false, false);
-            assert!(seed.iter().flatten().all(|f| !f.partial), "class {:?} still walks", class);
+            assert!(
+                seed.iter().flatten().all(|f| !f.partial),
+                "class {:?} still walks",
+                class
+            );
             assert_eq!(names(&l), "11 1 3 2", "and orders by the walked size");
         }
     }

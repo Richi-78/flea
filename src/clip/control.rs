@@ -1,8 +1,8 @@
 // The data-control reader: handshake, reading the selection and clearing it (owning is owner.rs).
 use super::format;
-use super::wire::{self, Conn, RawEvent};
 use super::protocol::*;
 use super::receive::receive_type;
+use super::wire::{self, Conn, RawEvent};
 
 // Each compositor round trip is bounded independently of a foreign source's read.
 pub(crate) const ROUNDTRIP_MS: u32 = 5000;
@@ -16,7 +16,10 @@ pub(crate) fn check_error(event: &RawEvent) -> Option<String> {
     let object = wire::get_u32(&event.body, &mut at).unwrap_or(0);
     let code = wire::get_u32(&event.body, &mut at).unwrap_or(0);
     let message = wire::get_string(&event.body, &mut at).unwrap_or_default();
-    Some(format!("the compositor refused object {} code {} ({})", object, code, message))
+    Some(format!(
+        "the compositor refused object {} code {} ({})",
+        object, code, message
+    ))
 }
 
 struct Globals {
@@ -27,7 +30,9 @@ struct Globals {
 
 // One event with the closed connection and the error object folded in; every loop below reads through this.
 pub(crate) fn next_event(conn: &mut Conn, timeout_ms: u32) -> Result<RawEvent, String> {
-    let event = conn.next_raw(timeout_ms)?.ok_or_else(|| "the compositor closed the connection".to_string())?;
+    let event = conn
+        .next_raw(timeout_ms)?
+        .ok_or_else(|| "the compositor closed the connection".to_string())?;
     if let Some(failure) = check_error(&event) {
         return Err(failure);
     }
@@ -48,7 +53,11 @@ pub fn handshake(conn: &mut Conn) -> Result<(), String> {
     wire::put_u32(&mut payload, REGISTRY);
     conn.send(DISPLAY, DISPLAY_GET_REGISTRY, &payload, &[])?;
     sync(conn, GLOBALS_CALLBACK)?;
-    let mut globals = Globals { seat: None, ext: None, zwlr: None };
+    let mut globals = Globals {
+        seat: None,
+        ext: None,
+        zwlr: None,
+    };
     loop {
         let event = next_event(conn, ROUNDTRIP_MS)?;
         if event.sender == GLOBALS_CALLBACK && event.opcode == CALLBACK_DONE {
@@ -60,10 +69,14 @@ pub fn handshake(conn: &mut Conn) -> Result<(), String> {
             let interface = wire::get_string(&event.body, &mut at);
             let version = wire::get_u32(&event.body, &mut at);
             match (name, interface.as_deref(), version) {
-                (Some(_), Some(interface), Some(_)) if interface == "wl_seat" && globals.seat.is_none() => {
+                (Some(_), Some(interface), Some(_))
+                    if interface == "wl_seat" && globals.seat.is_none() =>
+                {
                     globals.seat = name;
                 }
-                (Some(_), Some(interface), Some(_)) if interface == wire::EXT_MANAGER && globals.ext.is_none() => {
+                (Some(_), Some(interface), Some(_))
+                    if interface == wire::EXT_MANAGER && globals.ext.is_none() =>
+                {
                     globals.ext = name;
                 }
                 (Some(_), Some(interface), Some(_)) if interface == wire::ZWLR_MANAGER => {
@@ -73,14 +86,24 @@ pub fn handshake(conn: &mut Conn) -> Result<(), String> {
             }
         }
     }
-    let seat_name = globals.seat.ok_or_else(|| "the compositor offers no seat, so there is no clipboard".to_string())?;
+    let seat_name = globals
+        .seat
+        .ok_or_else(|| "the compositor offers no seat, so there is no clipboard".to_string())?;
     bind(conn, seat_name, "wl_seat", SEAT_VERSION, SEAT)?;
     if let Some(name) = globals.ext {
         bind(conn, name, wire::EXT_MANAGER, EXT_MANAGER_VERSION, MANAGER)?;
         return Ok(());
     }
-    let (name, version) = globals.zwlr.ok_or_else(|| "this compositor does not offer clipboard access".to_string())?;
-    bind(conn, name, wire::ZWLR_MANAGER, version.min(ZWLR_MAX_VERSION), MANAGER)?;
+    let (name, version) = globals
+        .zwlr
+        .ok_or_else(|| "this compositor does not offer clipboard access".to_string())?;
+    bind(
+        conn,
+        name,
+        wire::ZWLR_MANAGER,
+        version.min(ZWLR_MAX_VERSION),
+        MANAGER,
+    )?;
     Ok(())
 }
 
@@ -137,7 +160,10 @@ fn read_selection(conn: &mut Conn) -> Result<Option<Selection>, String> {
     }
     match selected {
         None | Some(0) => Ok(None),
-        Some(id) => Ok(offers.into_iter().find(|(offer, _)| *offer == id).map(|(offer, types)| Selection { offer, types })),
+        Some(id) => Ok(offers
+            .into_iter()
+            .find(|(offer, _)| *offer == id)
+            .map(|(offer, types)| Selection { offer, types })),
     }
 }
 
@@ -153,30 +179,54 @@ pub(crate) struct OfferFiles {
 impl OfferFiles {
     // No selection, or nothing in it this client reads: the answer every miss returns.
     pub(crate) fn none() -> Self {
-        OfferFiles { op: "none".to_string(), paths: Vec::new(), token: String::new(), skipped: 0, owner_pid: None }
+        OfferFiles {
+            op: "none".to_string(),
+            paths: Vec::new(),
+            token: String::new(),
+            skipped: 0,
+            owner_pid: None,
+        }
     }
 }
 
-pub(crate) fn read_offer(conn: &mut Conn, offer: u32, types: &[String]) -> Result<OfferFiles, String> {
+pub(crate) fn read_offer(
+    conn: &mut Conn,
+    offer: u32,
+    types: &[String],
+) -> Result<OfferFiles, String> {
     read_offer_with(conn, offer, types, receive_type)
 }
 
-fn read_offer_with(conn: &mut Conn, offer: u32, types: &[String],
-    receive: impl FnMut(&mut Conn, u32, &str) -> Result<Vec<u8>, String>) -> Result<OfferFiles, String> {
+fn read_offer_with(
+    conn: &mut Conn,
+    offer: u32,
+    types: &[String],
+    receive: impl FnMut(&mut Conn, u32, &str) -> Result<Vec<u8>, String>,
+) -> Result<OfferFiles, String> {
     // The cap is checked once on the returned paths: every list below is either returned or discarded whole.
     let got = read_offer_inner(conn, offer, types, receive);
     format::check_path_cap(&got.paths)?;
     Ok(got)
 }
 
-fn read_offer_inner(conn: &mut Conn, offer: u32, types: &[String],
-    mut receive: impl FnMut(&mut Conn, u32, &str) -> Result<Vec<u8>, String>) -> OfferFiles {
+fn read_offer_inner(
+    conn: &mut Conn,
+    offer: u32,
+    types: &[String],
+    mut receive: impl FnMut(&mut Conn, u32, &str) -> Result<Vec<u8>, String>,
+) -> OfferFiles {
     let none = OfferFiles::none();
     let has = |mime: &str| types.iter().any(|t| t == mime);
     if has(format::FLEA) {
         if let Ok(bytes) = receive(conn, offer, format::FLEA) {
             if let Some((op, token, pid)) = format::parse_flea(&bytes) {
-                let mut got = OfferFiles { op, paths: Vec::new(), token, skipped: 0, owner_pid: pid };
+                let mut got = OfferFiles {
+                    op,
+                    paths: Vec::new(),
+                    token,
+                    skipped: 0,
+                    owner_pid: pid,
+                };
                 // The token names our own copy; the paths still come from a file shape beside it.
                 if has(format::GNOME) {
                     if let Ok(bytes) = receive(conn, offer, format::GNOME) {
@@ -201,7 +251,13 @@ fn read_offer_inner(conn: &mut Conn, offer: u32, types: &[String],
         if let Ok(bytes) = receive(conn, offer, format::GNOME) {
             if let Some((op, paths, skipped)) = format::parse_gnome(&bytes) {
                 if !paths.is_empty() {
-                    return OfferFiles { op, paths, token: String::new(), skipped, owner_pid: None };
+                    return OfferFiles {
+                        op,
+                        paths,
+                        token: String::new(),
+                        skipped,
+                        owner_pid: None,
+                    };
                 }
             }
         }
@@ -218,12 +274,21 @@ fn read_offer_inner(conn: &mut Conn, offer: u32, types: &[String],
                         }
                     }
                 }
-                return OfferFiles { op, paths, token: String::new(), skipped, owner_pid: None };
+                return OfferFiles {
+                    op,
+                    paths,
+                    token: String::new(),
+                    skipped,
+                    owner_pid: None,
+                };
             }
         }
     }
     if has("image/png") {
-        OfferFiles { op: "image".to_string(), ..none }
+        OfferFiles {
+            op: "image".to_string(),
+            ..none
+        }
     } else {
         none
     }
@@ -239,7 +304,9 @@ pub(crate) fn get_files_on(conn: &mut Conn) -> Result<OfferFiles, String> {
     let mut failed = None;
     let read = get_files_with(conn, |conn, offer, mime| {
         let result = receive_type(conn, offer, mime);
-        if let Err(error) = &result { failed = Some(error.clone()); }
+        if let Err(error) = &result {
+            failed = Some(error.clone());
+        }
         result
     })?;
     if let Some(error) = failed {
@@ -248,7 +315,10 @@ pub(crate) fn get_files_on(conn: &mut Conn) -> Result<OfferFiles, String> {
     Ok(read)
 }
 
-fn get_files_with(conn: &mut Conn, receive: impl FnMut(&mut Conn, u32, &str) -> Result<Vec<u8>, String>) -> Result<OfferFiles, String> {
+fn get_files_with(
+    conn: &mut Conn,
+    receive: impl FnMut(&mut Conn, u32, &str) -> Result<Vec<u8>, String>,
+) -> Result<OfferFiles, String> {
     handshake(conn)?;
     let none = OfferFiles::none();
     let Some(selection) = read_selection(conn)? else {
@@ -317,7 +387,11 @@ fn null_selection_if_current(conn: &mut Conn, verified: u32) -> Result<bool, Str
             current = wire::get_u32(&event.body, &mut at);
         }
         if event.sender == READER_CALLBACK && event.opcode == CALLBACK_DONE {
-            return if current == Some(verified) { null_selection(conn) } else { Ok(false) };
+            return if current == Some(verified) {
+                null_selection(conn)
+            } else {
+                Ok(false)
+            };
         }
     }
 }

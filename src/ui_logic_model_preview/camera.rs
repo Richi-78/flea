@@ -51,19 +51,30 @@ impl View {
         let (sa, ca, se, ce) = (self.az.sin(), self.az.cos(), self.el.sin(), self.el.cos());
         let d = [ce * ca, ce * sa, se];
         let r = [-sa, ca, 0.];
-        Basis { r, u: cross(d, r), d }
+        Basis {
+            r,
+            u: cross(d, r),
+            d,
+        }
     }
 
     /// The light in world space for this view.
     pub fn light(&self) -> V3 {
         let b = self.basis();
-        norm(add(add(scale(b.r, LIGHT[0]), scale(b.u, LIGHT[1])), scale(b.d, LIGHT[2])))
+        norm(add(
+            add(scale(b.r, LIGHT[0]), scale(b.u, LIGHT[1])),
+            scale(b.d, LIGHT[2]),
+        ))
     }
 
     /// The point's place in the view in pixels and its depth toward the viewer in millimetres.
     pub fn project(&self, basis: &Basis, p: V3) -> [f32; 3] {
         let q = sub(p, self.target);
-        [self.cx + self.scale * dot(q, basis.r), self.cy - self.scale * dot(q, basis.u), dot(q, basis.d)]
+        [
+            self.cx + self.scale * dot(q, basis.r),
+            self.cy - self.scale * dot(q, basis.u),
+            dot(q, basis.d),
+        ]
     }
 
     /// A drag of (dx, dy) pixels: the turn follows the pointer without limit, the pitch stops at 89 degrees.
@@ -75,7 +86,10 @@ impl View {
     /// A pan of (dx, dy) pixels moves the turn axis with the pointer.
     pub fn pan(&mut self, dx: f32, dy: f32) {
         let b = self.basis();
-        self.target = add(self.target, scale(sub(scale(b.u, dy), scale(b.r, dx)), 1. / self.scale));
+        self.target = add(
+            self.target,
+            scale(sub(scale(b.u, dy), scale(b.r, dx)), 1. / self.scale),
+        );
     }
 
     /// Zooms by `factor` (above 1 brings the model closer) keeping the point under (px, py) where it is, within the limits a perspective camera would keep between 0.7 and 14 model radii.
@@ -86,7 +100,13 @@ impl View {
         }
         let b = self.basis();
         let shift = 1. / self.scale - 1. / wanted;
-        self.target = add(self.target, scale(sub(scale(b.r, px - self.cx), scale(b.u, py - self.cy)), shift));
+        self.target = add(
+            self.target,
+            scale(
+                sub(scale(b.r, px - self.cx), scale(b.u, py - self.cy)),
+                shift,
+            ),
+        );
         self.scale = wanted;
     }
 }
@@ -103,7 +123,15 @@ pub fn zoom_limits(radius: f32, height: f32) -> (f32, f32) {
 }
 
 /// Scales until the points' projected box fills `fill` of a `w` by `h` view, then centres that box; `target` is the turn axis, the box's centre when `None`.
-pub fn frame(points: &[V3], az: f32, el: f32, w: f32, h: f32, fill: f32, target: Option<V3>) -> View {
+pub fn frame(
+    points: &[V3],
+    az: f32,
+    el: f32,
+    w: f32,
+    h: f32,
+    fill: f32,
+    target: Option<V3>,
+) -> View {
     extent(points, az, el, fill, target).fit(w, h)
 }
 
@@ -128,15 +156,38 @@ pub fn extent(points: &[V3], az: f32, el: f32, fill: f32, target: Option<V3>) ->
             hi[i] = hi[i].max(p[i]);
         }
     }
-    let target = target.unwrap_or([(lo[0] + hi[0]) / 2., (lo[1] + hi[1]) / 2., (lo[2] + hi[2]) / 2.]);
-    let unit = View { az, el, scale: 1., cx: 0., cy: 0., target };
+    let target = target.unwrap_or([
+        (lo[0] + hi[0]) / 2.,
+        (lo[1] + hi[1]) / 2.,
+        (lo[2] + hi[2]) / 2.,
+    ]);
+    let unit = View {
+        az,
+        el,
+        scale: 1.,
+        cx: 0.,
+        cy: 0.,
+        target,
+    };
     let b = unit.basis();
-    let (mut x0, mut x1, mut y0, mut y1) = (f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY);
+    let (mut x0, mut x1, mut y0, mut y1) = (
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+    );
     for &p in points {
         let [x, y, _] = unit.project(&b, p);
         (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
     }
-    Extent { az, el, fill, target, x: (x0, x1), y: (y0, y1) }
+    Extent {
+        az,
+        el,
+        fill,
+        target,
+        x: (x0, x1),
+        y: (y0, y1),
+    }
 }
 
 impl Extent {
@@ -146,7 +197,14 @@ impl Extent {
         let span = |a: f32, b: f32| if b > a { b - a } else { f32::EPSILON };
         let s = self.fill * (w / span(x0, x1)).min(h / span(y0, y1));
         let s = if s.is_finite() && s > 0. { s } else { 1. };
-        View { az: self.az, el: self.el, scale: s, cx: w / 2. - s * (x1 + x0) / 2., cy: h / 2. - s * (y1 + y0) / 2., target: self.target }
+        View {
+            az: self.az,
+            el: self.el,
+            scale: s,
+            cx: w / 2. - s * (x1 + x0) / 2.,
+            cy: h / 2. - s * (y1 + y0) / 2.,
+            target: self.target,
+        }
     }
 }
 
@@ -181,7 +239,11 @@ impl Home {
         let rect = super::scene::plate_rect(lo, hi, scene.bed, scene.offset);
         let mut points = Vec::new();
         scene.for_each_point(plate, |p| points.push(p));
-        let framing = if scene.bed.is_some() { Framing::Plate } else { Framing::Model };
+        let framing = if scene.bed.is_some() {
+            Framing::Plate
+        } else {
+            Framing::Model
+        };
         let extent = match framing {
             Framing::Plate => {
                 points.extend(rect.corners());
@@ -194,10 +256,21 @@ impl Home {
                     let a = k as f32 * 2. * PI / SWEEP as f32;
                     [px + reach * a.cos(), py + reach * a.sin(), 0.]
                 }));
-                extent(&points, ISO_AZ, iso_el(), MODEL_FILL, Some([px, py, (lo[2] + hi[2]) / 2.]))
+                extent(
+                    &points,
+                    ISO_AZ,
+                    iso_el(),
+                    MODEL_FILL,
+                    Some([px, py, (lo[2] + hi[2]) / 2.]),
+                )
             }
         };
-        Some(Self { rect, framing, radius: radius(lo, hi), extent })
+        Some(Self {
+            rect,
+            framing,
+            radius: radius(lo, hi),
+            extent,
+        })
     }
 
     /// The start view in a `w` by `h` view.

@@ -169,12 +169,33 @@ fn gh350_mixed_selection_launches_each_default_once_in_selection_order() {
     let (dir, path, data, log) = gh350_fixture("/bin/true %F");
     let paths = gh350_marked(&dir);
     let out = batch_child(&paths, path, &data);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let calls = gh350_launches(&log);
-    assert_eq!(calls.len(), 2, "three images and one text need two launches: {calls:?}");
-    assert!(calls[0].contains("viewer.desktop "), "first selected handler first: {calls:?}");
-    assert!(calls[0].ends_with(&format!("{} {} {}", paths[0].display(), paths[2].display(), paths[3].display())));
-    assert!(calls[1].contains("editor.desktop ") && calls[1].ends_with(&paths[1].to_string_lossy().to_string()), "text goes only to its handler: {calls:?}");
+    assert_eq!(
+        calls.len(),
+        2,
+        "three images and one text need two launches: {calls:?}"
+    );
+    assert!(
+        calls[0].contains("viewer.desktop "),
+        "first selected handler first: {calls:?}"
+    );
+    assert!(calls[0].ends_with(&format!(
+        "{} {} {}",
+        paths[0].display(),
+        paths[2].display(),
+        paths[3].display()
+    )));
+    assert!(
+        calls[1].contains("editor.desktop ")
+            && calls[1].ends_with(&paths[1].to_string_lossy().to_string()),
+        "text goes only to its handler: {calls:?}"
+    );
 }
 
 // Finder's Open on several items: a default that takes one path is still handed every file, one launch per file in selection order.
@@ -184,13 +205,30 @@ fn gh350_single_path_default_launches_once_per_file_in_selection_order() {
         let (dir, path, data, log) = gh350_fixture(&format!("/bin/true {code}"));
         let paths = gh350_marked(&dir);
         let out = batch_child(&paths, path, &data);
-        assert_eq!(out.status.code(), Some(0), "{code}: {}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{code}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let calls = gh350_launches(&log);
-        assert_eq!(calls.len(), 4, "{code}: three single-path launches and one list launch: {calls:?}");
+        assert_eq!(
+            calls.len(),
+            4,
+            "{code}: three single-path launches and one list launch: {calls:?}"
+        );
         for (call, index) in calls[..3].iter().zip([0, 2, 3]) {
-            assert!(call.contains("viewer.desktop ") && call.ends_with(&paths[index].to_string_lossy().to_string()), "{code}: {calls:?}");
+            assert!(
+                call.contains("viewer.desktop ")
+                    && call.ends_with(&paths[index].to_string_lossy().to_string()),
+                "{code}: {calls:?}"
+            );
         }
-        assert!(calls[3].contains("editor.desktop ") && calls[3].ends_with(&paths[1].to_string_lossy().to_string()), "{code}: {calls:?}");
+        assert!(
+            calls[3].contains("editor.desktop ")
+                && calls[3].ends_with(&paths[1].to_string_lossy().to_string()),
+            "{code}: {calls:?}"
+        );
     }
 }
 
@@ -212,8 +250,15 @@ fn gh350_invalid_last_target_refuses_the_whole_batch_before_any_launch() {
             _ => unreachable!(),
         });
         let out = batch_child(&paths, path, &data);
-        assert_eq!(out.status.code(), Some(crate::open::FAILED), "{invalid} must refuse the batch");
-        assert!(gh350_launches(&log).is_empty(), "{invalid} must refuse before any launch");
+        assert_eq!(
+            out.status.code(),
+            Some(crate::open::FAILED),
+            "{invalid} must refuse the batch"
+        );
+        assert!(
+            gh350_launches(&log).is_empty(),
+            "{invalid} must refuse before any launch"
+        );
         let stdout = String::from_utf8_lossy(&out.stdout);
         let expected = match invalid {
             "folder" => Some("feedback.refusal.folder_with_files"),
@@ -222,7 +267,14 @@ fn gh350_invalid_last_target_refuses_the_whole_batch_before_any_launch() {
             "archive" => Some("feedback.refusal.archives"),
             _ => None,
         };
-        assert_eq!(crate::json::field_str(&stdout, "refusal").as_deref(), expected, "{invalid} must use its own refusal branch");
-        assert!(!stdout.contains("\"ask\""), "a batch never opens a single-file card");
+        assert_eq!(
+            crate::json::field_str(&stdout, "refusal").as_deref(),
+            expected,
+            "{invalid} must use its own refusal branch"
+        );
+        assert!(
+            !stdout.contains("\"ask\""),
+            "a batch never opens a single-file card"
+        );
     }
 }

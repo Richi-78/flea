@@ -13,7 +13,11 @@ pub struct Hold {
 }
 impl Hold {
     pub fn new() -> Self {
-        Self { painted: false, start: None, was_pending: false }
+        Self {
+            painted: false,
+            start: None,
+            was_pending: false,
+        }
     }
     pub fn mark_painted(&mut self) {
         self.painted = true;
@@ -24,7 +28,9 @@ impl Hold {
         if pending && !self.was_pending {
             self.start = Some(now);
         }
-        if !pending && (!model.rows.is_empty() && !model.peek_out() || model.total == 0 && !model.searching) {
+        if !pending
+            && (!model.rows.is_empty() && !model.peek_out() || model.total == 0 && !model.searching)
+        {
             self.start = None;
         }
         self.was_pending = pending;
@@ -50,7 +56,8 @@ impl Hold {
     }
     fn cap(&self, launched: Instant) -> Option<Instant> {
         if self.painted {
-            self.start.map(|start| start + Duration::from_millis(HOLD_MS))
+            self.start
+                .map(|start| start + Duration::from_millis(HOLD_MS))
         } else {
             Some(launched + Duration::from_millis(FIRST_PAINT_MS))
         }
@@ -70,7 +77,11 @@ impl Hold {
             return input_wait;
         }
         match self.cap(launched) {
-            Some(end) if end > now => end.duration_since(now).as_micros().div_ceil(1000).min(input_wait.max(0) as u128) as i32,
+            Some(end) if end > now => end
+                .duration_since(now)
+                .as_micros()
+                .div_ceil(1000)
+                .min(input_wait.max(0) as u128) as i32,
             _ => input_wait,
         }
     }

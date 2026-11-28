@@ -27,7 +27,9 @@ pub fn class_of(storage_class: &str) -> Option<Class> {
     }
 }
 
-pub fn present(storage_class: &str) -> bool { class_of(storage_class).is_some() }
+pub fn present(storage_class: &str) -> bool {
+    class_of(storage_class).is_some()
+}
 
 // Network and phone ship off, USB ships on, local is always on.
 pub fn class_on(storage_class: &str, switches: &ClassSwitches) -> bool {
@@ -49,7 +51,9 @@ pub fn cache_only(storage_class: &str, switches: &ClassSwitches) -> bool {
 }
 
 // In Columns the preview is manual on a class that is off: one condition, two surfaces.
-pub fn manual_hold(storage_class: &str, switches: &ClassSwitches) -> bool { cache_only(storage_class, switches) }
+pub fn manual_hold(storage_class: &str, switches: &ClassSwitches) -> bool {
+    cache_only(storage_class, switches)
+}
 
 // Quick Look reads at most the first 256 KiB of text on network and phone storage, else 1 MiB.
 pub const TEXT_PREVIEW_MAX: u64 = 1_048_576;
@@ -93,7 +97,11 @@ pub fn work_for(o: &Ask) -> Option<Work> {
         return None;
     }
     let index = o.index?;
-    Some(Work { ask: vec![index], drop: Vec::new(), cache_only: cache_only(o.storage_class, o.switches) })
+    Some(Work {
+        ask: vec![index],
+        drop: Vec::new(),
+        cache_only: cache_only(o.storage_class, o.switches),
+    })
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -108,7 +116,15 @@ pub struct Clock<'a> {
 
 // The early ask's idle half is the settle's own rule: a walk step trails and asks nothing early.
 pub fn early_work_for(o: &Ask, clock: &Clock) -> Option<Work> {
-    if settle::plan(clock.now, clock.last_move_at, clock.interval, clock.key, clock.last_move_key, clock.armed) != Plan::Now {
+    if settle::plan(
+        clock.now,
+        clock.last_move_at,
+        clock.interval,
+        clock.key,
+        clock.last_move_key,
+        clock.armed,
+    ) != Plan::Now
+    {
         return None;
     }
     if manual_hold(o.storage_class, o.switches) {

@@ -110,7 +110,10 @@ pub(crate) fn read(
         match jailed.child.try_wait() {
             Ok(Some(status)) if reader.is_finished() => {
                 let index = reader.join().ok().flatten();
-                if seven && status.code() == Some(archivepass::NEEDS_PASSWORD_CODE) && password.is_none() {
+                if seven
+                    && status.code() == Some(archivepass::NEEDS_PASSWORD_CODE)
+                    && password.is_none()
+                {
                     return Index::unknown(true);
                 }
                 return index
@@ -128,9 +131,16 @@ pub(crate) fn read(
 
 // Sample: the listing child's stdout, one "\n"-ended line per read.
 // A line past LINE_LIMIT is judged from its first piece; the rest is read and discarded in bounded pieces.
-fn read_output(output: impl Read, spec: Option<&ListSpec>, encrypted: &AtomicBool) -> Option<Index> {
+fn read_output(
+    output: impl Read,
+    spec: Option<&ListSpec>,
+    encrypted: &AtomicBool,
+) -> Option<Index> {
     let mut reader = BufReader::new(output);
-    let mut listing = Listing { spec, ..Listing::default() };
+    let mut listing = Listing {
+        spec,
+        ..Listing::default()
+    };
     let mut line = Vec::new();
     loop {
         let (count, cut) = bounded_line(&mut reader, &mut line).ok()?;
@@ -148,7 +158,10 @@ fn read_output(output: impl Read, spec: Option<&ListSpec>, encrypted: &AtomicBoo
 // The count read and whether LINE_LIMIT cut the line before its "\n".
 fn bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<(usize, bool)> {
     line.clear();
-    let count = reader.by_ref().take(LINE_LIMIT as u64).read_until(b'\n', line)?;
+    let count = reader
+        .by_ref()
+        .take(LINE_LIMIT as u64)
+        .read_until(b'\n', line)?;
     Ok((count, count == LINE_LIMIT && line.last() != Some(&b'\n')))
 }
 
@@ -209,7 +222,11 @@ impl Listing<'_> {
     // Sample: bsdtar -tv "-rw-r--r--  0 gm gm 17 Oct 18 10:00 docs/a.txt".
     fn row(&mut self, line: &str, spec: &ListSpec, intact: bool) -> Option<()> {
         let row = row_of(line, spec)?;
-        let size = line.split_whitespace().nth(spec.size_column)?.parse().ok()?;
+        let size = line
+            .split_whitespace()
+            .nth(spec.size_column)?
+            .parse()
+            .ok()?;
         self.member(row.name, size, intact)
     }
 
@@ -222,8 +239,18 @@ impl Listing<'_> {
         self.index.total = self.index.total.checked_add(1)?;
         self.index.bytes = self.index.bytes.checked_add(size)?;
         // corner: a repeat of a name past the retention caps is summed, which over-counts the room and never under-counts it.
-        let seen = intact.then(|| self.largest.get(&name).or_else(|| self.index.members.get(&name))).flatten().copied();
-        self.index.space = self.index.space.checked_add(size.saturating_sub(seen.unwrap_or(0)))?;
+        let seen = intact
+            .then(|| {
+                self.largest
+                    .get(&name)
+                    .or_else(|| self.index.members.get(&name))
+            })
+            .flatten()
+            .copied();
+        self.index.space = self
+            .index
+            .space
+            .checked_add(size.saturating_sub(seen.unwrap_or(0)))?;
         let room = self.index.members.len() < INDEX_ENTRIES
             && self.retained + name.len() as u64 <= INDEX_BYTES;
         if seen.is_some_and(|seen| size > seen) {
@@ -255,7 +282,8 @@ mod tests {
     use crate::backend::archivespec::{tar_spec, ListSpec};
 
     fn listed(bytes: &[u8], spec: Option<&ListSpec>) -> Index {
-        read_output(bytes, spec, &AtomicBool::new(false)).expect("an in-memory listing reads to its end")
+        read_output(bytes, spec, &AtomicBool::new(false))
+            .expect("an in-memory listing reads to its end")
     }
 
     // A listing child killed at the deadline: its pipe fails after the lines it already wrote.
@@ -268,7 +296,9 @@ mod tests {
     }
 
     fn tar_rows(count: usize, name: impl Fn(usize) -> String) -> Vec<u8> {
-        (0..count).flat_map(|i| format!("-rw-r--r--  0 gm gm 1 Oct 18 10:00 {}\n", name(i)).into_bytes()).collect()
+        (0..count)
+            .flat_map(|i| format!("-rw-r--r--  0 gm gm 1 Oct 18 10:00 {}\n", name(i)).into_bytes())
+            .collect()
     }
 
     #[test]
@@ -277,8 +307,14 @@ mod tests {
         let old = parse_reader(bytes.as_slice(), &tar_spec());
         let index = listed(&bytes, Some(&tar_spec()));
         assert!(index.known);
-        assert_eq!((index.total, index.bytes), (old.produced_entries, old.unpacked));
-        assert_eq!((index.total, index.bytes, index.space), (80_000, 80_000, 80_000));
+        assert_eq!(
+            (index.total, index.bytes),
+            (old.produced_entries, old.unpacked)
+        );
+        assert_eq!(
+            (index.total, index.bytes, index.space),
+            (80_000, 80_000, 80_000)
+        );
         assert_eq!(index.members.len(), INDEX_ENTRIES);
     }
 
@@ -289,12 +325,22 @@ mod tests {
         let index = listed(&bytes, Some(&tar_spec()));
         assert!(index.known);
         assert_eq!((index.total, index.bytes), (40_000, 40_000));
-        assert!(index.members.keys().map(|name| name.len() as u64).sum::<u64>() <= INDEX_BYTES);
+        assert!(
+            index
+                .members
+                .keys()
+                .map(|name| name.len() as u64)
+                .sum::<u64>()
+                <= INDEX_BYTES
+        );
     }
 
     #[test]
     fn extraction_index_counts_duplicate_members_and_retains_one() {
-        let index = listed(b"-rw-r--r--  0 gm gm 3 Oct 18 10:00 a.txt\n-rw-r--r--  0 gm gm 5 Oct 18 10:00 a.txt\n", Some(&tar_spec()));
+        let index = listed(
+            b"-rw-r--r--  0 gm gm 3 Oct 18 10:00 a.txt\n-rw-r--r--  0 gm gm 5 Oct 18 10:00 a.txt\n",
+            Some(&tar_spec()),
+        );
         assert!(index.known);
         assert_eq!((index.total, index.bytes, index.space), (2, 8, 5));
         assert_eq!(index.members, HashMap::from([("a.txt".to_string(), 3)]));
@@ -303,22 +349,46 @@ mod tests {
     // Appended versions of one path overwrite each other, so the room holds each path once at its largest version.
     #[test]
     fn extraction_index_room_holds_each_path_at_its_largest_version() {
-        let row = |size: u64, name: &str| format!("-rw-r--r--  0 gm gm {size} Oct 18 10:00 {name}\n");
-        let index = listed([6_000_000_000; 3].map(|size| row(size, "disk.img")).concat().as_bytes(), Some(&tar_spec()));
-        assert_eq!((index.known, index.total, index.bytes, index.space), (true, 3, 18_000_000_000, 6_000_000_000));
-        let index = listed([row(3, "a"), row(5, "a"), row(4, "a"), row(2, "b")].concat().as_bytes(), Some(&tar_spec()));
+        let row =
+            |size: u64, name: &str| format!("-rw-r--r--  0 gm gm {size} Oct 18 10:00 {name}\n");
+        let index = listed(
+            [6_000_000_000; 3]
+                .map(|size| row(size, "disk.img"))
+                .concat()
+                .as_bytes(),
+            Some(&tar_spec()),
+        );
+        assert_eq!(
+            (index.known, index.total, index.bytes, index.space),
+            (true, 3, 18_000_000_000, 6_000_000_000)
+        );
+        let index = listed(
+            [row(3, "a"), row(5, "a"), row(4, "a"), row(2, "b")]
+                .concat()
+                .as_bytes(),
+            Some(&tar_spec()),
+        );
         assert_eq!((index.total, index.bytes, index.space), (4, 14, 7));
-        let index = listed(b"----------\nPath = a\nSize = 3\nPath = a\nSize = 5\n", None);
+        let index = listed(
+            b"----------\nPath = a\nSize = 3\nPath = a\nSize = 5\n",
+            None,
+        );
         assert_eq!((index.total, index.bytes, index.space), (2, 8, 5));
         // A name that is not UTF-8 is never matched against another, so it always adds its own size.
         let index = listed(b"-rw-r--r--  0 gm gm 3 Oct 18 10:00 caf\xe9\n-rw-r--r--  0 gm gm 5 Oct 18 10:00 caf\xef\xbf\xbd\n-rw-r--r--  0 gm gm 7 Oct 18 10:00 caf\xe9\n", Some(&tar_spec()));
         assert_eq!((index.total, index.bytes, index.space), (3, 15, 15));
-        assert_eq!(index.members, HashMap::from([("caf\u{FFFD}".to_string(), 5)]));
+        assert_eq!(
+            index.members,
+            HashMap::from([("caf\u{FFFD}".to_string(), 5)])
+        );
     }
 
     #[test]
     fn extraction_index_counts_a_member_whose_name_is_not_utf8() {
-        let index = listed(b"-rw-r--r--  0 gm gm 7 Oct 18 10:00 caf\xe9.txt\n", Some(&tar_spec()));
+        let index = listed(
+            b"-rw-r--r--  0 gm gm 7 Oct 18 10:00 caf\xe9.txt\n",
+            Some(&tar_spec()),
+        );
         assert!(index.known);
         assert_eq!((index.total, index.bytes, index.members.len()), (1, 7, 0));
     }
@@ -328,15 +398,29 @@ mod tests {
         let long = "a".repeat(LINE_LIMIT + 10);
         let unsafe_tail = format!("{}/../../x", "a".repeat(65_530));
         for name in [&long, &unsafe_tail] {
-            let index = listed(format!("----------\nPath = {name}\nSize = 5\nPath = b\nSize = 2\nEncrypted = +\n").as_bytes(), None);
-            assert_eq!((index.known, index.total, index.encrypted), (false, 0, Some(true)));
+            let index = listed(
+                format!("----------\nPath = {name}\nSize = 5\nPath = b\nSize = 2\nEncrypted = +\n")
+                    .as_bytes(),
+                None,
+            );
+            assert_eq!(
+                (index.known, index.total, index.encrypted),
+                (false, 0, Some(true))
+            );
             let index = listed(format!("-rw-r--r--  0 gm gm 4 Oct 18 10:00 {name}\n-rw-r--r--  0 gm gm 3 Oct 18 10:00 c\n").as_bytes(), Some(&tar_spec()));
             assert_eq!((index.known, index.total), (false, 0));
         }
         // A cut line that names no member is discarded whole, and the next line still parses.
-        let index = listed(format!("----------\nPath = b\nSize = 2\nComment = {long}\nPath = c\nSize = 3\n").as_bytes(), None);
+        let index = listed(
+            format!("----------\nPath = b\nSize = 2\nComment = {long}\nPath = c\nSize = 3\n")
+                .as_bytes(),
+            None,
+        );
         assert_eq!((index.known, index.total, index.bytes), (true, 2, 5));
-        assert_eq!(index.members, HashMap::from([("b".to_string(), 2), ("c".to_string(), 3)]));
+        assert_eq!(
+            index.members,
+            HashMap::from([("b".to_string(), 2), ("c".to_string(), 3)])
+        );
     }
 
     #[test]
@@ -372,21 +456,40 @@ mod tests {
             assert_eq!(index.encrypted, Some(true), "{text}");
             assert_eq!((index.total, index.bytes, index.members.len()), (0, 0, 0));
         }
-        let index = listed(b"----------\nPath = a\nSize = 1\nPath = a\nSize = 2\nEncrypted = +\n", None);
-        assert_eq!((index.known, index.total, index.bytes, index.encrypted), (true, 2, 3, Some(true)));
+        let index = listed(
+            b"----------\nPath = a\nSize = 1\nPath = a\nSize = 2\nEncrypted = +\n",
+            None,
+        );
+        assert_eq!(
+            (index.known, index.total, index.bytes, index.encrypted),
+            (true, 2, 3, Some(true))
+        );
         let index = listed(b"----------\nPath = \xff\nEncrypted = +\n", None);
-        assert_eq!((index.known, index.total, index.members.len()), (true, 1, 0));
+        assert_eq!(
+            (index.known, index.total, index.members.len()),
+            (true, 1, 0)
+        );
         assert_eq!(index.encrypted, Some(true));
     }
 
     #[test]
     fn a_killed_listing_keeps_the_encryption_it_already_confirmed() {
         let encrypted = AtomicBool::new(false);
-        let cut = b"----------\nPath = a\nEncrypted = +\n".as_slice().chain(Killed);
+        let cut = b"----------\nPath = a\nEncrypted = +\n"
+            .as_slice()
+            .chain(Killed);
         assert!(read_output(cut, None, &encrypted).is_none());
-        assert_eq!(Index::unknown(encrypted.load(Ordering::Relaxed)).encrypted, Some(true));
+        assert_eq!(
+            Index::unknown(encrypted.load(Ordering::Relaxed)).encrypted,
+            Some(true)
+        );
         let encrypted = AtomicBool::new(false);
-        assert!(read_output(b"Encrypted = +\n----------\n".as_slice().chain(Killed), None, &encrypted).is_none());
+        assert!(read_output(
+            b"Encrypted = +\n----------\n".as_slice().chain(Killed),
+            None,
+            &encrypted
+        )
+        .is_none());
         assert!(!encrypted.load(Ordering::Relaxed));
     }
 }

@@ -84,29 +84,45 @@ pub fn align(data: &[u8], first: usize, count: usize, delim: u8, record: Option<
         at += 1;
     }
     let total = line - usize::from(data.is_empty() || data.ends_with(b"\n"));
-    let (first, first_record) = start.unwrap_or((if record.is_some() { total + 1 } else { first }, record.unwrap_or(records + 1)));
-    let count = if start.is_some() { end.unwrap_or(total) - first + 1 } else { 0 };
-    Range { first, count, total, records, first_record }
+    let (first, first_record) = start.unwrap_or((
+        if record.is_some() { total + 1 } else { first },
+        record.unwrap_or(records + 1),
+    ));
+    let count = if start.is_some() {
+        end.unwrap_or(total) - first + 1
+    } else {
+        0
+    };
+    Range {
+        first,
+        count,
+        total,
+        records,
+        first_record,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::{plain, Ask};
+    use super::*;
     use crate::json::escape;
     use crate::jsondoc::{parse, Json};
 
     fn reply(data: &str, first: usize, count: usize, csv: &str) -> Json {
         let request = Ask::parse(&format!(
             r#"{{"text":"{}","raw":true,"csv":"{}","first":{first},"count":{count}}}"#,
-            escape(data), escape(csv)
+            escape(data),
+            escape(csv)
         ));
         parse(&plain(&request, data.as_bytes())).unwrap()
     }
 
     fn window(reply: &Json) -> (usize, usize) {
-        (reply.get("first").and_then(Json::as_f64).unwrap() as usize,
-         reply.get("lines").and_then(Json::as_array).unwrap().len())
+        (
+            reply.get("first").and_then(Json::as_f64).unwrap() as usize,
+            reply.get("lines").and_then(Json::as_array).unwrap().len(),
+        )
     }
 
     #[test]
@@ -118,7 +134,10 @@ mod tests {
 
     #[test]
     fn code_csv_continues_past_line_cap_to_a_record_end() {
-        let data = format!("id,note\n1,\"open\n{}closed\",9\n2,last\n", "still\n".repeat(500));
+        let data = format!(
+            "id,note\n1,\"open\n{}closed\",9\n2,last\n",
+            "still\n".repeat(500)
+        );
         assert_eq!(window(&reply(&data, 1, 400, ",")), (1, 503));
     }
 
@@ -167,9 +186,21 @@ mod tests {
     fn code_csv_reports_record_count_and_first_ordinal() {
         let data = "id,note\n1,\"two\nlines\",9\n2,last\n";
         let result = reply(data, 3, 1, ",");
-        assert_eq!(result.get("records").and_then(Json::as_f64), Some(3.0), "CSV records include the header, not continuation lines");
-        assert_eq!(result.get("firstRecord").and_then(Json::as_f64), Some(2.0), "firstRecord is the containing record's ordinal");
-        assert_eq!(result.get("total").and_then(Json::as_f64), Some(4.0), "total remains physical lines");
+        assert_eq!(
+            result.get("records").and_then(Json::as_f64),
+            Some(3.0),
+            "CSV records include the header, not continuation lines"
+        );
+        assert_eq!(
+            result.get("firstRecord").and_then(Json::as_f64),
+            Some(2.0),
+            "firstRecord is the containing record's ordinal"
+        );
+        assert_eq!(
+            result.get("total").and_then(Json::as_f64),
+            Some(4.0),
+            "total remains physical lines"
+        );
     }
 
     #[test]
@@ -180,7 +211,11 @@ mod tests {
             escape(data)
         ));
         let result = parse(&plain(&request, data.as_bytes())).unwrap();
-        assert_eq!(window(&result), (4, 1), "record 3 begins at physical line 4");
+        assert_eq!(
+            window(&result),
+            (4, 1),
+            "record 3 begins at physical line 4"
+        );
         assert_eq!(result.get("firstRecord").and_then(Json::as_f64), Some(3.0));
         assert_eq!(result.get("records").and_then(Json::as_f64), Some(3.0));
     }
@@ -193,7 +228,11 @@ mod tests {
         ] {
             let result = reply(data, 5, 1, csv);
             assert_eq!(window(&result), (4, 2));
-            assert_eq!(result.get("records").and_then(Json::as_f64), Some(3.0), "an open quote at EOF is one record");
+            assert_eq!(
+                result.get("records").and_then(Json::as_f64),
+                Some(3.0),
+                "an open quote at EOF is one record"
+            );
             assert_eq!(result.get("firstRecord").and_then(Json::as_f64), Some(3.0));
             assert_eq!(result.get("total").and_then(Json::as_f64), Some(5.0));
         }
@@ -234,7 +273,10 @@ mod tests {
         }
         let request = Ask::parse(r#"{"text":"h\nv\n","raw":true}"#);
         let result = parse(&plain(&request, b"h\nv\n")).unwrap();
-        assert!(result.get("records").is_none(), "non-CSV replies keep the line-only contract");
+        assert!(
+            result.get("records").is_none(),
+            "non-CSV replies keep the line-only contract"
+        );
         assert!(result.get("firstRecord").is_none());
     }
 }

@@ -11,23 +11,49 @@ fn pair(key: &str, value: &str) -> (String, String) {
 }
 
 fn labels(pairs: &[(String, String)]) -> String {
-    pairs.iter().map(|p| p.0.clone()).collect::<Vec<_>>().join(",")
+    pairs
+        .iter()
+        .map(|p| p.0.clone())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[test]
 fn walk_while_counting_and_done() {
     let i18n = super::english();
-    let counting = Walk { bytes: 2_104_332_800, items: 812, partial: false, done: false };
+    let counting = Walk {
+        bytes: 2_104_332_800,
+        items: 812,
+        partial: false,
+        done: false,
+    };
     // Size while counting is the floor with the tail
-    assert_eq!(drawn(&size(0, Some(&counting), &i18n)), "> 2.1 GB (2104332800 bytes) \u{b7} counting\u{2026}");
+    assert_eq!(
+        drawn(&size(0, Some(&counting), &i18n)),
+        "> 2.1 GB (2104332800 bytes) \u{b7} counting\u{2026}"
+    );
     // Contains while counting is the floor with the tail
-    assert_eq!(drawn(&contains(Some(&counting), &i18n).unwrap()), "> 812 items \u{b7} counting\u{2026}");
+    assert_eq!(
+        drawn(&contains(Some(&counting), &i18n).unwrap()),
+        "> 812 items \u{b7} counting\u{2026}"
+    );
     // the tail is its own run, so it can wear the muted colour
-    assert_eq!(size(0, Some(&counting), &i18n).tail, " \u{b7} counting\u{2026}");
+    assert_eq!(
+        size(0, Some(&counting), &i18n).tail,
+        " \u{b7} counting\u{2026}"
+    );
 
-    let done = Walk { bytes: 7_404_118_016, items: 1204, partial: false, done: true };
+    let done = Walk {
+        bytes: 7_404_118_016,
+        items: 1204,
+        partial: false,
+        done: true,
+    };
     // Size done is exact with no prefix and no tail
-    assert_eq!(drawn(&size(0, Some(&done), &i18n)), "7.4 GB (7404118016 bytes)");
+    assert_eq!(
+        drawn(&size(0, Some(&done), &i18n)),
+        "7.4 GB (7404118016 bytes)"
+    );
     // Contains done is grouped
     assert_eq!(drawn(&contains(Some(&done), &i18n).unwrap()), "1,204 items");
 }
@@ -37,30 +63,63 @@ fn first_frame_and_single_entry_counts() {
     let i18n = super::english();
     let first = begin(4096);
     // the first frame counts the entry's own size
-    assert_eq!(drawn(&size(4096, Some(&first), &i18n)), "> 4.1 kB (4096 bytes) \u{b7} counting\u{2026}");
+    assert_eq!(
+        drawn(&size(4096, Some(&first), &i18n)),
+        "> 4.1 kB (4096 bytes) \u{b7} counting\u{2026}"
+    );
     // and nothing below it
-    assert_eq!(drawn(&contains(Some(&first), &i18n).unwrap()), "> 0 items \u{b7} counting\u{2026}");
+    assert_eq!(
+        drawn(&contains(Some(&first), &i18n).unwrap()),
+        "> 0 items \u{b7} counting\u{2026}"
+    );
     // one entry reads item, not items
-    let one_done = Walk { bytes: 4096, items: 1, partial: false, done: true };
+    let one_done = Walk {
+        bytes: 4096,
+        items: 1,
+        partial: false,
+        done: true,
+    };
     assert_eq!(drawn(&contains(Some(&one_done), &i18n).unwrap()), "1 item");
     // one entry while counting is still a floor
-    let one_counting = Walk { bytes: 4096, items: 1, partial: false, done: false };
-    assert_eq!(drawn(&contains(Some(&one_counting), &i18n).unwrap()), "> 1 item \u{b7} counting\u{2026}");
+    let one_counting = Walk {
+        bytes: 4096,
+        items: 1,
+        partial: false,
+        done: false,
+    };
+    assert_eq!(
+        drawn(&contains(Some(&one_counting), &i18n).unwrap()),
+        "> 1 item \u{b7} counting\u{2026}"
+    );
     // an empty folder done reads 0 items
-    let empty = Walk { bytes: 4096, items: 0, partial: false, done: true };
+    let empty = Walk {
+        bytes: 4096,
+        items: 0,
+        partial: false,
+        done: true,
+    };
     assert_eq!(drawn(&contains(Some(&empty), &i18n).unwrap()), "0 items");
 }
 
 #[test]
 fn partial_done_walk_stays_a_floor_without_tail() {
     let i18n = super::english();
-    let cut = Walk { bytes: 5000, items: 3, partial: true, done: true };
+    let cut = Walk {
+        bytes: 5000,
+        items: 3,
+        partial: true,
+        done: true,
+    };
     // a partial done Size stays a floor
     assert_eq!(drawn(&size(0, Some(&cut), &i18n)), "> 5.0 kB (5000 bytes)");
     // a partial done Contains stays a floor
     assert_eq!(drawn(&contains(Some(&cut), &i18n).unwrap()), "> 3 items");
     // a partial done floor has no tail
-    let tails = format!("{}{}", size(0, Some(&cut), &i18n).tail, contains(Some(&cut), &i18n).unwrap().tail);
+    let tails = format!(
+        "{}{}",
+        size(0, Some(&cut), &i18n).tail,
+        contains(Some(&cut), &i18n).unwrap().tail
+    );
     assert_eq!(tails, "");
 }
 
@@ -78,30 +137,95 @@ fn file_has_no_walk_and_no_contains() {
 #[test]
 fn replies_fold_into_the_walk() {
     let first = begin(4096);
-    let progress_reply = Reply { ok: true, bytes: 9000, items: 5, ..Default::default() };
+    let progress_reply = Reply {
+        ok: true,
+        bytes: 9000,
+        items: 5,
+        ..Default::default()
+    };
     let progress = next(first, &progress_reply);
     // a progress reply moves both numbers and keeps counting
-    assert_eq!(progress, Walk { bytes: 9000, items: 5, partial: false, done: false });
-    let last = next(progress, &Reply { ok: true, bytes: 9500, items: 6, done: true, ..Default::default() });
+    assert_eq!(
+        progress,
+        Walk {
+            bytes: 9000,
+            items: 5,
+            partial: false,
+            done: false
+        }
+    );
+    let last = next(
+        progress,
+        &Reply {
+            ok: true,
+            bytes: 9500,
+            items: 6,
+            done: true,
+            ..Default::default()
+        },
+    );
     // the final reply ends the count
     assert!(last.done);
-    let cancelled = Reply { ok: true, cancelled: true, bytes: 1, items: 1, ..Default::default() };
+    let cancelled = Reply {
+        ok: true,
+        cancelled: true,
+        bytes: 1,
+        items: 1,
+        ..Default::default()
+    };
     // a cancelled walk settles as the floor already counted
-    assert_eq!(next(progress, &cancelled), Walk { bytes: 9000, items: 5, partial: true, done: true });
+    assert_eq!(
+        next(progress, &cancelled),
+        Walk {
+            bytes: 9000,
+            items: 5,
+            partial: true,
+            done: true
+        }
+    );
     // a cancelled reply after done changes nothing
     assert_eq!(next(last, &cancelled), last);
-    let refused = Reply { ok: false, ..Default::default() };
+    let refused = Reply {
+        ok: false,
+        ..Default::default()
+    };
     // a refused request ends as the floor already counted
-    assert_eq!(next(progress, &refused), Walk { bytes: 9000, items: 5, partial: true, done: true });
+    assert_eq!(
+        next(progress, &refused),
+        Walk {
+            bytes: 9000,
+            items: 5,
+            partial: true,
+            done: true
+        }
+    );
 }
 
 #[test]
 fn extra_pairs_for_a_video() {
     let i18n = super::english();
-    let video = Facts { ok: true, vcodec: "h264".into(), acodec: "aac".into(), bps: 8_100_000.0, ..Default::default() };
+    let video = Facts {
+        ok: true,
+        vcodec: "h264".into(),
+        acodec: "aac".into(),
+        bps: 8_100_000.0,
+        ..Default::default()
+    };
     // a video gets Codecs then Bit rate
-    assert_eq!(extra_pairs(Some(&video), None, &i18n), vec![pair("Codecs", "H.264 \u{b7} AAC"), pair("Bit rate", "8.1 Mb/s")]);
-    let no_rate = Facts { ok: true, vcodec: "h264".into(), acodec: String::new(), bps: 0.0, ..Default::default() };
+    assert_eq!(
+        extra_pairs(Some(&video), None, &i18n),
+        vec![
+            pair("Codecs", "H.264 \u{b7} AAC"),
+            pair("Bit rate", "8.1 Mb/s")
+        ]
+    );
+    let no_rate = Facts {
+        ok: true,
+        vcodec: "h264".into(),
+        acodec: String::new(),
+        bps: 0.0,
+        ..Default::default()
+    };
     // a video with no bit rate gets Codecs alone
     assert_eq!(labels(&extra_pairs(Some(&no_rate), None, &i18n)), "Codecs");
 }
@@ -141,18 +265,30 @@ fn extra_pairs_for_a_photo() {
         ..Default::default()
     };
     // a photo with no lens leaves no empty pair
-    assert_eq!(labels(&extra_pairs(Some(&no_lens), None, &i18n)), "Camera,Exposure,Taken");
+    assert_eq!(
+        labels(&extra_pairs(Some(&no_lens), None, &i18n)),
+        "Camera,Exposure,Taken"
+    );
 }
 
 #[test]
 fn extra_pairs_adds_nothing_without_facts() {
     let i18n = super::english();
-    let bare = Facts { ok: true, ..Default::default() };
+    let bare = Facts {
+        ok: true,
+        ..Default::default()
+    };
     // a file with no facts adds nothing
     assert_eq!(labels(&extra_pairs(Some(&bare), None, &i18n)), "");
     assert_eq!(labels(&extra_pairs(None, None, &i18n)), "");
-    assert_eq!(labels(&extra_pairs(Some(&Facts::default()), None, &i18n)), "");
-    let refused = Facts { ok: false, ..Default::default() };
+    assert_eq!(
+        labels(&extra_pairs(Some(&Facts::default()), None, &i18n)),
+        ""
+    );
+    let refused = Facts {
+        ok: false,
+        ..Default::default()
+    };
     // a refused facts reply adds nothing
     assert_eq!(labels(&extra_pairs(Some(&refused), None, &i18n)), "");
 }
@@ -186,7 +322,14 @@ fn extra_pairs_merges_immediate_photo_with_deferred_facts() {
             pair("Taken", "2026-09-12 18:31"),
         ]
     );
-    let deferred = Facts { ok: true, shutter: Some((1.0, 2.0)), ..Default::default() };
+    let deferred = Facts {
+        ok: true,
+        shutter: Some((1.0, 2.0)),
+        ..Default::default()
+    };
     // deferred-only photos retain their existing exposure language
-    assert_eq!(extra_pairs(Some(&deferred), None, &i18n), vec![pair("Exposure", "1/2 s")]);
+    assert_eq!(
+        extra_pairs(Some(&deferred), None, &i18n),
+        vec![pair("Exposure", "1/2 s")]
+    );
 }

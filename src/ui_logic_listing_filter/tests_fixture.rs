@@ -18,29 +18,181 @@ impl Rng {
 }
 
 const WORDS: &[&str] = &[
-    "report", "invoice", "notes", "meeting", "budget", "project", "draft", "final", "summary", "plan", "design", "review", "photo",
-    "scan", "contract", "letter", "resume", "presentation", "slides", "agenda", "minutes", "receipt", "statement", "tax", "payroll",
-    "schedule", "proposal", "quote", "order", "shipping", "backup", "archive", "export", "import", "data", "config", "settings",
-    "readme", "license", "changelog", "todo", "ideas", "journal", "diary", "travel", "vacation", "family", "wedding", "birthday",
-    "party", "recipe", "workout", "music", "playlist", "podcast", "episode", "lecture", "homework", "assignment", "thesis", "chapter",
-    "paper", "research", "analysis", "results", "figures", "table", "chart", "dashboard", "quarterly", "annual", "monthly", "weekly",
-    "daily", "client", "customer", "vendor", "supplier", "inventory", "sales", "marketing", "campaign", "brand", "logo", "banner",
-    "mockup", "wireframe", "prototype", "sprint", "release", "build", "deploy", "server", "database", "network", "security", "audit",
-    "compliance", "policy", "handbook", "manual", "guide", "tutorial", "course", "training", "onboarding", "interview", "feedback",
-    "survey", "old", "new", "copy", "v2", "rev", "2024", "2025", "2026", "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug",
-    "sep", "oct", "nov", "dec", "home", "garden", "kitchen", "car", "insurance", "bank", "loan", "mortgage", "health", "doctor",
+    "report",
+    "invoice",
+    "notes",
+    "meeting",
+    "budget",
+    "project",
+    "draft",
+    "final",
+    "summary",
+    "plan",
+    "design",
+    "review",
+    "photo",
+    "scan",
+    "contract",
+    "letter",
+    "resume",
+    "presentation",
+    "slides",
+    "agenda",
+    "minutes",
+    "receipt",
+    "statement",
+    "tax",
+    "payroll",
+    "schedule",
+    "proposal",
+    "quote",
+    "order",
+    "shipping",
+    "backup",
+    "archive",
+    "export",
+    "import",
+    "data",
+    "config",
+    "settings",
+    "readme",
+    "license",
+    "changelog",
+    "todo",
+    "ideas",
+    "journal",
+    "diary",
+    "travel",
+    "vacation",
+    "family",
+    "wedding",
+    "birthday",
+    "party",
+    "recipe",
+    "workout",
+    "music",
+    "playlist",
+    "podcast",
+    "episode",
+    "lecture",
+    "homework",
+    "assignment",
+    "thesis",
+    "chapter",
+    "paper",
+    "research",
+    "analysis",
+    "results",
+    "figures",
+    "table",
+    "chart",
+    "dashboard",
+    "quarterly",
+    "annual",
+    "monthly",
+    "weekly",
+    "daily",
+    "client",
+    "customer",
+    "vendor",
+    "supplier",
+    "inventory",
+    "sales",
+    "marketing",
+    "campaign",
+    "brand",
+    "logo",
+    "banner",
+    "mockup",
+    "wireframe",
+    "prototype",
+    "sprint",
+    "release",
+    "build",
+    "deploy",
+    "server",
+    "database",
+    "network",
+    "security",
+    "audit",
+    "compliance",
+    "policy",
+    "handbook",
+    "manual",
+    "guide",
+    "tutorial",
+    "course",
+    "training",
+    "onboarding",
+    "interview",
+    "feedback",
+    "survey",
+    "old",
+    "new",
+    "copy",
+    "v2",
+    "rev",
+    "2024",
+    "2025",
+    "2026",
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "oct",
+    "nov",
+    "dec",
+    "home",
+    "garden",
+    "kitchen",
+    "car",
+    "insurance",
+    "bank",
+    "loan",
+    "mortgage",
+    "health",
+    "doctor",
 ];
 const EXT: &[&str] = &[
-    "pdf", "docx", "xlsx", "pptx", "txt", "md", "jpg", "jpeg", "png", "gif", "mp4", "mov", "mp3", "flac", "zip", "tar.gz", "rs", "py",
-    "js", "ts", "json", "csv", "html", "svg", "odt", "epub", "iso", "log", "pdf", "txt", "jpg", "png", "md", "docx",
+    "pdf", "docx", "xlsx", "pptx", "txt", "md", "jpg", "jpeg", "png", "gif", "mp4", "mov", "mp3",
+    "flac", "zip", "tar.gz", "rs", "py", "js", "ts", "json", "csv", "html", "svg", "odt", "epub",
+    "iso", "log", "pdf", "txt", "jpg", "png", "md", "docx",
 ];
-const ARTISTS: &[&str] = &["Daft Punk", "Radiohead", "Nina Simone", "Aphex Twin", "Bjork", "Massive Attack", "Portishead", "Bonobo"];
+const ARTISTS: &[&str] = &[
+    "Daft Punk",
+    "Radiohead",
+    "Nina Simone",
+    "Aphex Twin",
+    "Bjork",
+    "Massive Attack",
+    "Portishead",
+    "Bonobo",
+];
 const ACCENTED: &[&str] = &[
-    "Café notes.md", "Résumé 2024.pdf", "Übersicht Projekt.xlsx", "会议记录 2025.docx", "Отчёт за квартал.pdf", "ΣΗΜΕΙΩΣΕΙΣ.txt",
-    "Fotos Málaga.zip", "naïve plan.txt", "Größe Tabelle.csv", "東京 旅行.jpg",
+    "Café notes.md",
+    "Résumé 2024.pdf",
+    "Übersicht Projekt.xlsx",
+    "会议记录 2025.docx",
+    "Отчёт за квартал.pdf",
+    "ΣΗΜΕΙΩΣΕΙΣ.txt",
+    "Fotos Málaga.zip",
+    "naïve plan.txt",
+    "Größe Tabelle.csv",
+    "東京 旅行.jpg",
 ];
 // Rare words planted a few times, so a typo of one has only a few close matches.
-const RARE: &[&str] = &["kubernetes", "photosynthesis", "spreadsheet", "chrysanthemum", "fahrenheit"];
+const RARE: &[&str] = &[
+    "kubernetes",
+    "photosynthesis",
+    "spreadsheet",
+    "chrysanthemum",
+    "fahrenheit",
+];
 
 fn joined(rng: &mut Rng, words: usize) -> String {
     let sep = rng.pick(&[" ", "_", "-", "", " "]);
@@ -49,7 +201,10 @@ fn joined(rng: &mut Rng, words: usize) -> String {
             let word = rng.pick(WORDS);
             if sep.is_empty() {
                 let mut chars = word.chars();
-                chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+                chars
+                    .next()
+                    .map(|c| c.to_uppercase().chain(chars).collect())
+                    .unwrap_or_default()
             } else {
                 word.to_string()
             }
@@ -69,7 +224,12 @@ pub(super) fn realistic_names() -> Vec<String> {
                 let words = 1 + rng.below(5);
                 let mut name = joined(&mut rng, words);
                 if rng.below(4) == 0 {
-                    name.push_str(&format!(" 20{:02}-{:02}-{:02}", 18 + rng.below(9), 1 + rng.below(12), 1 + rng.below(28)));
+                    name.push_str(&format!(
+                        " 20{:02}-{:02}-{:02}",
+                        18 + rng.below(9),
+                        1 + rng.below(12),
+                        1 + rng.below(28)
+                    ));
                 }
                 if rng.below(8) == 0 {
                     name.push_str(&format!(" ({})", 1 + rng.below(4)));
@@ -77,19 +237,54 @@ pub(super) fn realistic_names() -> Vec<String> {
                 format!("{name}.{}", rng.pick(EXT))
             }
             35..=54 => match rng.below(4) {
-                0 => format!("IMG_20{:02}{:02}{:02}_{:02}{:02}{:02}.jpg", 18 + rng.below(9), 1 + rng.below(12), 1 + rng.below(28), rng.below(24), rng.below(60), rng.below(60)),
-                1 => format!("PXL_20{:02}{:02}{:02}_{:02}{:02}{:02}{:03}.jpg", 18 + rng.below(9), 1 + rng.below(12), 1 + rng.below(28), rng.below(24), rng.below(60), rng.below(60), rng.below(1000)),
+                0 => format!(
+                    "IMG_20{:02}{:02}{:02}_{:02}{:02}{:02}.jpg",
+                    18 + rng.below(9),
+                    1 + rng.below(12),
+                    1 + rng.below(28),
+                    rng.below(24),
+                    rng.below(60),
+                    rng.below(60)
+                ),
+                1 => format!(
+                    "PXL_20{:02}{:02}{:02}_{:02}{:02}{:02}{:03}.jpg",
+                    18 + rng.below(9),
+                    1 + rng.below(12),
+                    1 + rng.below(28),
+                    rng.below(24),
+                    rng.below(60),
+                    rng.below(60),
+                    rng.below(1000)
+                ),
                 2 => format!("DSC{:05}.JPG", rng.below(100_000)),
-                _ => format!("Screenshot from 20{:02}-{:02}-{:02} {:02}-{:02}-{:02}.png", 18 + rng.below(9), 1 + rng.below(12), 1 + rng.below(28), rng.below(24), rng.below(60), rng.below(60)),
+                _ => format!(
+                    "Screenshot from 20{:02}-{:02}-{:02} {:02}-{:02}-{:02}.png",
+                    18 + rng.below(9),
+                    1 + rng.below(12),
+                    1 + rng.below(28),
+                    rng.below(24),
+                    rng.below(60),
+                    rng.below(60)
+                ),
             },
             55..=64 => {
                 let words = 1 + rng.below(4);
-                format!("{:02} - {} - {}.flac", 1 + rng.below(20), rng.pick(ARTISTS), joined(&mut rng, words))
+                format!(
+                    "{:02} - {} - {}.flac",
+                    1 + rng.below(20),
+                    rng.pick(ARTISTS),
+                    joined(&mut rng, words)
+                )
             }
             65..=74 => {
                 let words = 1 + rng.below(3);
-                let stem: String = joined(&mut rng, words).replace([' ', '-'], "_").to_lowercase();
-                format!("{stem}.{}", rng.pick(&["rs", "py", "ts", "js", "go", "c", "h", "java", "kt", "swift"]))
+                let stem: String = joined(&mut rng, words)
+                    .replace([' ', '-'], "_")
+                    .to_lowercase();
+                format!(
+                    "{stem}.{}",
+                    rng.pick(&["rs", "py", "ts", "js", "go", "c", "h", "java", "kt", "swift"])
+                )
             }
             75..=84 => {
                 let words = 1 + rng.below(3);
@@ -98,9 +293,18 @@ pub(super) fn realistic_names() -> Vec<String> {
             85..=89 => {
                 let words = 6 + rng.below(9);
                 let title: Vec<&str> = (0..words).map(|_| rng.pick(WORDS)).collect();
-                format!("{} [{}p].{}", title.join(" "), rng.pick(&["720", "1080", "2160"]), rng.pick(&["mp4", "mkv", "webm"]))
+                format!(
+                    "{} [{}p].{}",
+                    title.join(" "),
+                    rng.pick(&["720", "1080", "2160"]),
+                    rng.pick(&["mp4", "mkv", "webm"])
+                )
             }
-            90..=94 => format!("{:016x}.{}", rng.next(), rng.pick(&["tmp", "bin", "dat", "part", "cache"])),
+            90..=94 => format!(
+                "{:016x}.{}",
+                rng.next(),
+                rng.pick(&["tmp", "bin", "dat", "part", "cache"])
+            ),
             95..=97 => format!("{} {}", rng.pick(ACCENTED), row % 97),
             _ => {
                 let words = 1 + rng.below(3);
@@ -122,8 +326,17 @@ pub(super) fn realistic_names() -> Vec<String> {
 /// Typing sequences: every prefix is one keystroke, as the line asks the backend once per key.
 pub(super) fn realistic_keys() -> Vec<String> {
     let typed = [
-        "report", "IMG_2025", "meeting notes", "kuberentes", "meeting notse", "quartelry report", "zqxj", "*.pdf", "IMG_*_14",
-        "*report*", "Screenshot from 2025",
+        "report",
+        "IMG_2025",
+        "meeting notes",
+        "kuberentes",
+        "meeting notse",
+        "quartelry report",
+        "zqxj",
+        "*.pdf",
+        "IMG_*_14",
+        "*report*",
+        "Screenshot from 2025",
     ];
     let mut keys = Vec::new();
     for word in typed {

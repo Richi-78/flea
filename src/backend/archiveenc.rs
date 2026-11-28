@@ -17,7 +17,8 @@ const POLL: Duration = Duration::from_millis(50);
 
 // Sample `7z l -slt` lines: "Path = a.txt", "Encrypted = +". The keys are not localized.
 fn encrypted_key(line: &str) -> bool {
-    line.split_once(" = ").is_some_and(|(key, value)| key == "Encrypted" && value.trim_end() == "+")
+    line.split_once(" = ")
+        .is_some_and(|(key, value)| key == "Encrypted" && value.trim_end() == "+")
 }
 
 fn verdict(code: Option<i32>, saw_encrypted: bool) -> bool {

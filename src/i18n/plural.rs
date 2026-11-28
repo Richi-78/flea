@@ -10,8 +10,20 @@ pub fn category(code: &str, count: i64) -> &'static str {
         "hi" | "bn" | "fa" | "si" => "other",
         "fr" | "pt-BR" if n <= 1 => "one",
         "fr" | "pt-BR" | "ca" | "es-MX" | "it" | "pt" if millions => "many",
-        "fil" => if [4, 6, 9].contains(&n10) { "other" } else { "one" },
-        "is" => if n10 == 1 && n100 != 11 { "one" } else { "other" },
+        "fil" => {
+            if [4, 6, 9].contains(&n10) {
+                "other"
+            } else {
+                "one"
+            }
+        }
+        "is" => {
+            if n10 == 1 && n100 != 11 {
+                "one"
+            } else {
+                "other"
+            }
+        }
         "cs" | "sk" => match n {
             1 => "one",
             2..=4 => "few",
@@ -20,7 +32,10 @@ pub fn category(code: &str, count: i64) -> &'static str {
         "pl" if n == 1 => "one",
         "ru" | "uk" | "hr" | "sr" if n10 == 1 && n100 != 11 => "one",
         "pl" | "ru" | "uk" | "hr" | "sr"
-            if (2..=4).contains(&n10) && !(12..=14).contains(&n100) => "few",
+            if (2..=4).contains(&n10) && !(12..=14).contains(&n100) =>
+        {
+            "few"
+        }
         "pl" | "ru" | "uk" => "many",
         "hr" | "sr" => "other",
         "sl" => match n100 {

@@ -52,10 +52,7 @@ fn mn2_a_name_that_is_only_an_extension_keeps_it() {
 fn mn2_a_scripts_nonzero_exit_is_reported_by_its_own_last_stderr_line() {
     let i18n = english();
     let failed = scripts::failure("ocr.sh", "warming up\nno such page\n", 2);
-    assert_eq!(
-        failed,
-        Failure::Line("ocr.sh \u{00b7} no such page".into())
-    );
+    assert_eq!(failed, Failure::Line("ocr.sh \u{00b7} no such page".into()));
     assert_eq!(
         scripts::sentence(&failed, &i18n),
         "ocr.sh \u{00b7} no such page"

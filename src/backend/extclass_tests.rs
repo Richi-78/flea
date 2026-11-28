@@ -12,7 +12,9 @@ fn a_symlink_loop_and_a_chain_past_the_hop_bound_answer_the_raw_path() {
     let (tx, rx) = std::sync::mpsc::channel();
     let probe = a.clone();
     std::thread::spawn(move || tx.send(resolved_in(&probe, local)).unwrap());
-    let looped = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("a symlink loop answers, never hangs");
+    let looped = rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("a symlink loop answers, never hangs");
     assert_eq!(looped, a, "a loop answers the raw path past the hop bound");
     let target = d.dir("real");
     let mut next = target;
@@ -21,7 +23,11 @@ fn a_symlink_loop_and_a_chain_past_the_hop_bound_answer_the_raw_path() {
         std::os::unix::fs::symlink(&next, &link).unwrap();
         next = link;
     }
-    assert_eq!(resolved_in(&next, local), next, "a chain past the bound answers the raw path");
+    assert_eq!(
+        resolved_in(&next, local),
+        next,
+        "a chain past the bound answers the raw path"
+    );
 }
 
 // Links inside the kernel's own 40-link limit: resolved_in counts its hops itself, so 40 resolve and a 41st answers the raw path.
@@ -41,8 +47,15 @@ fn the_hop_bound_is_forty_links_exactly() {
         let (tx, rx) = std::sync::mpsc::channel();
         let probe = next.clone();
         std::thread::spawn(move || tx.send(resolved_in(&probe, local)).unwrap());
-        chains.push((next, rx.recv_timeout(std::time::Duration::from_secs(10)).expect("a long chain answers, never hangs")));
+        chains.push((
+            next,
+            rx.recv_timeout(std::time::Duration::from_secs(10))
+                .expect("a long chain answers, never hangs"),
+        ));
     }
     assert_eq!(chains[0].1, real, "a 40-link chain resolves to its target");
-    assert_eq!(chains[1].1, chains[1].0, "a 41-link chain answers the raw path");
+    assert_eq!(
+        chains[1].1, chains[1].0,
+        "a 41-link chain answers the raw path"
+    );
 }

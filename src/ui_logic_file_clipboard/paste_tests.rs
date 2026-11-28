@@ -8,7 +8,14 @@ fn paths(list: &[&str]) -> Vec<String> {
 }
 
 fn stamp() -> Stamp {
-    Stamp { year: 2026, month: 9, day: 23, hour: 10, minute: 14, second: 32 }
+    Stamp {
+        year: 2026,
+        month: 9,
+        day: 23,
+        hour: 10,
+        minute: 14,
+        second: 32,
+    }
 }
 
 #[test]
@@ -71,7 +78,10 @@ fn an_empty_clipboard_pastes_an_image_but_a_link_refuses() {
         }
     );
     pane.paste(&en, PendingPaste::link("/dest", LinkKind::Relative));
-    assert_eq!(pane.said[0].text, "There is nothing to paste; y copies and x cuts.");
+    assert_eq!(
+        pane.said[0].text,
+        "There is nothing to paste; y copies and x cuts."
+    );
     assert!(!pane.said[0].error);
 }
 
@@ -84,7 +94,10 @@ fn a_moved_destination_refuses_instead_of_landing_elsewhere() {
     pane.path = "/elsewhere".into();
     pane.paste(&en, PendingPaste::transfer("/dest"));
     assert!(pane.asked.is_empty());
-    assert_eq!(pane.said.last().unwrap().text, "The paste destination changed; try again.");
+    assert_eq!(
+        pane.said.last().unwrap().text,
+        "The paste destination changed; try again."
+    );
     pane.path = "/dest".into();
     pane.list_in_flight = true;
     pane.paste(&en, PendingPaste::transfer("/dest"));
@@ -104,7 +117,10 @@ fn navigation_while_reading_cannot_redirect_a_paste() {
     pane.path = "/elsewhere".into();
     pane.get_ok(&en, "copy", paths(&["/a/f1"]), "");
     assert!(pane.asked.is_empty());
-    assert_eq!(pane.said.last().unwrap().text, "The paste destination changed; try again.");
+    assert_eq!(
+        pane.said.last().unwrap().text,
+        "The paste destination changed; try again."
+    );
 }
 
 #[test]
@@ -172,9 +188,15 @@ fn copy_as_publishes_text_and_never_touches_the_file_clipboard() {
 
 #[test]
 fn the_stamped_image_name_matches_the_oracle_sample() {
-    assert_eq!(image_name(stamp()), "Pasted image 2026-09-23 at 10.14.32.png");
+    assert_eq!(
+        image_name(stamp()),
+        "Pasted image 2026-09-23 at 10.14.32.png"
+    );
     assert_eq!(LinkKind::parse("pasteLink"), Some(LinkKind::Relative));
-    assert_eq!(LinkKind::parse("pasteAbsoluteLink"), Some(LinkKind::Absolute));
+    assert_eq!(
+        LinkKind::parse("pasteAbsoluteLink"),
+        Some(LinkKind::Absolute)
+    );
     assert_eq!(LinkKind::parse("pasteHardLink"), Some(LinkKind::Hard));
     assert_eq!(LinkKind::parse("transfer"), None);
 }

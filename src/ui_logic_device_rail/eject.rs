@@ -38,11 +38,15 @@ fn holds(node: &Json, name: &str) -> bool {
 }
 
 fn in_use(node: &Json) -> bool {
-    node.get("mountpoints").and_then(Json::as_array).unwrap_or(&[]).iter().any(|p| match p {
-        Json::Null => false,
-        Json::Str(s) => !s.is_empty(),
-        _ => true,
-    })
+    node.get("mountpoints")
+        .and_then(Json::as_array)
+        .unwrap_or(&[])
+        .iter()
+        .any(|p| match p {
+            Json::Null => false,
+            Json::Str(s) => !s.is_empty(),
+            _ => true,
+        })
 }
 
 fn any_mounted(node: &Json) -> bool {
@@ -61,7 +65,9 @@ pub fn verdict(body: &str, device: &str) -> Verdict {
 
 /// The labels still mounted on the same disk, empty when the row itself is still mounted.
 pub fn blockers(body: &str, device: &str) -> Vec<String> {
-    let Some(Some(disk)) = disk_of(body, device) else { return Vec::new() };
+    let Some(Some(disk)) = disk_of(body, device) else {
+        return Vec::new();
+    };
     let mut mounted = Vec::new();
     collect_mounted(&disk, &mut mounted);
     let name = kernel_name(device);
@@ -73,7 +79,11 @@ pub fn blockers(body: &str, device: &str) -> Vec<String> {
 
 fn collect_mounted(node: &Json, out: &mut Vec<(String, String)>) {
     if in_use(node) {
-        let label = if has(node, "label") { text(node, "label") } else { raw_name(node) };
+        let label = if has(node, "label") {
+            text(node, "label")
+        } else {
+            raw_name(node)
+        };
         out.push((raw_name(node), label));
     }
     for kid in children(node) {
@@ -82,14 +92,35 @@ fn collect_mounted(node: &Json, out: &mut Vec<(String, String)>) {
 }
 
 /// The status sentence for a verdict, and whether it reads as an error.
-pub fn sentence(verdict: Verdict, label: &str, others: &[String], loop_device: bool) -> (Note, bool) {
+pub fn sentence(
+    verdict: Verdict,
+    label: &str,
+    others: &[String],
+    loop_device: bool,
+) -> (Note, bool) {
     match verdict {
-        Verdict::Safe => (Note::new(if loop_device { "device.safe_image" } else { "device.safe" }, &[label]), false),
+        Verdict::Safe => (
+            Note::new(
+                if loop_device {
+                    "device.safe_image"
+                } else {
+                    "device.safe"
+                },
+                &[label],
+            ),
+            false,
+        ),
         Verdict::Attached => (Note::new("device.loop_attached", &[label]), true),
-        Verdict::Mounted if others.is_empty() => (Note::new("device.still_mounted", &[label]), true),
+        Verdict::Mounted if others.is_empty() => {
+            (Note::new("device.still_mounted", &[label]), true)
+        }
         Verdict::Mounted => {
             let list = others.join(", ");
-            let note = Note { key: "device.blocked", args: vec![label.into(), list], count: Some(others.len() as i64) };
+            let note = Note {
+                key: "device.blocked",
+                args: vec![label.into(), list],
+                count: Some(others.len() as i64),
+            };
             (note, true)
         }
         Verdict::Unknown => (Note::new("device.unconfirmed", &[label]), true),
@@ -105,7 +136,10 @@ pub fn releasable(entry: &RailEntry) -> bool {
         (Group::Device, Kind::Volume) => entry.removable || entry.loop_device,
         (Group::Device, Kind::Phone) => true,
         (Group::Network, Kind::Share) if !entry.fstype.is_empty() => {
-            matches!(entry.fstype.to_lowercase().as_str(), "cifs" | "smb2" | "smb3" | "smbfs")
+            matches!(
+                entry.fstype.to_lowercase().as_str(),
+                "cifs" | "smb2" | "smb3" | "smbfs"
+            )
         }
         (Group::Network, Kind::Share) => scheme_of(&entry.uri) != "nfs",
         _ => false,
@@ -130,7 +164,12 @@ pub fn release_from_rows(rows: &[MenuRow]) -> Option<RailAction> {
     if actions.contains(&RailAction::Eject) {
         return Some(RailAction::Eject);
     }
-    actions.into_iter().find(|a| matches!(a, RailAction::Unmount | RailAction::UnmountVolume | RailAction::UnmountPhone))
+    actions.into_iter().find(|a| {
+        matches!(
+            a,
+            RailAction::Unmount | RailAction::UnmountVolume | RailAction::UnmountPhone
+        )
+    })
 }
 
 /// What Ctrl+E does: release a row by its key, or say why nothing was released.
@@ -142,16 +181,32 @@ pub enum Release {
 }
 
 /// Ctrl+E from the rail cursor or from a listing inside a mount; a hidden rail hands off to a one-shot listing.
-pub fn release(rail: Option<(&[RailEntry], Option<usize>)>, dir: &str, from_rail: bool, system_volume: bool, recent: bool) -> Release {
-    let Some((entries, cursor)) = rail else { return Release::Hidden };
-    let entry = if from_rail { cursor.and_then(|i| entries.get(i)) } else { holding(entries, dir) };
+pub fn release(
+    rail: Option<(&[RailEntry], Option<usize>)>,
+    dir: &str,
+    from_rail: bool,
+    system_volume: bool,
+    recent: bool,
+) -> Release {
+    let Some((entries, cursor)) = rail else {
+        return Release::Hidden;
+    };
+    let entry = if from_rail {
+        cursor.and_then(|i| entries.get(i))
+    } else {
+        holding(entries, dir)
+    };
     if let (true, Some(e)) = (from_rail, entry) {
         if e.group == Group::Device && e.kind == Kind::Disk {
             return Release::Say(Note::new("device.system_drive", &[&e.label]));
         }
     }
     let Some(entry) = entry else {
-        let key = if system_volume && !recent { "device.system_volume" } else { "device.no_volume" };
+        let key = if system_volume && !recent {
+            "device.system_volume"
+        } else {
+            "device.no_volume"
+        };
         return Release::Say(Note::new(key, &[]));
     };
     match release_from_rows(&rail_menu(entry)) {

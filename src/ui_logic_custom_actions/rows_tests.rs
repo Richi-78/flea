@@ -105,14 +105,32 @@ fn mn2_actions_lists_matches_before_tags_with_the_lightning_mark() {
 fn mn2_a_preview_leaf_is_routed_to_preview_and_a_run_leaf_to_run() {
     // The menu fires every flyout leaf under the parent's verb, so the leaf's mode, read off the listing the row came from, is the only thing that tells the host preview from run.
     let preview = Listing {
-        actions: vec![action_mode("action:inspect.toml", "Inspect", false, "preview")],
+        actions: vec![action_mode(
+            "action:inspect.toml",
+            "Inspect",
+            false,
+            "preview",
+        )],
         ..listing()
     };
     let row = rows::actions_row(&shown(), &preview).unwrap();
-    assert_eq!(row.submenu.unwrap().len(), 1, "the preview leaf is still drawn");
-    assert_eq!(rows::leaf_previews(&preview, "action:inspect.toml"), Some(true));
-    assert_eq!(rows::leaf_previews(&listing(), "action:resize.toml"), Some(false));
-    assert_eq!(rows::leaf_previews(&listing(), "script:ocr.sh"), Some(false));
+    assert_eq!(
+        row.submenu.unwrap().len(),
+        1,
+        "the preview leaf is still drawn"
+    );
+    assert_eq!(
+        rows::leaf_previews(&preview, "action:inspect.toml"),
+        Some(true)
+    );
+    assert_eq!(
+        rows::leaf_previews(&listing(), "action:resize.toml"),
+        Some(false)
+    );
+    assert_eq!(
+        rows::leaf_previews(&listing(), "script:ocr.sh"),
+        Some(false)
+    );
     assert_eq!(
         rows::leaf_previews(&listing(), "action:gone.toml"),
         None,
@@ -133,7 +151,10 @@ fn mn2_an_empty_listing_offers_no_row_at_all() {
 fn mn2_the_actions_row_ships_on_while_run_script_ships_off() {
     // HIG CHANGES keeps Actions (file menu) on and Run Script off, as src/uischema.rs writes.
     let hidden = crate::ui_logic_context_menus::inventory::SHIPPED_HIDDEN;
-    assert!(!hidden.contains(&rows::ID), "Actions ships on (HIG CHANGES)");
+    assert!(
+        !hidden.contains(&rows::ID),
+        "Actions ships on (HIG CHANGES)"
+    );
     assert!(hidden.contains(&"runScript"), "Run Script ships off");
     let shipped: Vec<String> = hidden.iter().map(|id| (*id).to_owned()).collect();
     assert!(rows::actions_row(&shipped, &listing()).is_some());
@@ -149,11 +170,26 @@ fn mn2_the_actions_switch_takes_it_away_as_well() {
 fn mn2_an_unknown_kind_leaves_manifest_leaves_on_the_flyout_mark() {
     // The repo's native fixture lists a "*/*" runner beside two image actions; only the image ones wear the image mark.
     let mut leaves = Vec::new();
-    for globs in [vec!["*/*"], vec!["video/*"], vec!["image/*", "video/*"], vec!["image/png", "image/jpeg"], vec![]] {
+    for globs in [
+        vec!["*/*"],
+        vec!["video/*"],
+        vec!["image/*", "video/*"],
+        vec!["image/png", "image/jpeg"],
+        vec![],
+    ] {
         let mut wide = action("action:wide.toml", "Wide", false);
         wide.mime = globs.iter().map(|glob| glob.to_string()).collect();
-        let listed = Listing { actions: vec![wide], ..listing() };
-        leaves.push(rows::actions_row(&shown(), &listed).unwrap().submenu.unwrap()[0].glyph);
+        let listed = Listing {
+            actions: vec![wide],
+            ..listing()
+        };
+        leaves.push(
+            rows::actions_row(&shown(), &listed)
+                .unwrap()
+                .submenu
+                .unwrap()[0]
+                .glyph,
+        );
     }
     let flyout = Some(rows::FLYOUT_GLYPH);
     assert_eq!(leaves, [flyout, flyout, flyout, Some("image"), flyout]);
@@ -234,10 +270,17 @@ fn mn2_mime_globs_match_kinds_the_way_manifests_do() {
 
 #[test]
 fn mn2_the_handed_marks_carry_the_board_cuts() {
-    assert_eq!(rows::mark_path("hash"), Some("M4 9h16 M4 15h16 M10 3 8 21 M16 3l-2 18"));
+    assert_eq!(
+        rows::mark_path("hash"),
+        Some("M4 9h16 M4 15h16 M10 3 8 21 M16 3l-2 18")
+    );
     assert_eq!(rows::mark_path("rocket"), None);
     for drawn in ["zap", "bot"] {
-        assert_eq!(rows::mark_path(drawn), None, "{drawn} has one source, mn1's cut table");
+        assert_eq!(
+            rows::mark_path(drawn),
+            None,
+            "{drawn} has one source, mn1's cut table"
+        );
         assert_eq!(rows::static_glyph(drawn), Some(drawn));
     }
 }

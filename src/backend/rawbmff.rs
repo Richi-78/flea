@@ -138,7 +138,13 @@ fn moov(ctx: &mut Ctx, off: u64, len: u64, cands: &mut Vec<(u64, u64)>, facts: &
                 break;
             };
             if ut.as_slice() == MOOV_UUID {
-                canon(ctx, p + BOX_HEAD + USERTYPE, size - BOX_HEAD - USERTYPE, cands, facts);
+                canon(
+                    ctx,
+                    p + BOX_HEAD + USERTYPE,
+                    size - BOX_HEAD - USERTYPE,
+                    cands,
+                    facts,
+                );
             }
         }
         p += size;

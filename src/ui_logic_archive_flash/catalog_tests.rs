@@ -39,7 +39,11 @@ fn every_key_the_unit_draws_is_in_the_english_catalog() {
     for key in keys {
         assert_ne!(i18n.tr(&key), key, "{key} leaks as a key");
     }
-    assert_eq!(i18n.tr("archive.cancel"), "Cancel", "Cancel is Omarchy's own word");
+    assert_eq!(
+        i18n.tr("archive.cancel"),
+        "Cancel",
+        "Cancel is Omarchy's own word"
+    );
 }
 
 #[test]
@@ -56,8 +60,14 @@ fn byte_line_templates_fill_by_position() {
     ] {
         let template = i18n.tr(key);
         assert_ne!(template, key, "{key} resolves");
-        assert!(!template.contains("{f:"), "{key} names no brace hole: {template}");
-        assert!(template.contains('%'), "{key} fills by position: {template}");
+        assert!(
+            !template.contains("{f:"),
+            "{key} names no brace hole: {template}"
+        );
+        assert!(
+            template.contains('%'),
+            "{key} fills by position: {template}"
+        );
     }
 }
 
@@ -89,29 +99,56 @@ fn gpui_cards_draw_no_raw_user_visible_strings() {
         include_str!("../../crates/flea-gui/src/g2/archive_flash/draw_flash.rs"),
         include_str!("../../crates/flea-gui/src/g2/archive_flash/flash/view.rs"),
     ] {
-        for literal in ["\"Image\"", "\"Drives\"", "\"Plug in a USB drive or SD card\""] {
-            assert!(!source.contains(literal), "the catalog owns the string, not the view: {literal}");
+        for literal in [
+            "\"Image\"",
+            "\"Drives\"",
+            "\"Plug in a USB drive or SD card\"",
+        ] {
+            assert!(
+                !source.contains(literal),
+                "the catalog owns the string, not the view: {literal}"
+            );
         }
     }
     let draw = include_str!("../../crates/flea-gui/src/g2/archive_flash/draw.rs");
-    assert!(!draw.contains("section(&draw, \"Flash\")"), "the Flash section resolves through the catalog");
+    assert!(
+        !draw.contains("section(&draw, \"Flash\")"),
+        "the Flash section resolves through the catalog"
+    );
     let flash = include_str!("../../crates/flea-gui/src/g2/archive_flash/draw_flash.rs");
-    assert!(!flash.contains("section(&draw, \"Image\")"), "the flash sections resolve through the catalog");
+    assert!(
+        !flash.contains("section(&draw, \"Image\")"),
+        "the flash sections resolve through the catalog"
+    );
 }
 
 #[test]
 fn german_counts_the_unknown_index_head() {
     let de = language("language-de");
-    assert_eq!(de.trn("archive.extracting.head_unknown_count", 1), "Extracting 1 item");
-    assert_eq!(de.trn("archive.extracting.head_unknown_count", 11), "Extracting 11 items");
+    assert_eq!(
+        de.trn("archive.extracting.head_unknown_count", 1),
+        "Extracting 1 item"
+    );
+    assert_eq!(
+        de.trn("archive.extracting.head_unknown_count", 11),
+        "Extracting 11 items"
+    );
 }
 
 #[test]
 fn german_takes_omarchys_cancel_falls_back_per_string_and_counts_with_its_comma() {
     let de = language("language-de");
     assert_eq!(de.language(), "de");
-    assert_eq!(de.tr("archive.cancel"), "Abbrechen", "Cancel is Omarchy's own Abbrechen");
-    assert_eq!(de.tr("archive.compress.action"), "Compress", "untranslated Flea keys fall back per string");
+    assert_eq!(
+        de.tr("archive.cancel"),
+        "Abbrechen",
+        "Cancel is Omarchy's own Abbrechen"
+    );
+    assert_eq!(
+        de.tr("archive.compress.action"),
+        "Compress",
+        "untranslated Flea keys fall back per string"
+    );
     assert_eq!(de.trn("archive.compress.title", 1), "Compress 1 Item");
     let size = de.locale().format_size(22100);
     assert_eq!(size, "22,1 kB", "sizes take the German decimal comma");

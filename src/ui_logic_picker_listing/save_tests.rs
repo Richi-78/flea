@@ -20,7 +20,9 @@ fn joints_give_the_wrapper_a_break_after_every_segment_mark() {
     let long = "very-long_release.candidate_v2-final.zip";
     assert_eq!(
         joint_name(long).matches('\u{200b}').count(),
-        long.chars().filter(|c| *c == '.' || *c == '_' || *c == '-').count()
+        long.chars()
+            .filter(|c| *c == '.' || *c == '_' || *c == '-')
+            .count()
     );
 }
 
@@ -28,13 +30,25 @@ fn joints_give_the_wrapper_a_break_after_every_segment_mark() {
 fn the_save_check_runs_empty_then_refused_then_location_then_probe() {
     assert_eq!(check_save_name("", None, false), SaveCheck::NeedName);
     assert_eq!(check_save_name("a/b", None, false), SaveCheck::Refused);
-    assert_eq!(check_save_name("a.txt", Some(false), true), SaveCheck::LocationChanged);
-    assert_eq!(check_save_name("a.txt", Some(true), false), SaveCheck::Exists);
-    assert_eq!(check_save_name("a.txt", Some(false), false), SaveCheck::Ready);
+    assert_eq!(
+        check_save_name("a.txt", Some(false), true),
+        SaveCheck::LocationChanged
+    );
+    assert_eq!(
+        check_save_name("a.txt", Some(true), false),
+        SaveCheck::Exists
+    );
+    assert_eq!(
+        check_save_name("a.txt", Some(false), false),
+        SaveCheck::Ready
+    );
     // An unprobed name never writes.
     assert_eq!(check_save_name("a.txt", None, false), SaveCheck::Probe);
     // A moved location outranks a taken name.
-    assert_eq!(check_save_name("a.txt", Some(true), true), SaveCheck::LocationChanged);
+    assert_eq!(
+        check_save_name("a.txt", Some(true), true),
+        SaveCheck::LocationChanged
+    );
     // A refused name stays refused even where it also exists or moved.
     assert_eq!(check_save_name("..", Some(true), true), SaveCheck::Refused);
 }
@@ -47,7 +61,10 @@ fn an_empty_name_is_asked_for_before_a_location_or_a_name_is_checked() {
 #[test]
 fn the_refused_line_keeps_the_name_and_the_rule_whole() {
     let i18n = english();
-    assert_eq!(save_refused(&i18n, "a/b"), "a/b cannot be used: a name cannot be empty, . or .., or contain /");
+    assert_eq!(
+        save_refused(&i18n, "a/b"),
+        "a/b cannot be used: a name cannot be empty, . or .., or contain /"
+    );
     // A placeholder inside the name is an argument, never a template.
     assert_eq!(
         save_refused(&i18n, "a%1b"),
@@ -59,7 +76,10 @@ fn the_refused_line_keeps_the_name_and_the_rule_whole() {
 fn collision_sentences_fill_the_jointed_name_as_one_argument() {
     let i18n = english();
     let jointed = joint_name("report.txt");
-    assert_eq!(collision_short(&i18n, &jointed), "report.\u{200b}txt already exists here.");
+    assert_eq!(
+        collision_short(&i18n, &jointed),
+        "report.\u{200b}txt already exists here."
+    );
     assert_eq!(
         collision_review(&i18n, &jointed),
         "report.\u{200b}txt already exists here. Review it before you continue."
@@ -69,9 +89,24 @@ fn collision_sentences_fill_the_jointed_name_as_one_argument() {
 #[test]
 fn failure_and_location_sentences_are_whole_catalog_strings() {
     let i18n = english();
-    assert_eq!(list_failed(&i18n, "failed"), "This folder could not be listed.");
-    assert_eq!(list_failed(&i18n, "dead"), "Flea stopped responding, so this folder could not be listed.");
-    assert_eq!(list_failed(&i18n, "unstarted"), "This folder could not be listed. Restart Flea.");
-    assert_eq!(save_stopped(&i18n), "Flea stopped responding. Cancel and reopen this request.");
-    assert_eq!(save_moved(&i18n), "The save location changed; review it again.");
+    assert_eq!(
+        list_failed(&i18n, "failed"),
+        "This folder could not be listed."
+    );
+    assert_eq!(
+        list_failed(&i18n, "dead"),
+        "Flea stopped responding, so this folder could not be listed."
+    );
+    assert_eq!(
+        list_failed(&i18n, "unstarted"),
+        "This folder could not be listed. Restart Flea."
+    );
+    assert_eq!(
+        save_stopped(&i18n),
+        "Flea stopped responding. Cancel and reopen this request."
+    );
+    assert_eq!(
+        save_moved(&i18n),
+        "The save location changed; review it again."
+    );
 }

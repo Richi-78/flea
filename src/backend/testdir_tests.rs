@@ -8,13 +8,30 @@ fn review_constructor_handle_open_failure_cleans_its_created_root() {
         assert!(root.is_absolute() && !root.as_os_str().is_empty());
         assert!(root.join(MARKER).is_file());
         #[repr(C)]
-        struct Limit { current: u64, maximum: u64 }
+        struct Limit {
+            current: u64,
+            maximum: u64,
+        }
         extern "C" {
             fn setrlimit(resource: i32, limit: *const Limit) -> i32;
         }
-        assert_eq!(unsafe { setrlimit(7, &Limit { current: 0, maximum: 0 }) }, 0);
+        assert_eq!(
+            unsafe {
+                setrlimit(
+                    7,
+                    &Limit {
+                        current: 0,
+                        maximum: 0,
+                    },
+                )
+            },
+            0
+        );
         let result = std::panic::catch_unwind(|| TestDir::new_in("handle-open-failure", &root));
-        assert!(result.is_err(), "the held-directory open must fail without descriptor capacity");
+        assert!(
+            result.is_err(),
+            "the held-directory open must fail without descriptor capacity"
+        );
         return;
     }
     let outer = TestDir::new("handle-open-failure");
@@ -24,10 +41,21 @@ fn review_constructor_handle_open_failure_cleans_its_created_root() {
         .stdin(std::process::Stdio::null()).output().unwrap();
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{stderr}");
-    assert!(stderr.contains("hold the newly created test sandbox") && stderr.contains("Too many open files"), "{stderr}");
-    let leaked: Vec<_> = std::fs::read_dir(outer.path()).unwrap().map(|entry| entry.unwrap())
-        .filter(|entry| entry.file_type().unwrap().is_dir()).map(|entry| entry.path()).collect();
-    assert!(leaked.is_empty(), "constructor leaked roots after directory-handle open failure: {leaked:?}");
+    assert!(
+        stderr.contains("hold the newly created test sandbox")
+            && stderr.contains("Too many open files"),
+        "{stderr}"
+    );
+    let leaked: Vec<_> = std::fs::read_dir(outer.path())
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_type().unwrap().is_dir())
+        .map(|entry| entry.path())
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "constructor leaked roots after directory-handle open failure: {leaked:?}"
+    );
 }
 
 #[test]
@@ -36,17 +64,30 @@ fn review_rollback_keeps_a_different_directory_at_its_old_name() {
     let path = outer.join("flea-test-constructing");
     outer.assert_contains(&path);
     std::fs::create_dir(&path).unwrap();
-    outer.file("flea-test-constructing/.flea-test-sandbox", "original marker");
+    outer.file(
+        "flea-test-constructing/.flea-test-sandbox",
+        "original marker",
+    );
     let rollback = UnmarkedDir::new(&path).unwrap();
     let held = outer.join("held-original");
     std::fs::rename(&path, &held).unwrap();
     std::fs::create_dir(&path).unwrap();
     let replacement = path.symlink_metadata().unwrap();
     drop(rollback);
-    assert!(path.is_dir(), "rollback deleted a replacement directory it never created");
+    assert!(
+        path.is_dir(),
+        "rollback deleted a replacement directory it never created"
+    );
     let after = path.symlink_metadata().unwrap();
-    assert_eq!((after.dev(), after.ino()), (replacement.dev(), replacement.ino()));
-    assert_eq!(std::fs::read_to_string(held.join(MARKER)).unwrap(), "original marker", "a mismatch leaves the original alone too");
+    assert_eq!(
+        (after.dev(), after.ino()),
+        (replacement.dev(), replacement.ino())
+    );
+    assert_eq!(
+        std::fs::read_to_string(held.join(MARKER)).unwrap(),
+        "original marker",
+        "a mismatch leaves the original alone too"
+    );
 }
 
 #[test]
@@ -58,17 +99,30 @@ fn review_rollback_keeps_a_marker_through_a_replacement_symlink() {
     let path = outer.join("flea-test-constructing");
     outer.assert_contains(&path);
     std::fs::create_dir(&path).unwrap();
-    outer.file("flea-test-constructing/.flea-test-sandbox", "original marker");
+    outer.file(
+        "flea-test-constructing/.flea-test-sandbox",
+        "original marker",
+    );
     let rollback = UnmarkedDir::new(&path).unwrap();
     let held = outer.join("held-original");
     std::fs::rename(&path, &held).unwrap();
     std::os::unix::fs::symlink(&victim, &path).unwrap();
     drop(rollback);
     assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "must survive");
-    assert!(marker.is_file(), "rollback unlinked the marker of a different nonempty root through a symlink");
+    assert!(
+        marker.is_file(),
+        "rollback unlinked the marker of a different nonempty root through a symlink"
+    );
     assert_eq!(std::fs::read_link(&path).unwrap(), victim);
-    assert_eq!(std::fs::read_to_string(marker).unwrap(), "other root marker");
-    assert_eq!(std::fs::read_to_string(held.join(MARKER)).unwrap(), "original marker", "a mismatch leaves the original alone too");
+    assert_eq!(
+        std::fs::read_to_string(marker).unwrap(),
+        "other root marker"
+    );
+    assert_eq!(
+        std::fs::read_to_string(held.join(MARKER)).unwrap(),
+        "original marker",
+        "a mismatch leaves the original alone too"
+    );
 }
 
 #[test]
@@ -79,7 +133,11 @@ fn review_constructor_failure_cannot_unlink_another_root_marker() {
         assert!(root.is_absolute() && !root.as_os_str().is_empty());
         assert!(root.join(MARKER).is_file());
         let tag = "marker-swap-child";
-        let path = root.join(format!("{PREFIX}{tag}-{}-{}", std::process::id(), NEXT.load(Ordering::Relaxed)));
+        let path = root.join(format!(
+            "{PREFIX}{tag}-{}-{}",
+            std::process::id(),
+            NEXT.load(Ordering::Relaxed)
+        ));
         let held = root.join("held-original");
         let victim = root.join("other-root");
         std::panic::set_hook(Box::new(move |_| {
@@ -87,15 +145,32 @@ fn review_constructor_failure_cannot_unlink_another_root_marker() {
             std::os::unix::fs::symlink(&victim, &path).unwrap();
         }));
         #[repr(C)]
-        struct Limit { current: u64, maximum: u64 }
+        struct Limit {
+            current: u64,
+            maximum: u64,
+        }
         extern "C" {
             fn setrlimit(resource: i32, limit: *const Limit) -> i32;
             fn signal(number: i32, handler: usize) -> usize;
         }
         assert_ne!(unsafe { signal(25, 1) }, usize::MAX);
-        assert_eq!(unsafe { setrlimit(1, &Limit { current: 0, maximum: 0 }) }, 0);
+        assert_eq!(
+            unsafe {
+                setrlimit(
+                    1,
+                    &Limit {
+                        current: 0,
+                        maximum: 0,
+                    },
+                )
+            },
+            0
+        );
         let result = std::panic::catch_unwind(|| TestDir::new_in(tag, &root));
-        assert!(result.is_err(), "the real constructor must hit the marker write failure");
+        assert!(
+            result.is_err(),
+            "the real constructor must hit the marker write failure"
+        );
         return;
     }
     let outer = TestDir::new("real-constructor-swap");
@@ -103,14 +178,36 @@ fn review_constructor_failure_cannot_unlink_another_root_marker() {
     let marker = outer.file("other-root/.flea-test-sandbox", "other root marker");
     let sentinel = outer.file("other-root/keep.txt", "must survive");
     let result = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "backend::testdir::tests::review_constructor_failure_cannot_unlink_another_root_marker", "--nocapture"])
+        .args([
+            "--exact",
+            "backend::testdir::tests::review_constructor_failure_cannot_unlink_another_root_marker",
+            "--nocapture",
+        ])
         .env(CHILD_ROOT, outer.path())
-        .stdin(std::process::Stdio::null()).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "must survive");
-    assert!(marker.is_file(), "real constructor rollback unlinked another root marker after a path swap");
-    assert_eq!(std::fs::read_to_string(marker).unwrap(), "other root marker");
-    assert_eq!(std::fs::metadata(outer.join("held-original").join(MARKER)).unwrap().len(), 0, "a mismatch preserves the partial original marker");
+    assert!(
+        marker.is_file(),
+        "real constructor rollback unlinked another root marker after a path swap"
+    );
+    assert_eq!(
+        std::fs::read_to_string(marker).unwrap(),
+        "other root marker"
+    );
+    assert_eq!(
+        std::fs::metadata(outer.join("held-original").join(MARKER))
+            .unwrap()
+            .len(),
+        0,
+        "a mismatch preserves the partial original marker"
+    );
 }
 
 #[test]
@@ -121,26 +218,62 @@ fn freed_inode_marker_write_failure_cleans_created_root() {
         const SIGXFSZ: i32 = 25;
         const SIG_IGN: usize = 1;
         #[repr(C)]
-        struct Limit { current: u64, maximum: u64 }
+        struct Limit {
+            current: u64,
+            maximum: u64,
+        }
         extern "C" {
             fn setrlimit(resource: i32, limit: *const Limit) -> i32;
             fn signal(number: i32, handler: usize) -> usize;
         }
-        assert_ne!(unsafe { signal(SIGXFSZ, SIG_IGN) }, usize::MAX, "ignore the file-size signal");
-        assert_eq!(unsafe { setrlimit(RLIMIT_FSIZE, &Limit { current: 0, maximum: 0 }) }, 0);
-        let result = std::panic::catch_unwind(|| TestDir::new_in("marker-write-failure", Path::new(&root)));
+        assert_ne!(
+            unsafe { signal(SIGXFSZ, SIG_IGN) },
+            usize::MAX,
+            "ignore the file-size signal"
+        );
+        assert_eq!(
+            unsafe {
+                setrlimit(
+                    RLIMIT_FSIZE,
+                    &Limit {
+                        current: 0,
+                        maximum: 0,
+                    },
+                )
+            },
+            0
+        );
+        let result =
+            std::panic::catch_unwind(|| TestDir::new_in("marker-write-failure", Path::new(&root)));
         assert!(result.is_err(), "the injected marker write must fail");
         return;
     }
     let outer = TestDir::new("marker-write-failure");
     let result = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "backend::testdir::tests::freed_inode_marker_write_failure_cleans_created_root", "--nocapture"])
+        .args([
+            "--exact",
+            "backend::testdir::tests::freed_inode_marker_write_failure_cleans_created_root",
+            "--nocapture",
+        ])
         .env(CHILD_ROOT, outer.path())
-        .stdin(std::process::Stdio::null()).output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    let leaked: Vec<_> = std::fs::read_dir(outer.path()).unwrap().map(|entry| entry.unwrap())
-        .filter(|entry| entry.file_type().unwrap().is_dir()).map(|entry| entry.path()).collect();
-    assert!(leaked.is_empty(), "constructor leaked roots after marker failure: {leaked:?}");
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let leaked: Vec<_> = std::fs::read_dir(outer.path())
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_type().unwrap().is_dir())
+        .map(|entry| entry.path())
+        .collect();
+    assert!(
+        leaked.is_empty(),
+        "constructor leaked roots after marker failure: {leaked:?}"
+    );
 }
 
 #[test]
@@ -154,7 +287,10 @@ fn an_explicit_sandbox_root_keeps_containment_and_cleanup() {
         assert!(std::panic::catch_unwind(|| inner.assert_contains(outer.path())).is_err());
         kept = inner.path().to_path_buf();
     }
-    assert!(!kept.exists(), "an explicit-root sandbox is removed on drop");
+    assert!(
+        !kept.exists(),
+        "an explicit-root sandbox is removed on drop"
+    );
     assert!(outer.path().is_dir(), "the parent sandbox stays in place");
     assert!(allowed_root(Path::new("relative")).is_none());
     assert!(allowed_root(&PathBuf::from(std::env::var_os("HOME").unwrap())).is_none());
@@ -175,7 +311,11 @@ fn a_sandbox_holding_a_directory_the_owner_cannot_write_is_still_removed() {
         std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o500)).unwrap();
         d.path().to_path_buf()
     };
-    assert!(!kept.exists(), "the sandbox goes with the test that made it: {}", kept.display());
+    assert!(
+        !kept.exists(),
+        "the sandbox goes with the test that made it: {}",
+        kept.display()
+    );
 }
 
 // The walk is handed a name that is a symlink, which is the shape a planted /tmp entry takes, and
@@ -190,19 +330,46 @@ fn the_repair_walk_changes_nothing_through_a_symlink_it_is_handed() {
     std::os::unix::fs::symlink(&target, &planted).unwrap();
     owner_can_write(&planted);
     let mode = target.symlink_metadata().unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o500, "a symlink is not the directory to repair, and its target is untouched");
+    assert_eq!(
+        mode, 0o500,
+        "a symlink is not the directory to repair, and its target is untouched"
+    );
 }
 
 #[test]
 fn temporary_roots_never_include_home_or_its_descendants() {
     let home = Path::new("/home/gm");
     assert!(canonical_temp_root_allowed(Path::new("/tmp"), home));
-    assert!(canonical_temp_root_allowed(Path::new("/private/tmp"), Path::new("/Users/gm")));
-    for path in ["/home/gm", "/home/gm/Work", "/home/gm/.config", "/home/gm/.local", "/home/gm/.cache", "/home/gm/tmp", "/home/gm/tmp/nested", "/", "", "relative"] {
-        assert!(!canonical_temp_root_allowed(Path::new(path), home), "unsafe temporary root: {}", path);
+    assert!(canonical_temp_root_allowed(
+        Path::new("/private/tmp"),
+        Path::new("/Users/gm")
+    ));
+    for path in [
+        "/home/gm",
+        "/home/gm/Work",
+        "/home/gm/.config",
+        "/home/gm/.local",
+        "/home/gm/.cache",
+        "/home/gm/tmp",
+        "/home/gm/tmp/nested",
+        "/",
+        "",
+        "relative",
+    ] {
+        assert!(
+            !canonical_temp_root_allowed(Path::new(path), home),
+            "unsafe temporary root: {}",
+            path
+        );
     }
-    assert!(!canonical_temp_root_allowed(Path::new("/tmp"), Path::new("relative")));
-    assert!(!canonical_temp_root_allowed(Path::new("/tmp"), Path::new("/")));
+    assert!(!canonical_temp_root_allowed(
+        Path::new("/tmp"),
+        Path::new("relative")
+    ));
+    assert!(!canonical_temp_root_allowed(
+        Path::new("/tmp"),
+        Path::new("/")
+    ));
 }
 
 #[test]
@@ -218,7 +385,12 @@ fn containment_refuses_empty_relative_outside_and_parent_paths() {
     let d = TestDir::new("containment");
     d.assert_contains(d.path());
     d.assert_contains(&d.join("missing/child"));
-    for path in [PathBuf::new(), PathBuf::from("relative"), PathBuf::from("/"), d.join("../outside")] {
+    for path in [
+        PathBuf::new(),
+        PathBuf::from("relative"),
+        PathBuf::from("/"),
+        d.join("../outside"),
+    ] {
         assert!(std::panic::catch_unwind(|| d.assert_contains(&path)).is_err());
     }
 }
@@ -250,7 +422,10 @@ fn a_replaced_path_reads_new_bytes_while_its_old_handle_keeps_old_bytes() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
     let mut old_body = String::new();
     std::io::Read::read_to_string(&mut held, &mut old_body).unwrap();
-    assert_eq!(old_body, "old", "replacement must not rewrite the held file");
+    assert_eq!(
+        old_body, "old",
+        "replacement must not rewrite the held file"
+    );
 }
 
 #[test]

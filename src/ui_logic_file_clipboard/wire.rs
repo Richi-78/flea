@@ -29,7 +29,11 @@ pub fn clip_watch_line() -> String {
 }
 
 pub fn paths_request_line(rows: &[usize]) -> String {
-    let rows = rows.iter().map(|row| row.to_string()).collect::<Vec<_>>().join(",");
+    let rows = rows
+        .iter()
+        .map(|row| row.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
     format!("{{\"c\":\"paths\",\"rows\":[{rows}]}}")
 }
 
@@ -53,10 +57,28 @@ pub fn paste_image_line(dest: &str, name: &str) -> String {
 /// One parsed `t:clip` line; every other line is None, never an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClipEvent {
-    Set { ok: bool, token: String, error: String },
-    Changed { clip: String, paths: Vec<String>, token: String, error: String },
-    Get { ok: bool, clip: String, paths: Vec<String>, token: String, error: String },
-    Clear { ok: bool, error: String },
+    Set {
+        ok: bool,
+        token: String,
+        error: String,
+    },
+    Changed {
+        clip: String,
+        paths: Vec<String>,
+        token: String,
+        error: String,
+    },
+    Get {
+        ok: bool,
+        clip: String,
+        paths: Vec<String>,
+        token: String,
+        error: String,
+    },
+    Clear {
+        ok: bool,
+        error: String,
+    },
 }
 
 fn text(doc: &Json, key: &str) -> Result<String, String> {

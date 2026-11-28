@@ -40,7 +40,10 @@ impl Moves {
 
     pub fn at(state_dir: &Path) -> Moves {
         let dir = state_dir.join(DIR);
-        Moves { file: dir.join(MOVES), lock: dir.join(LOCK) }
+        Moves {
+            file: dir.join(MOVES),
+            lock: dir.join(LOCK),
+        }
     }
 
     // One record, not a history: the card offers one step back, so a second move replaces the first.
@@ -48,7 +51,10 @@ impl Moves {
         if moves.is_empty() {
             return Ok(());
         }
-        let dir = self.file.parent().ok_or("the shelf has no folder to write in")?;
+        let dir = self
+            .file
+            .parent()
+            .ok_or("the shelf has no folder to write in")?;
         uistore::make_dir(dir)?;
         let lock = uistore::take_lock(&self.lock)?;
         crate::persistdoc::read(&self.file, moves_shape)?;
@@ -59,7 +65,10 @@ impl Moves {
 
     // When the move happened, which is the only question the two halves of undo ask of each other.
     pub fn at_ms(&self) -> u64 {
-        read_doc(&self.file).get("at").and_then(Json::as_f64).unwrap_or(0.0) as u64
+        read_doc(&self.file)
+            .get("at")
+            .and_then(Json::as_f64)
+            .unwrap_or(0.0) as u64
     }
 
     // Read and remove as one step, the way the pane's journal pops an entry before reversing it: a
@@ -73,7 +82,11 @@ impl Moves {
         let removed = match fs::remove_file(&self.file) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("{} could not be spent: {}", self.file.display(), io_message(&e))),
+            Err(e) => Err(format!(
+                "{} could not be spent: {}",
+                self.file.display(),
+                io_message(&e)
+            )),
         };
         give_back(&self.lock, lock);
         removed?;
@@ -94,7 +107,13 @@ fn doc_of(moves: &[Move], at_ms: u64) -> Json {
                 ("kind".to_string(), Json::Str(m.kind.to_string())),
             ];
             if let Some((sec, nsec)) = m.born {
-                fields.push(("born".to_string(), Json::Arr(vec![Json::Str(sec.to_string()), Json::Str(nsec.to_string())])));
+                fields.push((
+                    "born".to_string(),
+                    Json::Arr(vec![
+                        Json::Str(sec.to_string()),
+                        Json::Str(nsec.to_string()),
+                    ]),
+                ));
             }
             Json::Obj(fields)
         })
@@ -124,7 +143,11 @@ pub(crate) fn moves_shape(doc: &Json) -> bool {
 // Sample input: {"at":1789426926000,"moves":[{"from":"/home/gm/a.txt","to":"/home/gm/Work/a.txt","dev":"66306","ino":"41","kind":"32768","born":["1789426900","5000"]}]}
 // Reject incomplete rows and malformed birth pairs; accept legacy rows without birth time.
 pub fn moves_of(doc: &Json) -> Vec<Move> {
-    let rows = doc.get("moves").and_then(Json::as_array).map(<[Json]>::to_vec).unwrap_or_default();
+    let rows = doc
+        .get("moves")
+        .and_then(Json::as_array)
+        .map(<[Json]>::to_vec)
+        .unwrap_or_default();
     rows.iter()
         .filter_map(|row| {
             let from = row.get("from").and_then(Json::as_str)?;
@@ -139,7 +162,14 @@ pub fn moves_of(doc: &Json) -> Vec<Move> {
             if from.is_empty() || to.is_empty() {
                 return None;
             }
-            Some(Move { from: from.to_string(), to: to.to_string(), dev, ino, kind, born })
+            Some(Move {
+                from: from.to_string(),
+                to: to.to_string(),
+                dev,
+                ino,
+                kind,
+                born,
+            })
         })
         .collect()
 }
@@ -167,7 +197,9 @@ pub fn moves_from(steps: &[Step]) -> Vec<Move> {
     steps
         .iter()
         .filter_map(|step| match step {
-            Step::Moved { from, to, after, .. } => {
+            Step::Moved {
+                from, to, after, ..
+            } => {
                 let (dev, ino, kind) = after.parts();
                 Some(Move {
                     from: from.to_string_lossy().to_string(),
@@ -209,7 +241,11 @@ pub fn undo() -> i32 {
 }
 
 fn newest_pile(summon: &Summon) -> u64 {
-    summon.piles().first().and_then(|pile| pile.get("at").and_then(Json::as_f64)).unwrap_or(0.0) as u64
+    summon
+        .piles()
+        .first()
+        .and_then(|pile| pile.get("at").and_then(Json::as_f64))
+        .unwrap_or(0.0) as u64
 }
 
 // Newest first, the order the journal reverses in, so a move that landed two items in the same name
@@ -252,14 +288,27 @@ fn reverse(moves: &Moves) -> i32 {
 // move put there, or something else has taken that name since and this would carry it off.
 fn put_back(step: &Move) -> Result<(), String> {
     let to = Path::new(&step.to);
-    let meta = fs::symlink_metadata(to)
-        .map_err(|e| format!("{} is not where the move left it: {}", step.to, io_message(&e)))?;
+    let meta = fs::symlink_metadata(to).map_err(|e| {
+        format!(
+            "{} is not where the move left it: {}",
+            step.to,
+            io_message(&e)
+        )
+    })?;
     let landed = ItemIdentity::record(&meta);
     let (dev, ino, kind) = landed.parts();
-    if dev != step.dev || ino != step.ino || kind != step.kind || born_differs(step.born, landed.born()) {
-        return Err(format!("{} was replaced since the move, so undo left it in place", step.to));
+    if dev != step.dev
+        || ino != step.ino
+        || kind != step.kind
+        || born_differs(step.born, landed.born())
+    {
+        return Err(format!(
+            "{} was replaced since the move, so undo left it in place",
+            step.to
+        ));
     }
-    move_back(to, Path::new(&step.from)).map_err(|e| format!("{} could not go back ({})", step.from, e.msg))
+    move_back(to, Path::new(&step.from))
+        .map_err(|e| format!("{} could not go back ({})", step.from, e.msg))
 }
 
 // A move took its rows off the pile and re-pointed the pinned ones, so undoing it does both in
@@ -268,7 +317,10 @@ fn settle_back(shelf: &Shelf, back: &[&Move]) -> Result<(), String> {
     if back.is_empty() {
         return Ok(());
     }
-    let repoint: Vec<(String, String)> = back.iter().map(|m| (m.to.clone(), m.from.clone())).collect();
+    let repoint: Vec<(String, String)> = back
+        .iter()
+        .map(|m| (m.to.clone(), m.from.clone()))
+        .collect();
     shelf.repoint(&repoint)?;
     // Reversed again, because the walk home takes the newest first and the rows go back on in the
     // order they were on in.
@@ -284,7 +336,11 @@ fn read_doc(path: &Path) -> Json {
 // unlock that failed is not the answer to that question.
 fn give_back(path: &Path, lock: fs::File) {
     if let Err(e) = uistore::unlock(&lock) {
-        eprintln!("flea: {} could not be unlocked: {}", path.display(), io_message(&e));
+        eprintln!(
+            "flea: {} could not be unlocked: {}",
+            path.display(),
+            io_message(&e)
+        );
     }
 }
 

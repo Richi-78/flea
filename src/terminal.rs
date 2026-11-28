@@ -112,7 +112,10 @@ pub fn detach(child: &mut Command) {
     // One helper owns the environment, so a new guard reaches every launcher at once; see src/open.rs.
     crate::open::prepare(child);
     // The child outlives us, so an inherited pipe would kill it on its first write; see AGENTS.md "Opening a file".
-    child.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    child
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     // Its own process group, so nothing that later kills Flea's group reaches the child.
     child.process_group(0);
 }
@@ -131,7 +134,11 @@ mod tests {
         detach(&mut child);
         for name in crate::tearoff::ENV {
             let entry = child.get_envs().find(|(key, _)| *key == OsStr::new(name));
-            assert_eq!(entry, Some((OsStr::new(name), None)), "{name} survived detach");
+            assert_eq!(
+                entry,
+                Some((OsStr::new(name), None)),
+                "{name} survived detach"
+            );
         }
     }
 }

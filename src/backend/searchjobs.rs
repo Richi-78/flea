@@ -1,14 +1,14 @@
 // One retained execution worker owns the session during an answer; the loop alone publishes it.
-use flea::bytename::ExactText as _;
 use super::events::Event;
 use super::searchreq::{Answer, Cancelled};
 use super::searchsession::Session;
 use super::state::{State, Tables};
 use super::thumbs::Pool;
+use crate::backend::events::Sender;
 use crate::error::FleaError;
+use flea::bytename::ExactText as _;
 use std::collections::VecDeque;
 use std::io::Write;
-use crate::backend::events::Sender;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc::{channel, sync_channel, Receiver, SyncSender};
 use std::thread::JoinHandle;
@@ -46,8 +46,12 @@ impl Worker {
         let (done, rx) = channel();
         let handle = std::thread::spawn(move || {
             while let Ok((session, work)) = jobs.recv() {
-                if done.send(execute(session, work, &events)).is_err() { break; }
-                if events.send(Event::SearchReady).is_err() { break; }
+                if done.send(execute(session, work, &events)).is_err() {
+                    break;
+                }
+                if events.send(Event::SearchReady).is_err() {
+                    break;
+                }
             }
         });
         Self { tx, rx, handle }
@@ -65,15 +69,26 @@ fn execute(mut session: Session, work: Work, events: &Sender<Event>) -> Done {
         }
         Work::Walked => {
             if session.poll_walked() {
-                let answer = session.answer_held().or_else(|| session.re_answer_standing());
-                if answer.is_none() { empty = session.landing_empty(); }
+                let answer = session
+                    .answer_held()
+                    .or_else(|| session.re_answer_standing());
+                if answer.is_none() {
+                    empty = session.landing_empty();
+                }
                 answer
-            } else { None }
+            } else {
+                None
+            }
         }
         Work::Held => {
-            if session.hold_until.is_some_and(|until| until <= std::time::Instant::now()) {
+            if session
+                .hold_until
+                .is_some_and(|until| until <= std::time::Instant::now())
+            {
                 session.answer_held()
-            } else { None }
+            } else {
+                None
+            }
         }
         Work::Refresh => session.re_answer_now(),
         // A recursive watch delta is reconciled before its standing query is re-run, as on the loop before.
@@ -120,7 +135,13 @@ fn execute(mut session: Session, work: Work, events: &Sender<Event>) -> Done {
             (None, Some(error))
         }
     };
-    Done { session, answer, cancelled, empty, failed }
+    Done {
+        session,
+        answer,
+        cancelled,
+        empty,
+        failed,
+    }
 }
 
 struct Previous {
@@ -142,13 +163,19 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
-    pub(crate) fn busy(&self) -> bool { self.previous.is_some() }
-
-    pub(crate) fn supersede(&mut self, gen: usize) {
-        if self.busy() && gen > self.gen { self.discard = true; }
+    pub(crate) fn busy(&self) -> bool {
+        self.previous.is_some()
     }
 
-    pub(crate) fn close_after_waiting(&mut self) { self.waiting.push_back(Event::Closed); }
+    pub(crate) fn supersede(&mut self, gen: usize) {
+        if self.busy() && gen > self.gen {
+            self.discard = true;
+        }
+    }
+
+    pub(crate) fn close_after_waiting(&mut self) {
+        self.waiting.push_back(Event::Closed);
+    }
 
     fn stop(&mut self) {
         if let Some(Worker { tx, rx, handle }) = self.worker.take() {
@@ -160,8 +187,17 @@ impl Gate {
 
     // Ordinary events keep their arrival order while a query runs, including windows and scope changes.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn route(&mut self, event: Event, st: &mut State, out: &mut impl Write, tb: &Tables,
-        pool: &Pool, events: &Sender<Event>, buffered: &mut VecDeque<Event>, listing_busy: bool) -> Option<Event> {
+    pub(crate) fn route(
+        &mut self,
+        event: Event,
+        st: &mut State,
+        out: &mut impl Write,
+        tb: &Tables,
+        pool: &Pool,
+        events: &Sender<Event>,
+        buffered: &mut VecDeque<Event>,
+        listing_busy: bool,
+    ) -> Option<Event> {
         if matches!(event, Event::SearchReady) {
             self.finish(st, out, tb, pool, buffered);
             return None;
@@ -169,9 +205,15 @@ impl Gate {
         if self.busy() {
             if let Event::Request(line) = &event {
                 let command = crate::json::field_str(line, "c").unwrap_or_default();
-                let newer = command == "searchquery" && crate::json::field_usize(line, "gen").unwrap_or(0) > self.gen;
+                let newer = command == "searchquery"
+                    && crate::json::field_usize(line, "gen").unwrap_or(0) > self.gen;
                 // A sort replays after the query in flight, so that query publishes first and is never dropped.
-                if newer || matches!(command.as_str(), "searchclose" | "searchopen" | "list" | "listpaths" | "search" | "quit") {
+                if newer
+                    || matches!(
+                        command.as_str(),
+                        "searchclose" | "searchopen" | "list" | "listpaths" | "search" | "quit"
+                    )
+                {
                     self.discard = true;
                 }
             }
@@ -181,9 +223,17 @@ impl Gate {
         let work = if !listing_busy && st.search_session.is_some() {
             match &event {
                 Event::Request(line) => match super::proto::parse_request(line) {
-                    super::proto::Request::SearchQuery { query, gen, count, sizes } if !query.is_empty() => {
-                        Some(Work::Query(query, gen, count.unwrap_or(super::searchsession::FIRST_WINDOW_DEFAULT), sizes))
-                    }
+                    super::proto::Request::SearchQuery {
+                        query,
+                        gen,
+                        count,
+                        sizes,
+                    } if !query.is_empty() => Some(Work::Query(
+                        query,
+                        gen,
+                        count.unwrap_or(super::searchsession::FIRST_WINDOW_DEFAULT),
+                        sizes,
+                    )),
                     super::proto::Request::SearchCancel => Some(Work::Cancel),
                     _ => None,
                 },
@@ -193,11 +243,18 @@ impl Gate {
                 Event::SearchDelta(token) => Some(Work::Delta(*token)),
                 _ => None,
             }
-        } else { None };
+        } else {
+            None
+        };
         if let Some(work) = work {
-            if !matches!(work, Work::Query(..)) { super::searchremap::freeze(st); }
+            if !matches!(work, Work::Query(..)) {
+                super::searchremap::freeze(st);
+            }
             let mut session = st.search_session.take().unwrap();
-            self.gen = match &work { Work::Query(_, gen, _, _) => *gen, _ => session.last_answered_gen };
+            self.gen = match &work {
+                Work::Query(_, gen, _, _) => *gen,
+                _ => session.last_answered_gen,
+            };
             // Row ids move only with a patch or a compaction, and both advance the index epoch.
             let epoch = session.index.lock().unwrap().epoch;
             self.previous = Some(Previous {
@@ -215,12 +272,28 @@ impl Gate {
                 self.publish(done, st, out, tb, pool, buffered);
                 return None;
             }
-            let worker = self.worker.get_or_insert_with(|| Worker::new(events.clone()));
-            worker.tx.send((session, work)).unwrap_or_else(|_| panic!("search execution worker stopped"));
+            let worker = self
+                .worker
+                .get_or_insert_with(|| Worker::new(events.clone()));
+            worker
+                .tx
+                .send((session, work))
+                .unwrap_or_else(|_| panic!("search execution worker stopped"));
             None
         } else {
             if let Event::Request(line) = &event {
-                if matches!(crate::json::field_str(line, "c").as_deref(), Some("searchclose" | "searchopen" | "list" | "listpaths" | "sort" | "search" | "quit")) {
+                if matches!(
+                    crate::json::field_str(line, "c").as_deref(),
+                    Some(
+                        "searchclose"
+                            | "searchopen"
+                            | "list"
+                            | "listpaths"
+                            | "sort"
+                            | "search"
+                            | "quit"
+                    )
+                ) {
                     self.stop();
                 }
             }
@@ -228,16 +301,40 @@ impl Gate {
         }
     }
 
-    fn finish(&mut self, st: &mut State, out: &mut impl Write, tb: &Tables, pool: &Pool, buffered: &mut VecDeque<Event>) {
-        if !self.busy() { return; }
-        let done = self.worker.as_ref().unwrap().rx.recv().expect("search result before its wake");
+    fn finish(
+        &mut self,
+        st: &mut State,
+        out: &mut impl Write,
+        tb: &Tables,
+        pool: &Pool,
+        buffered: &mut VecDeque<Event>,
+    ) {
+        if !self.busy() {
+            return;
+        }
+        let done = self
+            .worker
+            .as_ref()
+            .unwrap()
+            .rx
+            .recv()
+            .expect("search result before its wake");
         self.publish(done, st, out, tb, pool, buffered);
     }
 
-    fn publish(&mut self, mut done: Done, st: &mut State, out: &mut impl Write, tb: &Tables, pool: &Pool, buffered: &mut VecDeque<Event>) {
+    fn publish(
+        &mut self,
+        mut done: Done,
+        st: &mut State,
+        out: &mut impl Write,
+        tb: &Tables,
+        pool: &Pool,
+        buffered: &mut VecDeque<Event>,
+    ) {
         let previous = self.previous.take().unwrap();
         // Pending patches, a landing's watch deltas and a delta job all renumber through the same epoch.
-        let rest_ids_valid = done.failed.is_none() && done.session.index.lock().unwrap().epoch == previous.epoch;
+        let rest_ids_valid =
+            done.failed.is_none() && done.session.index.lock().unwrap().epoch == previous.epoch;
         if done.failed.is_some() {
             // Only the accepted generation is trustworthy after rebuilding; old row ids and queries are gone.
             done.session.last_answered_gen = previous.gen;
@@ -260,9 +357,19 @@ impl Gate {
             }
             if let Some(cancelled) = done.cancelled {
                 if let Some(answer) = cancelled.answer {
-                    super::searchreq::emit_session_answer_cancelled(out, st, tb, pool, &answer, true);
+                    super::searchreq::emit_session_answer_cancelled(
+                        out, st, tb, pool, &answer, true,
+                    );
                 } else {
-                    super::run::say(out, &super::searchreq::searched_cancelled_line(st.listing.len(), cancelled.indexed, 0.0, cancelled.gen));
+                    super::run::say(
+                        out,
+                        &super::searchreq::searched_cancelled_line(
+                            st.listing.len(),
+                            cancelled.indexed,
+                            0.0,
+                            cancelled.gen,
+                        ),
+                    );
                 }
             }
             if let Some(error) = done.failed {
@@ -270,19 +377,40 @@ impl Gate {
             }
             if let Some((gen, n, scanned, ms)) = done.empty {
                 let reason = st.search_session.as_ref().and_then(Session::partial_reason);
-                super::run::say(out, &super::searchreq::searched_status_line(n, scanned, ms, gen, false, reason));
+                super::run::say(
+                    out,
+                    &super::searchreq::searched_status_line(n, scanned, ms, gen, false, reason),
+                );
             }
         }
         self.waiting.append(buffered);
         std::mem::swap(buffered, &mut self.waiting);
-        if self.discard && !previous.announced { buffered.push_back(Event::SearchWalked); }
+        if self.discard && !previous.announced {
+            buffered.push_back(Event::SearchWalked);
+        }
     }
 }
 
 // A refresh that reaches the loop's dispatch enters the execution gate, or queues behind the answer out; with no session there is nothing to re-run.
-pub(crate) fn route_refresh(jobs: Option<&mut Gate>, st: &mut State, out: &mut impl Write, tb: &Tables, pool: &Pool, events: &Sender<Event>) {
+pub(crate) fn route_refresh(
+    jobs: Option<&mut Gate>,
+    st: &mut State,
+    out: &mut impl Write,
+    tb: &Tables,
+    pool: &Pool,
+    events: &Sender<Event>,
+) {
     if let Some(jobs) = jobs {
-        jobs.route(Event::SearchRefresh, st, out, tb, pool, events, &mut VecDeque::new(), false);
+        jobs.route(
+            Event::SearchRefresh,
+            st,
+            out,
+            tb,
+            pool,
+            events,
+            &mut VecDeque::new(),
+            false,
+        );
     }
 }
 
@@ -316,7 +444,9 @@ pub(crate) fn route_delta(
 }
 
 impl Drop for Gate {
-    fn drop(&mut self) { self.stop(); }
+    fn drop(&mut self) {
+        self.stop();
+    }
 }
 
 #[cfg(test)]

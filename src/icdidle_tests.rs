@@ -22,13 +22,28 @@ fn card(drm: &Path, name: &str, vendor: Option<u32>, connectors: &[(&str, &str)]
 // The reported laptop: the panel on the Intel card, the NVIDIA card's HDMI port empty.
 fn hybrid(t: &TestDir) -> PathBuf {
     let drm = t.dir("drm");
-    card(&drm, "card1", Some(INTEL), &[("eDP-1", "connected"), ("DP-1", "disconnected")]);
-    card(&drm, "card0", Some(PCI_VENDOR_NVIDIA), &[("HDMI-A-1", "disconnected")]);
+    card(
+        &drm,
+        "card1",
+        Some(INTEL),
+        &[("eDP-1", "connected"), ("DP-1", "disconnected")],
+    );
+    card(
+        &drm,
+        "card0",
+        Some(PCI_VENDOR_NVIDIA),
+        &[("HDMI-A-1", "disconnected")],
+    );
     drm
 }
 
 fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
-    move |name| pairs.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(value))
+    move |name| {
+        pairs
+            .iter()
+            .find(|(key, _)| *key == name)
+            .map(|(_, value)| OsString::from(value))
+    }
 }
 
 #[test]
@@ -74,13 +89,23 @@ fn the_operator_keep_switch_and_prime_offload_keep_nvidia() {
     let drm = hybrid(&t);
     assert!(!nvidia_idle(env(&[("FLEA_VK_KEEP_NVIDIA", "1")]), &drm));
     assert!(nvidia_idle(env(&[("FLEA_VK_KEEP_NVIDIA", "0")]), &drm));
-    let offload = [("__NV_PRIME_RENDER_OFFLOAD", "1"), ("__VK_LAYER_NV_optimus", "NVIDIA_only"), ("DRI_PRIME", "1"), ("DRI_PRIME", "pci-0000_01_00_0")];
+    let offload = [
+        ("__NV_PRIME_RENDER_OFFLOAD", "1"),
+        ("__VK_LAYER_NV_optimus", "NVIDIA_only"),
+        ("DRI_PRIME", "1"),
+        ("DRI_PRIME", "pci-0000_01_00_0"),
+    ];
     for (name, value) in offload {
         let var = move |key: &str| (key == name).then(|| OsString::from(value));
         assert!(!nvidia_idle(var, &drm), "{name}={value}");
     }
     // These ask for the default GPU, or for nothing, so the dGPU stays idle.
-    let default = [("__NV_PRIME_RENDER_OFFLOAD", "0"), ("__VK_LAYER_NV_optimus", "non_NVIDIA_only"), ("DRI_PRIME", "0"), ("DRI_PRIME", "")];
+    let default = [
+        ("__NV_PRIME_RENDER_OFFLOAD", "0"),
+        ("__VK_LAYER_NV_optimus", "non_NVIDIA_only"),
+        ("DRI_PRIME", "0"),
+        ("DRI_PRIME", ""),
+    ];
     for (name, value) in default {
         let var = move |key: &str| (key == name).then(|| OsString::from(value));
         assert!(nvidia_idle(var, &drm), "{name}={value}");
@@ -91,11 +116,23 @@ fn the_operator_keep_switch_and_prime_offload_keep_nvidia() {
 fn a_compositor_whose_primary_gpu_is_nvidia_or_unknown_keeps_nvidia() {
     let t = TestDir::new("icdidle-compositor");
     let drm = hybrid(&t);
-    assert!(nvidia_idle(env(&[("AQ_DRM_DEVICES", "/dev/dri/card1:/dev/dri/card0")]), &drm));
-    assert!(!nvidia_idle(env(&[("AQ_DRM_DEVICES", "/dev/dri/card0:/dev/dri/card1")]), &drm));
-    assert!(!nvidia_idle(env(&[("WLR_DRM_DEVICES", "/dev/dri/card0")]), &drm));
+    assert!(nvidia_idle(
+        env(&[("AQ_DRM_DEVICES", "/dev/dri/card1:/dev/dri/card0")]),
+        &drm
+    ));
+    assert!(!nvidia_idle(
+        env(&[("AQ_DRM_DEVICES", "/dev/dri/card0:/dev/dri/card1")]),
+        &drm
+    ));
+    assert!(!nvidia_idle(
+        env(&[("WLR_DRM_DEVICES", "/dev/dri/card0")]),
+        &drm
+    ));
     // A name that resolves to no card here is unknown, and unknown keeps the drivers.
-    assert!(!nvidia_idle(env(&[("AQ_DRM_DEVICES", "/dev/dri/flea-no-such-gpu")]), &drm));
+    assert!(!nvidia_idle(
+        env(&[("AQ_DRM_DEVICES", "/dev/dri/flea-no-such-gpu")]),
+        &drm
+    ));
 }
 
 #[test]
@@ -109,6 +146,12 @@ fn a_compositor_gpu_named_by_a_udev_link_resolves_to_its_card() {
     std::os::unix::fs::symlink("card0", dev.join("nvidia-dgpu")).unwrap();
     let list = |link: &str| OsString::from(dev.join(link));
     let (igpu, dgpu) = (list("intel-igpu"), list("nvidia-dgpu"));
-    assert!(nvidia_idle(|key: &str| (key == "AQ_DRM_DEVICES").then(|| igpu.clone()), &drm));
-    assert!(!nvidia_idle(|key: &str| (key == "AQ_DRM_DEVICES").then(|| dgpu.clone()), &drm));
+    assert!(nvidia_idle(
+        |key: &str| (key == "AQ_DRM_DEVICES").then(|| igpu.clone()),
+        &drm
+    ));
+    assert!(!nvidia_idle(
+        |key: &str| (key == "AQ_DRM_DEVICES").then(|| dgpu.clone()),
+        &drm
+    ));
 }

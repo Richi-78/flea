@@ -11,17 +11,26 @@ pub const ZWLR_MANAGER: &str = "zwlr_data_control_manager_v1";
 
 // Where the compositor listens: $XDG_RUNTIME_DIR/$WAYLAND_DISPLAY, or WAYLAND_DISPLAY as is.
 pub fn socket_path() -> Result<PathBuf, String> {
-    socket_path_in(std::env::var_os("WAYLAND_DISPLAY"), std::env::var_os("XDG_RUNTIME_DIR"))
+    socket_path_in(
+        std::env::var_os("WAYLAND_DISPLAY"),
+        std::env::var_os("XDG_RUNTIME_DIR"),
+    )
 }
 
 // Split so a test names both values without writing this process's environment.
-pub(crate) fn socket_path_in(display: Option<std::ffi::OsString>, runtime: Option<std::ffi::OsString>) -> Result<PathBuf, String> {
-    let display = display.ok_or_else(|| "WAYLAND_DISPLAY is not set, so there is no clipboard to use".to_string())?;
+pub(crate) fn socket_path_in(
+    display: Option<std::ffi::OsString>,
+    runtime: Option<std::ffi::OsString>,
+) -> Result<PathBuf, String> {
+    let display = display
+        .ok_or_else(|| "WAYLAND_DISPLAY is not set, so there is no clipboard to use".to_string())?;
     let display = PathBuf::from(display);
     if display.is_absolute() {
         return Ok(display);
     }
-    let dir = runtime.ok_or_else(|| "XDG_RUNTIME_DIR is not set, so the display socket cannot be found".to_string())?;
+    let dir = runtime.ok_or_else(|| {
+        "XDG_RUNTIME_DIR is not set, so the display socket cannot be found".to_string()
+    })?;
     Ok(PathBuf::from(dir).join(display))
 }
 
@@ -98,7 +107,11 @@ extern "C" {
 
 // One file descriptor waited on for input; the caller names a refusal after its own wait.
 pub(super) fn poll_in(fd: RawFd, timeout_ms: u32) -> std::io::Result<bool> {
-    let mut p = PollFd { fd, events: POLLIN, revents: 0 };
+    let mut p = PollFd {
+        fd,
+        events: POLLIN,
+        revents: 0,
+    };
     // WAIT_FOREVER arrives here as -1, which is poll's own infinite wait.
     let n = unsafe { poll(&mut p, 1, timeout_ms as c_int) };
     if n < 0 {
@@ -108,7 +121,11 @@ pub(super) fn poll_in(fd: RawFd, timeout_ms: u32) -> std::io::Result<bool> {
 }
 
 // What one fill saw: bytes, the poll deadline, or the peer's orderly end.
-enum Fill { Data, Timeout, Eof }
+enum Fill {
+    Data,
+    Timeout,
+    Eof,
+}
 
 // A connection: the socket, unread bytes and queued descriptors, which arrive in either order beside their body.
 pub struct Conn {
@@ -131,20 +148,44 @@ impl Conn {
     }
 
     pub fn connect_to(path: &std::path::Path) -> Result<Conn, String> {
-        let addr = std::os::unix::net::SocketAddr::from_pathname(path)
-            .map_err(|e| format!("the display socket {} cannot be used ({})", path.display(), e))?;
-        let sock = std::os::unix::net::UnixStream::connect_addr(&addr)
-            .map_err(|e| format!("the compositor at {} did not answer ({})", path.display(), e))?;
-        Ok(Conn { sock: OwnedFd::from(sock), buf: Vec::new(), fds: VecDeque::new() })
+        let addr = std::os::unix::net::SocketAddr::from_pathname(path).map_err(|e| {
+            format!(
+                "the display socket {} cannot be used ({})",
+                path.display(),
+                e
+            )
+        })?;
+        let sock = std::os::unix::net::UnixStream::connect_addr(&addr).map_err(|e| {
+            format!(
+                "the compositor at {} did not answer ({})",
+                path.display(),
+                e
+            )
+        })?;
+        Ok(Conn {
+            sock: OwnedFd::from(sock),
+            buf: Vec::new(),
+            fds: VecDeque::new(),
+        })
     }
 
     // A test seam: a connection over an already open socket, never the display.
     #[cfg(test)]
     pub fn over(sock: OwnedFd) -> Conn {
-        Conn { sock, buf: Vec::new(), fds: VecDeque::new() }
+        Conn {
+            sock,
+            buf: Vec::new(),
+            fds: VecDeque::new(),
+        }
     }
 
-    pub fn send(&mut self, obj: u32, opcode: u16, payload: &[u8], fds: &[RawFd]) -> Result<(), String> {
+    pub fn send(
+        &mut self,
+        obj: u32,
+        opcode: u16,
+        payload: &[u8],
+        fds: &[RawFd],
+    ) -> Result<(), String> {
         let bytes = request(obj, opcode, payload);
         fdpass::send_stream(self.sock.as_raw_fd(), &bytes, fds)
             .map_err(|e| format!("a clipboard request could not be sent ({})", e))
@@ -180,24 +221,36 @@ impl Conn {
                 let size = (word >> 16) as usize;
                 let opcode = (word & 0xffff) as u16;
                 if !(HEADER_BYTES..=MAX_MESSAGE).contains(&size) {
-                    return Err("the compositor sent a message this client will not hold".to_string());
+                    return Err(
+                        "the compositor sent a message this client will not hold".to_string()
+                    );
                 }
                 if self.buf.len() >= size {
                     let body = self.buf[HEADER_BYTES..size].to_vec();
                     self.buf.drain(..size);
-                    return Ok(Some(RawEvent { sender, opcode, body }));
+                    return Ok(Some(RawEvent {
+                        sender,
+                        opcode,
+                        body,
+                    }));
                 }
             }
             match self.fill(timeout_ms)? {
                 Fill::Data => {}
                 Fill::Timeout if !self.buf.is_empty() => {
-                    return Err(format!("the compositor did not finish a message within {} ms", timeout_ms));
+                    return Err(format!(
+                        "the compositor did not finish a message within {} ms",
+                        timeout_ms
+                    ));
                 }
                 Fill::Eof if !self.buf.is_empty() => {
                     return Err("the compositor closed the connection mid-message".to_string());
                 }
                 Fill::Timeout => {
-                    return Err(format!("the compositor timed out waiting for a message within {} ms", timeout_ms));
+                    return Err(format!(
+                        "the compositor timed out waiting for a message within {} ms",
+                        timeout_ms
+                    ));
                 }
                 Fill::Eof => return Ok(None),
             }

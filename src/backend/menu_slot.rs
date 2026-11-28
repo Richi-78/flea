@@ -86,7 +86,12 @@ mod tests {
     use super::*;
 
     fn snapshot(id: usize) -> MenuJob {
-        (format!(r#"{{"c":"menuaction","op":"snapshot","id":{}}}"#, id), Vec::new(), None, Cancellation::default())
+        (
+            format!(r#"{{"c":"menuaction","op":"snapshot","id":{}}}"#, id),
+            Vec::new(),
+            None,
+            Cancellation::default(),
+        )
     }
 
     #[test]
@@ -98,6 +103,9 @@ mod tests {
             panic!("the menu worker died");
         });
         assert!(worker.join().is_err());
-        assert!(matches!(slot.send(snapshot(1)), Sent::Closed(_)), "a send after the worker died must be refused, never queued unanswered");
+        assert!(
+            matches!(slot.send(snapshot(1)), Sent::Closed(_)),
+            "a send after the worker died must be refused, never queued unanswered"
+        );
     }
 }

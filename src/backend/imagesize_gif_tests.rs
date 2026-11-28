@@ -15,7 +15,10 @@ fn gif_of(n: usize) -> Vec<u8> {
 }
 
 fn frames_of(bytes: &[u8]) -> Option<u32> {
-    gif_frame_count(&mut BufReader::new(std::io::Cursor::new(bytes)), bytes.len() as u64)
+    gif_frame_count(
+        &mut BufReader::new(std::io::Cursor::new(bytes)),
+        bytes.len() as u64,
+    )
 }
 
 #[test]
@@ -30,7 +33,9 @@ fn a_gif_with_a_local_palette_still_counts_its_frames() {
     let mut g = gif_of(0);
     g.pop();
     // A frame whose own 2 colour palette sits between its descriptor and its pixel data.
-    g.extend_from_slice(&[0x2C, 0, 0, 0, 0, 4, 0, 4, 0, 0x80, 0, 0, 0, 0xFF, 0xFF, 0xFF, 2, 3, 1, 2, 3, 0, 0x3B]);
+    g.extend_from_slice(&[
+        0x2C, 0, 0, 0, 0, 4, 0, 4, 0, 0x80, 0, 0, 0, 0xFF, 0xFF, 0xFF, 2, 3, 1, 2, 3, 0, 0x3B,
+    ]);
     assert_eq!(frames_of(&g), Some(1));
 }
 
@@ -83,12 +88,21 @@ fn many_small_sub_blocks_cost_about_one_read_per_buffer() {
     g.extend_from_slice(&[0, 0x3B]);
     let size = g.len() as u64;
     let reads = std::rc::Rc::new(std::cell::Cell::new(0));
-    let mut r = BufReader::new(Counting { inner: std::io::Cursor::new(g), reads: reads.clone() });
+    let mut r = BufReader::new(Counting {
+        inner: std::io::Cursor::new(g),
+        reads: reads.clone(),
+    });
     assert_eq!(gif_frame_count(&mut r, size), Some(1));
     // std's BufReader default capacity (sample: 8192 bytes).
     const CAPACITY: u64 = 8192;
     let buffers = size / CAPACITY + 1;
-    assert!(reads.get() as u64 <= buffers + 4, "{} source reads for {} bytes, about {} buffers", reads.get(), size, buffers);
+    assert!(
+        reads.get() as u64 <= buffers + 4,
+        "{} source reads for {} bytes, about {} buffers",
+        reads.get(),
+        size,
+        buffers
+    );
 }
 
 #[test]
@@ -103,9 +117,16 @@ fn a_sub_block_run_past_the_stated_size_stops_reading_at_the_bound() {
     g.extend_from_slice(&[0, 0x3B]);
     // The file is far longer than the size the walk is told, so the bound is the only thing that ends it.
     let reads = std::rc::Rc::new(std::cell::Cell::new(0));
-    let mut r = BufReader::new(Counting { inner: std::io::Cursor::new(g), reads: reads.clone() });
+    let mut r = BufReader::new(Counting {
+        inner: std::io::Cursor::new(g),
+        reads: reads.clone(),
+    });
     assert_eq!(gif_frame_count(&mut r, 1000), None);
-    assert!(reads.get() <= 2, "{} source reads for a walk bounded at 1000 bytes", reads.get());
+    assert!(
+        reads.get() <= 2,
+        "{} source reads for a walk bounded at 1000 bytes",
+        reads.get()
+    );
 }
 
 #[test]

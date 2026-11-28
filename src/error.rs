@@ -43,7 +43,8 @@ pub fn io_message(error: &std::io::Error) -> String {
         ErrorKind::UnexpectedEof => "file ended unexpectedly",
         ErrorKind::OutOfMemory => "not enough memory",
         _ => linux_io_message(error),
-    }.to_string()
+    }
+    .to_string()
 }
 
 // An OS error keeps its sentence: by its ErrorKind where Linux has a stable one, by errno where it has none.
@@ -54,7 +55,9 @@ fn linux_io_message(error: &std::io::Error) -> &'static str {
     const ENFILE: i32 = 23;
     const EMFILE: i32 = 24;
     const ELOOP: i32 = 40;
-    let Some(code) = error.raw_os_error() else { return "the operation could not finish" };
+    let Some(code) = error.raw_os_error() else {
+        return "the operation could not finish";
+    };
     match error.kind() {
         ErrorKind::ResourceBusy | ErrorKind::ExecutableFileBusy => "file or device is busy",
         ErrorKind::CrossesDevices => "the source and destination are on different drives",
@@ -104,7 +107,10 @@ mod tests {
         ] {
             assert_eq!(io_message(&Error::from(kind)), expected);
         }
-        assert_eq!(io_message(&Error::from_raw_os_error(i32::MAX)), "the operation could not finish");
+        assert_eq!(
+            io_message(&Error::from_raw_os_error(i32::MAX)),
+            "the operation could not finish"
+        );
     }
 
     #[test]
@@ -128,7 +134,10 @@ mod tests {
             (40, "the path has too many links"),
             (116, "file is no longer available"),
         ] {
-            assert_eq!(io_message(&std::io::Error::from_raw_os_error(code)), expected);
+            assert_eq!(
+                io_message(&std::io::Error::from_raw_os_error(code)),
+                expected
+            );
         }
     }
 

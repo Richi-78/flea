@@ -4,13 +4,13 @@ use crate::backend::md5;
 use crate::backend::rawembed::{inspect, JPEG_PREFIX};
 use crate::backend::rawtiff::facts_from_slice;
 use crate::backend::regfile::{open_if_regular, open_regular};
-use crate::oflags::O_NOFOLLOW;
 use crate::backend::thumbcache::uri_for;
+use crate::oflags::O_NOFOLLOW;
+use std::fs::FileTimes;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::fs::FileTimes;
 use std::time::{Duration, SystemTime};
 
 const FILE_MODE: u32 = 0o600;
@@ -18,8 +18,8 @@ const DIR_MODE: u32 = 0o700;
 const EXIF_MAGIC: &[u8] = b"Exif\0\0";
 // Marker, length 34, "Exif\0\0", "II" 42 and IFD0 at 8, one entry: Orientation (0x0112), SHORT, count 1, no next IFD.
 const EXIF_ORIENT: [u8; 36] = [
-    0xFF, 0xE1, 0x00, 0x22, b'E', b'x', b'i', b'f', 0, 0, b'I', b'I', 0x2A, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0,
+    0xFF, 0xE1, 0x00, 0x22, b'E', b'x', b'i', b'f', 0, 0, b'I', b'I', 0x2A, 0, 8, 0, 0, 0, 1, 0,
+    0x12, 0x01, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 // Where the orientation value sits in that segment.
 const EXIF_ORIENT_AT: usize = 28;
@@ -70,12 +70,24 @@ pub fn cache_dir() -> PathBuf {
 
 // Named by the RAW's URI, the key the thumbnail cache uses for the same file.
 fn copy_path(dir: &Path, src: &Path) -> PathBuf {
-    dir.join(format!("{}{COPY_SUFFIX}", md5::hex(uri_for(src).as_bytes())))
+    dir.join(format!(
+        "{}{COPY_SUFFIX}",
+        md5::hex(uri_for(src).as_bytes())
+    ))
 }
 
 // None when the file is no RAW, holds no JPEG preview, or dir cannot be written; a fresh copy costs no walk and one atime write.
 pub fn ensure_in(dir: &Path, src: &Path) -> Option<Extracted> {
-    ensure_bounded(dir, src, &Bound { copies: MAX_COPIES, bytes: MAX_BYTES, now: SystemTime::now(), publishes: &PUBLISHES })
+    ensure_bounded(
+        dir,
+        src,
+        &Bound {
+            copies: MAX_COPIES,
+            bytes: MAX_BYTES,
+            now: SystemTime::now(),
+            publishes: &PUBLISHES,
+        },
+    )
 }
 
 fn ensure_bounded(dir: &Path, src: &Path, bound: &Bound) -> Option<Extracted> {
@@ -86,12 +98,21 @@ fn ensure_bounded(dir: &Path, src: &Path, bound: &Bound) -> Option<Extracted> {
         mark_used(&file);
     } else {
         publish(dir, &file, src, stamp)?;
-        if bound.publishes.fetch_add(1, Ordering::Relaxed).is_multiple_of(SCAN_EVERY) {
+        if bound
+            .publishes
+            .fetch_add(1, Ordering::Relaxed)
+            .is_multiple_of(SCAN_EVERY)
+        {
             evict(dir, bound);
         }
     }
     let h = imagesize::header(&file)?;
-    Some(Extracted { file, width: h.width, height: h.height, orientation: h.orientation })
+    Some(Extracted {
+        file,
+        width: h.width,
+        height: h.height,
+        orientation: h.orientation,
+    })
 }
 
 // The copy carries its RAW's mtime, and a symlink at the path is never a copy.
@@ -138,17 +159,24 @@ fn removed_if_unused(path: &Path, seen: SystemTime) -> bool {
 
 // The hook runs between the scan and the first removal, which is where a serve or a re-publish lands in a test.
 fn evict_between(dir: &Path, bound: &Bound, between: impl FnOnce()) {
-    let Ok(listing) = std::fs::read_dir(dir) else { return };
+    let Ok(listing) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut old: Vec<(SystemTime, PathBuf, u64)> = Vec::new();
     let (mut count, mut total) = (0usize, 0u64);
     for entry in listing.flatten() {
         let path = entry.path();
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue;
+        };
         if !meta.file_type().is_file() {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
-        let stale = bound.now.duration_since(last_used(&meta)).is_ok_and(|age| age > STALE_TEMP);
+        let stale = bound
+            .now
+            .duration_since(last_used(&meta))
+            .is_ok_and(|age| age > STALE_TEMP);
         if name.ends_with(TEMP_SUFFIX) {
             if stale {
                 let _ = std::fs::remove_file(&path);
@@ -180,7 +208,10 @@ fn head_orientation(head: &[u8]) -> Option<u16> {
     let mut at = 2;
     while head.get(at)? == &MARKER_START {
         let marker = *head.get(at + 1)?;
-        if marker == SOS || marker == EOI || ((SOF_FIRST..=SOF_LAST).contains(&marker) && ![DHT, JPG, DAC].contains(&marker)) {
+        if marker == SOS
+            || marker == EOI
+            || ((SOF_FIRST..=SOF_LAST).contains(&marker) && ![DHT, JPG, DAC].contains(&marker))
+        {
             return None;
         }
         let len = u16::from_be_bytes([*head.get(at + 2)?, *head.get(at + 3)?]) as usize;
@@ -205,11 +236,27 @@ fn publish(dir: &Path, file: &Path, src: &Path, stamp: SystemTime) -> Option<()>
     if !head.starts_with(&[0xFF, 0xD8]) {
         return None;
     }
-    let turn = facts.orientation.filter(|o| (2..=8).contains(o)).filter(|_| head_orientation(&head).is_none());
-    std::fs::DirBuilder::new().recursive(true).mode(DIR_MODE).create(dir).ok()?;
-    let temp = file.with_extension(format!("{}.{}{TEMP_SUFFIX}", std::process::id(), NEXT_TEMP.fetch_add(1, Ordering::Relaxed)));
+    let turn = facts
+        .orientation
+        .filter(|o| (2..=8).contains(o))
+        .filter(|_| head_orientation(&head).is_none());
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(DIR_MODE)
+        .create(dir)
+        .ok()?;
+    let temp = file.with_extension(format!(
+        "{}.{}{TEMP_SUFFIX}",
+        std::process::id(),
+        NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+    ));
     let _ = std::fs::remove_file(&temp);
-    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(FILE_MODE).open(&temp).ok()?;
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(FILE_MODE)
+        .open(&temp)
+        .ok()?;
     let rest = preview.length - head.len() as u64;
     let written = (|| -> std::io::Result<bool> {
         out.write_all(&head[..2])?;

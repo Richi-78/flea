@@ -11,7 +11,10 @@ fn recent_is_a_token_never_a_path() {
 #[test]
 fn rows_join_but_recent_rows_name_themselves() {
     assert_eq!(row_path("/home/gm", "a.png"), "/home/gm/a.png");
-    assert_eq!(row_path(RECENT, "home/gm/Pictures/a.png"), "/home/gm/Pictures/a.png");
+    assert_eq!(
+        row_path(RECENT, "home/gm/Pictures/a.png"),
+        "/home/gm/Pictures/a.png"
+    );
     assert_eq!(row_path("/", "etc"), "/etc");
     assert_eq!(parent_of("/a/b.txt"), "/a");
     assert_eq!(parent_of("/a"), "/");
@@ -52,7 +55,11 @@ fn window_covers_both_views_plus_slack() {
     assert_eq!(window_size(10, 4, 5), 100);
     assert_eq!(window_size(30, 2, 5), 120);
     assert_eq!(tile_range(0.0, 10.0, 4, 5, 100), Some((0, 19)));
-    assert_eq!(tile_range(0.0, 10.0, 4, 5, 0), None, "an empty listing has no visible tile");
+    assert_eq!(
+        tile_range(0.0, 10.0, 4, 5, 0),
+        None,
+        "an empty listing has no visible tile"
+    );
 }
 
 #[test]

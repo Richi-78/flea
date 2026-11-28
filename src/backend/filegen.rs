@@ -25,17 +25,36 @@ struct FileHandle {
 }
 
 extern "C" {
-    fn name_to_handle_at(dirfd: c_int, path: *const c_char, handle: *mut FileHandle, mount_id: *mut c_int, flags: c_int) -> c_int;
+    fn name_to_handle_at(
+        dirfd: c_int,
+        path: *const c_char,
+        handle: *mut FileHandle,
+        mount_id: *mut c_int,
+        flags: c_int,
+    ) -> c_int;
 }
 
 fn read(dirfd: c_int, path: &CStr, flags: c_int) -> Option<u64> {
-    let mut handle = FileHandle { bytes: MAX_HANDLE_SZ as u32, kind: 0, data: [0; MAX_HANDLE_SZ] };
+    let mut handle = FileHandle {
+        bytes: MAX_HANDLE_SZ as u32,
+        kind: 0,
+        data: [0; MAX_HANDLE_SZ],
+    };
     let mut mount: c_int = 0;
     if unsafe { name_to_handle_at(dirfd, path.as_ptr(), &mut handle, &mut mount, flags) } != 0 {
         return None;
     }
     let held = &handle.data[..(handle.bytes as usize).min(MAX_HANDLE_SZ)];
-    Some(handle.kind.to_le_bytes().iter().chain(held).fold(FNV_OFFSET, |hash, byte| (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)))
+    Some(
+        handle
+            .kind
+            .to_le_bytes()
+            .iter()
+            .chain(held)
+            .fold(FNV_OFFSET, |hash, byte| {
+                (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
+            }),
+    )
 }
 
 // The generation of the entry at `path` itself, a link never followed.
@@ -55,7 +74,10 @@ pub(crate) fn differs(was: Option<u64>, now: Option<u64>) -> bool {
 }
 
 // An unknown inode generation writes nothing, so a record without one stays byte for byte what it always was.
-pub(crate) fn with_generation(mut pairs: Vec<(&str, Json)>, generation: Option<u64>) -> Vec<(&str, Json)> {
+pub(crate) fn with_generation(
+    mut pairs: Vec<(&str, Json)>,
+    generation: Option<u64>,
+) -> Vec<(&str, Json)> {
     if let Some(generation) = generation {
         pairs.push(("gen", n(generation)));
     }
@@ -81,7 +103,11 @@ mod tests {
         let file = d.file("a.txt", "body");
         let (first, second) = (of_path(&file), of_path(&file));
         assert_eq!(first, second, "one file, one generation");
-        assert_eq!(of_fd(&File::open(&file).unwrap()), first, "the open file reads what its path read");
+        assert_eq!(
+            of_fd(&File::open(&file).unwrap()),
+            first,
+            "the open file reads what its path read"
+        );
         assert_eq!(of_path(&d.join("absent")), None);
     }
 
@@ -89,7 +115,10 @@ mod tests {
     fn only_two_known_unequal_generations_differ() {
         assert!(differs(Some(1), Some(2)));
         assert!(!differs(Some(1), Some(1)));
-        assert!(!differs(None, Some(2)) && !differs(Some(1), None) && !differs(None, None), "an unknown side never refuses");
+        assert!(
+            !differs(None, Some(2)) && !differs(Some(1), None) && !differs(None, None),
+            "an unknown side never refuses"
+        );
     }
 
     // Two files that both exist cannot share an inode, so they never share a generation either.
@@ -117,12 +146,29 @@ mod tests {
         let a = d.file("a.txt", "a");
         set_mode(&a, 0o644);
         let before = a.symlink_metadata().unwrap();
-        let Some(generation) = of_path(&a) else { return };
+        let Some(generation) = of_path(&a) else {
+            return;
+        };
         let (dev, ino, born) = (before.dev(), before.ino(), born_of(&before));
-        let refused = chmod_pinned(&a, dev, ino, (born, Some(generation.wrapping_add(1))), 0o644, 0o600);
-        assert_eq!(refused, Err("the item was replaced, so its mode was left in place.".to_string()));
-        assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o644, "the mode stays until the identity matches");
-        chmod_pinned(&a, dev, ino, (born, Some(generation)), 0o644, 0o600).expect("the same generation still applies");
+        let refused = chmod_pinned(
+            &a,
+            dev,
+            ino,
+            (born, Some(generation.wrapping_add(1))),
+            0o644,
+            0o600,
+        );
+        assert_eq!(
+            refused,
+            Err("the item was replaced, so its mode was left in place.".to_string())
+        );
+        assert_eq!(
+            a.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the mode stays until the identity matches"
+        );
+        chmod_pinned(&a, dev, ino, (born, Some(generation)), 0o644, 0o600)
+            .expect("the same generation still applies");
         assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o600);
     }
 
@@ -139,25 +185,73 @@ mod tests {
         let (dev, ino, birth) = recreated.saved;
         let after = a.symlink_metadata().unwrap();
         if recreated.reused_inode {
-            assert_eq!((after.dev(), after.ino()), (dev, ino), "the new file really reuses the recorded inode");
-            assert!(crate::backend::undo::born_differs(birth.0, born_of(&after)) || differs(birth.1, of_path(&a)), "the reused inode has a distinct birth or generation");
+            assert_eq!(
+                (after.dev(), after.ino()),
+                (dev, ino),
+                "the new file really reuses the recorded inode"
+            );
+            assert!(
+                crate::backend::undo::born_differs(birth.0, born_of(&after))
+                    || differs(birth.1, of_path(&a)),
+                "the reused inode has a distinct birth or generation"
+            );
         } else {
-            assert_ne!((after.dev(), after.ino()), (dev, ino), "the fallback has a distinct inode");
+            assert_ne!(
+                (after.dev(), after.ino()),
+                (dev, ino),
+                "the fallback has a distinct inode"
+            );
         }
         set_mode(&a, 0o644);
         let refused = chmod_pinned(&a, dev, ino, birth, 0o644, 0o600);
-        assert_eq!(refused, Err("the item was replaced, so its mode was left in place.".to_string()));
-        assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o644, "its mode stays");
+        assert_eq!(
+            refused,
+            Err("the item was replaced, so its mode was left in place.".to_string())
+        );
+        assert_eq!(
+            a.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "its mode stays"
+        );
     }
 
     #[test]
     fn a_mode_step_keeps_its_generation_through_the_journal_and_a_record_without_one_reads_none() {
-        let step = |key: &str| format!(r#"{{"v":3,"gen":0,"undo":[{{"op":"chmod","steps":[{{"k":"pm","path":"/a","before":420,"after":384,"dev":1,"ino":2,"born":null{key}}}]}}],"redo":[]}}"#);
-        let with = crate::backend::undocodec::decode(&step(&format!(r#","gen":{}"#, u64::MAX))).expect("a step with a generation decodes");
-        assert!(matches!(&with.undo[0].steps[0], crate::backend::undo::Step::Mode { generation: Some(u64::MAX), .. }), "the generation comes back exact");
-        assert!(crate::jsondoc::render(&crate::backend::undocodec::encode(&with)).contains(&format!(r#""gen": {}"#, u64::MAX)));
+        let step = |key: &str| {
+            format!(
+                r#"{{"v":3,"gen":0,"undo":[{{"op":"chmod","steps":[{{"k":"pm","path":"/a","before":420,"after":384,"dev":1,"ino":2,"born":null{key}}}]}}],"redo":[]}}"#
+            )
+        };
+        let with = crate::backend::undocodec::decode(&step(&format!(r#","gen":{}"#, u64::MAX)))
+            .expect("a step with a generation decodes");
+        assert!(
+            matches!(
+                &with.undo[0].steps[0],
+                crate::backend::undo::Step::Mode {
+                    generation: Some(u64::MAX),
+                    ..
+                }
+            ),
+            "the generation comes back exact"
+        );
+        assert!(
+            crate::jsondoc::render(&crate::backend::undocodec::encode(&with))
+                .contains(&format!(r#""gen": {}"#, u64::MAX))
+        );
         let without = crate::backend::undocodec::decode(&step("")).expect("an older step decodes");
-        assert!(matches!(&without.undo[0].steps[0], crate::backend::undo::Step::Mode { generation: None, .. }));
-        assert_eq!(crate::jsondoc::render(&crate::backend::undocodec::encode(&without)).matches(r#""gen""#).count(), 1, "only the push counter, no generation key");
+        assert!(matches!(
+            &without.undo[0].steps[0],
+            crate::backend::undo::Step::Mode {
+                generation: None,
+                ..
+            }
+        ));
+        assert_eq!(
+            crate::jsondoc::render(&crate::backend::undocodec::encode(&without))
+                .matches(r#""gen""#)
+                .count(),
+            1,
+            "only the push counter, no generation key"
+        );
     }
 }

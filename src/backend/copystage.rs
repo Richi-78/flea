@@ -26,7 +26,13 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 static NO_UNNAMED: Mutex<Vec<i64>> = Mutex::new(Vec::new());
 
 extern "C" {
-    fn linkat(olddirfd: i32, oldpath: *const std::ffi::c_char, newdirfd: i32, newpath: *const std::ffi::c_char, flags: i32) -> i32;
+    fn linkat(
+        olddirfd: i32,
+        oldpath: *const std::ffi::c_char,
+        newdirfd: i32,
+        newpath: *const std::ffi::c_char,
+        flags: i32,
+    ) -> i32;
 }
 
 #[derive(PartialEq)]
@@ -44,18 +50,49 @@ pub(crate) struct Stage {
 
 impl Stage {
     // Creates the file exclusively with the source's mode; inside a folder this copy staged, the folder hides it already.
-    pub(crate) fn create(dst: &Path, magic: Option<i64>, mode: u32, inside: bool) -> io::Result<(Stage, File)> {
-        let open = |at: &Path| std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(at);
+    pub(crate) fn create(
+        dst: &Path,
+        magic: Option<i64>,
+        mode: u32,
+        inside: bool,
+    ) -> io::Result<(Stage, File)> {
+        let open = |at: &Path| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .open(at)
+        };
         if inside || !stages(magic) {
-            return open(dst).map(|file| (Stage { at: dst.to_path_buf(), held: Held::InPlace }, file));
+            return open(dst).map(|file| {
+                (
+                    Stage {
+                        at: dst.to_path_buf(),
+                        held: Held::InPlace,
+                    },
+                    file,
+                )
+            });
         }
         let parent = dst.parent().unwrap_or(Path::new("/"));
         if let Some(file) = unnamed(parent, magic, mode)? {
             let at = crate::backend::copyfile::held_path(&file);
-            return Ok((Stage { at, held: Held::Unnamed }, file));
+            return Ok((
+                Stage {
+                    at,
+                    held: Held::Unnamed,
+                },
+                file,
+            ));
         }
         let (at, file) = sibling(parent, open)?;
-        Ok((Stage { at, held: Held::Sibling }, file))
+        Ok((
+            Stage {
+                at,
+                held: Held::Sibling,
+            },
+            file,
+        ))
     }
 
     // The path that reaches the file: its name, its sibling's, or its own descriptor's /proc entry.
@@ -72,7 +109,10 @@ impl Stage {
         match self.held {
             Held::InPlace => Ok(()),
             Held::Unnamed => failed_publish().map_or_else(|| link(&self.at, dst), Err),
-            Held::Sibling => failed_publish().map_or_else(|| crate::backend::renamecompat::rename_noreplace(&self.at, dst), Err),
+            Held::Sibling => failed_publish().map_or_else(
+                || crate::backend::renamecompat::rename_noreplace(&self.at, dst),
+                Err,
+            ),
         }
     }
 
@@ -101,7 +141,10 @@ impl Folder {
         let make = |at: &Path| std::fs::DirBuilder::new().mode(mode).create(at);
         let parent = dst.parent().unwrap_or(Path::new("/"));
         if inside || !stages(crate::backend::fsinfo::magic_of(parent)) {
-            return make(dst).map(|()| Folder { at: dst.to_path_buf(), staged: false });
+            return make(dst).map(|()| Folder {
+                at: dst.to_path_buf(),
+                staged: false,
+            });
         }
         let (at, ()) = sibling(parent, make)?;
         Ok(Folder { at, staged: true })
@@ -119,7 +162,10 @@ impl Folder {
         if !self.staged {
             return Ok(());
         }
-        failed_publish().map_or_else(|| crate::backend::renamecompat::rename_noreplace(&self.at, dst), Err)
+        failed_publish().map_or_else(
+            || crate::backend::renamecompat::rename_noreplace(&self.at, dst),
+            Err,
+        )
     }
 }
 
@@ -135,23 +181,39 @@ pub(crate) fn stages(magic: Option<i64>) -> bool {
 // The first create on each filesystem is its probe, and a refusal is remembered for this process.
 fn unnamed(parent: &Path, magic: Option<i64>, mode: u32) -> io::Result<Option<File>> {
     let magic = magic.unwrap_or_default();
-    if NO_UNNAMED.lock().unwrap_or_else(|e| e.into_inner()).contains(&magic) {
+    if NO_UNNAMED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .contains(&magic)
+    {
         return Ok(None);
     }
     #[cfg(test)]
     UNNAMED_TRIES.with(|v| v.set(v.get() + 1));
     #[cfg(test)]
-    let refused = REFUSE_UNNAMED.with(|v| v.get()).map(io::Error::from_raw_os_error);
+    let refused = REFUSE_UNNAMED
+        .with(|v| v.get())
+        .map(io::Error::from_raw_os_error);
     #[cfg(not(test))]
     let refused: Option<io::Error> = None;
     let opened = match refused {
         Some(e) => Err(e),
-        None => std::fs::OpenOptions::new().write(true).mode(mode).custom_flags(O_TMPFILE).open(parent),
+        None => std::fs::OpenOptions::new()
+            .write(true)
+            .mode(mode)
+            .custom_flags(O_TMPFILE)
+            .open(parent),
     };
     match opened {
         Ok(file) => Ok(Some(file)),
-        Err(e) if e.raw_os_error().is_some_and(|code| NO_TMPFILE.contains(&code)) => {
-            NO_UNNAMED.lock().unwrap_or_else(|e| e.into_inner()).push(magic);
+        Err(e)
+            if e.raw_os_error()
+                .is_some_and(|code| NO_TMPFILE.contains(&code)) =>
+        {
+            NO_UNNAMED
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(magic);
             Ok(None)
         }
         Err(e) => Err(e),
@@ -160,9 +222,20 @@ fn unnamed(parent: &Path, magic: Option<i64>, mode: u32) -> io::Result<Option<Fi
 
 // Names an O_TMPFILE inode through its descriptor's /proc entry, the unprivileged form of linkat.
 fn link(fd_path: &Path, dst: &Path) -> io::Result<()> {
-    let c = |path: &Path| CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from_raw_os_error(EINVAL));
+    let c = |path: &Path| {
+        CString::new(path.as_os_str().as_bytes()).map_err(|_| io::Error::from_raw_os_error(EINVAL))
+    };
     let (from, to) = (c(fd_path)?, c(dst)?);
-    if unsafe { linkat(AT_FDCWD, from.as_ptr(), AT_FDCWD, to.as_ptr(), AT_SYMLINK_FOLLOW) } == 0 {
+    if unsafe {
+        linkat(
+            AT_FDCWD,
+            from.as_ptr(),
+            AT_FDCWD,
+            to.as_ptr(),
+            AT_SYMLINK_FOLLOW,
+        )
+    } == 0
+    {
         Ok(())
     } else {
         Err(io::Error::last_os_error())
@@ -191,7 +264,11 @@ pub(crate) fn boot() -> &'static str {
     static BOOT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
         let hex: String = id.chars().filter(char::is_ascii_hexdigit).take(8).collect();
-        if hex.len() == 8 { hex.to_ascii_lowercase() } else { "00000000".to_string() }
+        if hex.len() == 8 {
+            hex.to_ascii_lowercase()
+        } else {
+            "00000000".to_string()
+        }
     });
     &BOOT
 }

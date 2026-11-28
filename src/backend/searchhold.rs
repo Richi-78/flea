@@ -1,11 +1,11 @@
 // A query asked while the session walk runs waits up to the listing swap's cap for the walk to land; see docs/protocol.md "searchquery".
 use crate::backend::events::Event;
+use crate::backend::events::Sender;
 use crate::backend::searchreq::{emit_session_answer, Answer};
 use crate::backend::searchsession::Session;
 use crate::backend::state::{State, Tables};
 use crate::backend::thumbs::Pool;
 use std::io::Write;
-use crate::backend::events::Sender;
 use std::time::{Duration, Instant};
 
 // The listing swap's cap, ui/js/Swap.js HOLD_MS, so a key waits no longer for a walk than a folder waits for a listing.
@@ -20,7 +20,13 @@ pub(crate) struct Held {
 
 impl Session {
     // Answers at once unless a walk runs that will announce its landing and its one hold window is still open; then the query waits.
-    pub(crate) fn ask(&mut self, gen: usize, query: &str, count: usize, loop_tx: &Sender<Event>) -> Option<Answer> {
+    pub(crate) fn ask(
+        &mut self,
+        gen: usize,
+        query: &str,
+        count: usize,
+        loop_tx: &Sender<Event>,
+    ) -> Option<Answer> {
         if gen <= self.last_answered_gen || self.held.as_ref().is_some_and(|held| gen <= held.gen) {
             return None;
         }
@@ -32,7 +38,11 @@ impl Session {
         }
         let now = Instant::now();
         // An empty query answers the folder's own listing, and past the cap the walk is a slow source drawn from at once.
-        if query.is_empty() || !self.walking() || self.announced || self.hold_until.is_some_and(|until| until <= now) {
+        if query.is_empty()
+            || !self.walking()
+            || self.announced
+            || self.hold_until.is_some_and(|until| until <= now)
+        {
             self.held = None;
             return self.query(gen, query, count);
         }
@@ -46,7 +56,11 @@ impl Session {
                 let _ = timer.send(Event::SearchHeld);
             });
         }
-        self.held = Some(Held { gen, query: query.to_string(), count });
+        self.held = Some(Held {
+            gen,
+            query: query.to_string(),
+            count,
+        });
         None
     }
 
@@ -68,7 +82,13 @@ impl Session {
 // The cap passed with the query still held: the partial index answers it, and the walk's landing re-runs it.
 pub fn on_search_held(out: &mut impl Write, st: &mut State, tb: &Tables, pool: &Pool) {
     let answer = match st.search_session.as_mut() {
-        Some(session) if session.hold_until.is_some_and(|until| until <= Instant::now()) => session.answer_held(),
+        Some(session)
+            if session
+                .hold_until
+                .is_some_and(|until| until <= Instant::now()) =>
+        {
+            session.answer_held()
+        }
         _ => None,
     };
     if let Some(answer) = answer {

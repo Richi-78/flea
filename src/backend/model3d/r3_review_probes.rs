@@ -17,8 +17,16 @@ fn r3_obj_groups_do_not_open_a_closed_object_or_inflate_object_count() {
     let actual = parse("obj", grouped.as_bytes()).unwrap();
     assert_eq!(actual.vertices, control.vertices);
     assert_eq!(actual.triangles, control.triangles);
-    eprintln!("ungrouped facts: {:?}; grouped facts: {:?}", control.facts(None), actual.facts(None));
+    eprintln!(
+        "ungrouped facts: {:?}; grouped facts: {:?}",
+        control.facts(None),
+        actual.facts(None)
+    );
     let encoded = wire::summary(&actual);
     eprintln!("grouped summary: {encoded}");
-    assert_eq!(actual.facts(None), control.facts(None), "face groups must not change a single object's physical facts");
+    assert_eq!(
+        actual.facts(None),
+        control.facts(None),
+        "face groups must not change a single object's physical facts"
+    );
 }

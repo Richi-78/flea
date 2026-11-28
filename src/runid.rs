@@ -96,14 +96,27 @@ pub fn snapshot(path: &Path) -> Option<Opened> {
     if !std::fs::metadata(path).is_ok_and(|m| m.file_type().is_file()) {
         return None;
     }
-    let mut file = std::fs::OpenOptions::new().read(true).custom_flags(crate::oflags::O_NONBLOCK).open(path).ok()?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(crate::oflags::O_NONBLOCK)
+        .open(path)
+        .ok()?;
     let meta = file.metadata().ok()?;
     if !meta.file_type().is_file() {
         return None;
     }
     let mut head = Vec::new();
-    file.by_ref().take(HEAD_LEN as u64).read_to_end(&mut head).ok()?;
-    Some(Opened { id: id_of(&meta), head, mode: meta.mode(), uid: meta.uid(), gid: meta.gid() })
+    file.by_ref()
+        .take(HEAD_LEN as u64)
+        .read_to_end(&mut head)
+        .ok()?;
+    Some(Opened {
+        id: id_of(&meta),
+        head,
+        mode: meta.mode(),
+        uid: meta.uid(),
+        gid: meta.gid(),
+    })
 }
 
 impl FileId {
@@ -113,7 +126,13 @@ impl FileId {
     }
 
     // The card's own argv spelling, or None for text that names no identity.
-    pub fn parse(dev: &str, ino: &str, size: &str, mtime_s: &str, mtime_ns: &str) -> Option<FileId> {
+    pub fn parse(
+        dev: &str,
+        ino: &str,
+        size: &str,
+        mtime_s: &str,
+        mtime_ns: &str,
+    ) -> Option<FileId> {
         Some(FileId {
             dev: dev.parse().ok()?,
             ino: ino.parse().ok()?,
@@ -154,14 +173,21 @@ mod tests {
     fn a_missing_file_has_no_identity_and_junk_parses_to_none() {
         let dir = TestDir::new("runid-missing");
         assert_eq!(capture(&dir.path().join("nowhere")), None);
-        assert_eq!(FileId::parse("8", "9", "10", "11", "12").map(|id| id.ino), Some(9));
+        assert_eq!(
+            FileId::parse("8", "9", "10", "11", "12").map(|id| id.ino),
+            Some(9)
+        );
         assert_eq!(FileId::parse("8", "nine", "10", "11", "12"), None);
     }
 
     // inotify queues IN_OPEN inside open(2) itself, so an event is in the queue before the opener returns.
     extern "C" {
         fn inotify_init1(flags: std::os::raw::c_int) -> std::os::raw::c_int;
-        fn inotify_add_watch(fd: std::os::raw::c_int, path: *const std::os::raw::c_char, mask: u32) -> std::os::raw::c_int;
+        fn inotify_add_watch(
+            fd: std::os::raw::c_int,
+            path: *const std::os::raw::c_char,
+            mask: u32,
+        ) -> std::os::raw::c_int;
     }
     const IN_OPEN: u32 = 0x20;
     const IN_CLOEXEC: std::os::raw::c_int = 0o2000000;
@@ -184,15 +210,29 @@ mod tests {
         use std::os::unix::io::FromRawFd;
         let dir = TestDir::new("runid-fifo");
         let fifo = dir.path().join("pipe");
-        assert!(std::process::Command::new("mkfifo").arg(&fifo).status().expect("mkfifo starts").success());
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo starts")
+            .success());
         let fd = unsafe { inotify_init1(crate::oflags::O_NONBLOCK | IN_CLOEXEC) };
         assert!(fd >= 0, "inotify starts");
         let mut events = unsafe { std::fs::File::from_raw_fd(fd) };
-        let name = std::ffi::CString::new(fifo.as_os_str().as_bytes()).expect("the path has no NUL");
-        assert!(unsafe { inotify_add_watch(fd, name.as_ptr(), IN_OPEN) } >= 0, "the fifo is watched");
+        let name =
+            std::ffi::CString::new(fifo.as_os_str().as_bytes()).expect("the path has no NUL");
+        assert!(
+            unsafe { inotify_add_watch(fd, name.as_ptr(), IN_OPEN) } >= 0,
+            "the fifo is watched"
+        );
         assert!(snapshot(&fifo).is_none(), "a fifo snapshots");
         assert!(!opened_since(&mut events), "snapshot opened the fifo");
-        let reader = std::fs::OpenOptions::new().read(true).custom_flags(crate::oflags::O_NONBLOCK).open(&fifo);
-        assert!(reader.is_ok() && opened_since(&mut events), "the watch sees the test's own open");
+        let reader = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(crate::oflags::O_NONBLOCK)
+            .open(&fifo);
+        assert!(
+            reader.is_ok() && opened_since(&mut events),
+            "the watch sees the test's own open"
+        );
     }
 }

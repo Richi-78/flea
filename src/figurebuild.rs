@@ -20,7 +20,8 @@ const POLL: Duration = Duration::from_millis(10);
 const BUILD_RUNS: u32 = 3;
 const LOCK_MARGIN: Duration = Duration::from_secs(60);
 // A lock older than the longest build was left by a dead builder; a failure is retried after this long.
-const LOCK_STALE: Duration = Duration::from_secs(BUILD_DEADLINE.as_secs() * BUILD_RUNS as u64 + LOCK_MARGIN.as_secs());
+const LOCK_STALE: Duration =
+    Duration::from_secs(BUILD_DEADLINE.as_secs() * BUILD_RUNS as u64 + LOCK_MARGIN.as_secs());
 const FAILED_RETRY: Duration = Duration::from_secs(3600);
 // The compile script, and the two requests that prove the bytecode renders what the source renders before it is trusted.
 const COMPILE_NAME: &str = "figure-compile.mjs";
@@ -51,15 +52,24 @@ pub fn wanted(root: &Path, key: &str) -> bool {
 
 // The cache root, made private to the user; None when it cannot be made, and then no build is started.
 pub fn make_root(root: &Path) -> Option<()> {
-    fs::DirBuilder::new().recursive(true).mode(DIR_MODE).create(root).ok()?;
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(DIR_MODE)
+        .create(root)
+        .ok()?;
     root.is_dir().then_some(())
 }
 
 // A detached `flea --figure-compile` through a shell that exits at once, so the launcher keeps no zombie child and the build outlives it.
 pub fn spawn_background() {
-    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
     let started = Command::new("/bin/sh")
-        .args(["-c", "\"$0\" --figure-compile < /dev/null > /dev/null 2>&1 &"])
+        .args([
+            "-c",
+            "\"$0\" --figure-compile < /dev/null > /dev/null 2>&1 &",
+        ])
         .arg(exe)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -69,7 +79,11 @@ pub fn spawn_background() {
 }
 
 fn create_new(path: &Path) -> std::io::Result<fs::File> {
-    fs::OpenOptions::new().write(true).create_new(true).mode(FILE_MODE).open(path)
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(FILE_MODE)
+        .open(path)
 }
 
 // Whatever sits at an expected-ours path is removed only when it is a real directory or file there, never through a link.
@@ -103,7 +117,9 @@ fn classify(name: &str) -> Option<(&str, Kind)> {
         "lock" => Some((stem, Kind::Lock)),
         "failed" => Some((stem, Kind::Failed)),
         _ => {
-            let tail = rest.strip_prefix("tmp-").or_else(|| rest.strip_prefix("old-"))?;
+            let tail = rest
+                .strip_prefix("tmp-")
+                .or_else(|| rest.strip_prefix("old-"))?;
             digits(tail).then_some((stem, Kind::Scratch))
         }
     }
@@ -111,10 +127,14 @@ fn classify(name: &str) -> Option<(&str, Kind)> {
 
 // Everything under the root that is ours and no longer current: other keys' directories, stale scratch and locks, failure marks.
 fn sweep(root: &Path, current: &str) {
-    let Ok(entries) = fs::read_dir(root) else { return };
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some((stem, kind)) = classify(&name) else { continue };
+        let Some((stem, kind)) = classify(&name) else {
+            continue;
+        };
         let older = |limit: Duration| age(&entry.path()).is_some_and(|a| a > limit);
         let doomed = match kind {
             Kind::Live => stem != current && figurecache::replaceable(&entry.path(), stem),
@@ -154,7 +174,8 @@ fn write_manifest(scratch: &Path, key: &str) -> Option<()> {
         blobs.push((name.to_string(), size, sum));
     }
     let mut file = create_new(&scratch.join(figurecache::MANIFEST)).ok()?;
-    file.write_all(figurecache::manifest_text(key, &blobs).as_bytes()).ok()
+    file.write_all(figurecache::manifest_text(key, &blobs).as_bytes())
+        .ok()
 }
 
 // Sample input: "{\"id\":0,\"bundle\":\"math\",\"from\":\"bytecode\"}\n{\"id\":1,\"svg\":\"<svg/>\"}\n" is one load report and one answer.
@@ -162,7 +183,11 @@ fn split_reports(text: &str) -> (Vec<(String, String)>, Vec<&str>) {
     let mut reports = Vec::new();
     let mut answers = Vec::new();
     for line in text.lines() {
-        match (json::field_usize(line, "id"), json::field_str(line, "bundle"), json::field_str(line, "from")) {
+        match (
+            json::field_usize(line, "id"),
+            json::field_str(line, "bundle"),
+            json::field_str(line, "from"),
+        ) {
             (Some(0), Some(bundle), Some(from)) => reports.push((bundle, from)),
             _ => answers.push(line),
         }
@@ -173,20 +198,40 @@ fn split_reports(text: &str) -> (Vec<(String, String)>, Vec<&str>) {
 // The same two requests through both paths; the bytecode run must say it loaded bytecode, because a load that fails falls back to source and answers the same.
 fn smoke(qjs: &Path, vendor: &Path, scratch: &Path, run: Runner) -> Result<(), String> {
     let (with, without) = (
-        run(&figurehelper::reporting(figurehelper::figure_argv(qjs, vendor, Some(scratch), &[])), SMOKE_INPUT)?,
-        run(&figurehelper::reporting(figurehelper::figure_argv(qjs, vendor, None, &[])), SMOKE_INPUT)?,
+        run(
+            &figurehelper::reporting(figurehelper::figure_argv(qjs, vendor, Some(scratch), &[])),
+            SMOKE_INPUT,
+        )?,
+        run(
+            &figurehelper::reporting(figurehelper::figure_argv(qjs, vendor, None, &[])),
+            SMOKE_INPUT,
+        )?,
     );
     let (with_reports, with_answers) = split_reports(&with);
     let (without_reports, without_answers) = split_reports(&without);
-    let reported = |from: &str| SMOKE_BUNDLES.iter().map(|bundle| (bundle.to_string(), from.to_string())).collect::<Vec<_>>();
+    let reported = |from: &str| {
+        SMOKE_BUNDLES
+            .iter()
+            .map(|bundle| (bundle.to_string(), from.to_string()))
+            .collect::<Vec<_>>()
+    };
     if with_reports != reported("bytecode") {
-        return Err(String::from("the helper did not load every bundle from the bytecode"));
+        return Err(String::from(
+            "the helper did not load every bundle from the bytecode",
+        ));
     }
     if without_reports != reported("source") {
-        return Err(String::from("the source run did not load every bundle from source"));
+        return Err(String::from(
+            "the source run did not load every bundle from source",
+        ));
     }
-    if with_answers != without_answers || with_answers.len() != SMOKE_BUNDLES.len() || !with.contains("\"svg\"") {
-        return Err(String::from("the bytecode answered differently from the source"));
+    if with_answers != without_answers
+        || with_answers.len() != SMOKE_BUNDLES.len()
+        || !with.contains("\"svg\"")
+    {
+        return Err(String::from(
+            "the bytecode answered differently from the source",
+        ));
     }
     Ok(())
 }
@@ -194,12 +239,17 @@ fn smoke(qjs: &Path, vendor: &Path, scratch: &Path, run: Runner) -> Result<(), S
 // One build: compile in the jail, check the bytecode renders what the source renders, then swap the directory in whole.
 fn compile_into(root: &Path, key: &str, qjs: &Path, ui: &Path, run: Runner) -> Result<(), String> {
     if !figurecache::replaceable(&root.join(key), key) {
-        return Err("foreign or newer-schema figure manifest; cache was left unchanged".to_string());
+        return Err(
+            "foreign or newer-schema figure manifest; cache was left unchanged".to_string(),
+        );
     }
     let vendor = ui.join("vendor");
     let scratch = root.join(format!("{key}.tmp-{}", std::process::id()));
     remove_ours(&scratch);
-    fs::DirBuilder::new().mode(DIR_MODE).create(&scratch).map_err(|e| format!("scratch: {e}"))?;
+    fs::DirBuilder::new()
+        .mode(DIR_MODE)
+        .create(&scratch)
+        .map_err(|e| format!("scratch: {e}"))?;
     let built = (|| {
         run(&compile_argv(qjs, &vendor, &scratch), "")?;
         write_manifest(&scratch, key).ok_or("the compile left no complete bytecode")?;
@@ -237,7 +287,9 @@ pub fn build(root: &Path, qjs: &Path, ui: &Path, run: Runner) -> Result<(), Stri
     }
     let lock = lock_path(root, &key);
     remove_stale_lock(&lock);
-    let Some(token) = take_lock(&lock) else { return Ok(()) };
+    let Some(token) = take_lock(&lock) else {
+        return Ok(());
+    };
     let result = compile_into(root, &key, qjs, ui, run);
     match &result {
         Ok(()) => sweep(root, &key),
@@ -253,7 +305,13 @@ pub fn build(root: &Path, qjs: &Path, ui: &Path, run: Runner) -> Result<(), Stri
 
 // Creates the lock exclusively and writes this builder's token into it, so the final removal can tell its own lock from a successor's.
 fn take_lock(lock: &Path) -> Option<String> {
-    let token = format!("{} {}\n", std::process::id(), SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
+    let token = format!(
+        "{} {}\n",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    );
     let mut file = create_new(lock).ok()?;
     if file.write_all(token.as_bytes()).is_err() {
         remove_ours(lock);
@@ -265,7 +323,11 @@ fn take_lock(lock: &Path) -> Option<String> {
 // Removes the lock only while it holds this builder's token, so a builder that took over a stale lock keeps its own.
 fn release_lock(lock: &Path, token: &str) {
     let mut text = String::new();
-    let read = fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW).open(lock).and_then(|mut file| file.read_to_string(&mut text));
+    let read = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW)
+        .open(lock)
+        .and_then(|mut file| file.read_to_string(&mut text));
     if read.is_ok() && text == token {
         remove_ours(lock);
     }
@@ -308,11 +370,17 @@ pub fn run_jailed(argv: &[String], input: &str) -> Result<String, String> {
         }
     };
     let text = reader.join().map_err(|_| String::from("reader panicked"))?;
-    if status.success() { Ok(text) } else { Err(format!("{} exited {status}", argv[0])) }
+    if status.success() {
+        Ok(text)
+    } else {
+        Err(format!("{} exited {status}", argv[0]))
+    }
 }
 
 pub fn run() -> i32 {
-    let (Some(root), Some(ui)) = (figurecache::root(), paths::ui_dir()) else { return 0 };
+    let (Some(root), Some(ui)) = (figurecache::root(), paths::ui_dir()) else {
+        return 0;
+    };
     match build(&root, &figurehelper::qjs_path(), &ui, &run_jailed) {
         Ok(()) => 0,
         Err(message) => {

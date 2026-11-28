@@ -10,7 +10,12 @@ pub(super) struct Bound {
 
 impl Bound {
     pub(super) fn new(needle: &[char]) -> Self {
-        let mut bound = Self { ascii: [0; 128], wide: Vec::new(), top: 0, len: 0 };
+        let mut bound = Self {
+            ascii: [0; 128],
+            wide: Vec::new(),
+            top: 0,
+            len: 0,
+        };
         for (at, &c) in needle.iter().take(64).enumerate() {
             let bit = 1u64 << at;
             if c.is_ascii() {
@@ -30,14 +35,18 @@ impl Bound {
         if c.is_ascii() {
             self.ascii[c as usize]
         } else {
-            self.wide.iter().find(|(have, _)| *have == c).map_or(0, |(_, mask)| *mask)
+            self.wide
+                .iter()
+                .find(|(have, _)| *have == c)
+                .map_or(0, |(_, mask)| *mask)
         }
     }
 
     // Every edit the band weighs costs at least one here, so a name this rejects is past the budget in the band too.
     pub(super) fn admits(&self, hay: impl Iterator<Item = char>, budget: u32) -> bool {
         let mut column = Column::new(self.len);
-        hay.into_iter().any(|c| column.push(self.mask(c), self.top) <= budget)
+        hay.into_iter()
+            .any(|c| column.push(self.mask(c), self.top) <= budget)
     }
 
     /// The typo match's edits for a query of letters only: no edit may touch a digit or punctuation, so a match lies inside one run of letters, where every edit costs one.
@@ -48,7 +57,8 @@ impl Bound {
                 column = Column::new(self.len);
                 continue;
             }
-            least = least.min(column.push(self.ascii[usize::from(b.to_ascii_lowercase())], self.top));
+            least =
+                least.min(column.push(self.ascii[usize::from(b.to_ascii_lowercase())], self.top));
             // A name off the subsequence route holds no exact match, so one edit is the least it can take.
             if least <= 1 {
                 break;
@@ -69,13 +79,25 @@ struct Column {
 
 impl Column {
     fn new(len: u32) -> Self {
-        Self { up: !0, down: 0, zero: 0, before: 0, score: len }
+        Self {
+            up: !0,
+            down: 0,
+            zero: 0,
+            before: 0,
+            score: len,
+        }
     }
 
     // One name char with match mask `eq`; returns the distance of the best match ending at it.
     #[inline(always)]
     fn push(&mut self, eq: u64, top: u64) -> u32 {
-        let Self { up, down, zero, before, score } = self;
+        let Self {
+            up,
+            down,
+            zero,
+            before,
+            score,
+        } = self;
         let swap = ((!*zero & eq) << 1) & *before;
         *zero = (((eq & *up).wrapping_add(*up)) ^ *up) | eq | *down | swap;
         let (plus, minus) = (*down | !(*zero | *up), *up & *zero);

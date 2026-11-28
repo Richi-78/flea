@@ -6,8 +6,8 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 mod launch;
-pub use launch::{exec_gpui, exec_gpui_unlock};
 pub(crate) use launch::reject_legacy_frontend;
+pub use launch::{exec_gpui, exec_gpui_unlock};
 
 // Establish the watched marker before GPUI/QML reads the theme paths. Noctalia may
 // replace colors.toml atomically, so the stable marker is the file to watch.
@@ -19,13 +19,19 @@ pub(crate) fn ensure_theme_state() -> std::io::Result<()> {
             let state_home = std::env::var_os("XDG_STATE_HOME")
                 .filter(|value| !value.is_empty())
                 .map(std::path::PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").filter(|value| !value.is_empty())
-                    .map(|home| std::path::PathBuf::from(home).join(".local/state")))?;
+                .or_else(|| {
+                    std::env::var_os("HOME")
+                        .filter(|value| !value.is_empty())
+                        .map(|home| std::path::PathBuf::from(home).join(".local/state"))
+                })?;
             Some(state_home.join("flea"))
         })
         .unwrap_or_else(|| std::path::PathBuf::from(".local/state/flea"));
     fs::create_dir_all(state.join("theme"))?;
-    OpenOptions::new().create(true).append(true).open(state.join("theme.name"))?;
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(state.join("theme.name"))?;
     let shell = state.join("theme/shell.toml");
     if !shell.exists() {
         fs::write(shell, "[font]\nbase-size = 14\n")?;
@@ -39,7 +45,11 @@ extern "C" {
 }
 
 // One helper invocation for the launch, so a gvfs start pays one fork, never two.
-pub(crate) fn launch_warm_command(exe: &Path, list: Option<&Path>, gvfs: Option<(&str, &Path)>) -> Option<Command> {
+pub(crate) fn launch_warm_command(
+    exe: &Path,
+    list: Option<&Path>,
+    gvfs: Option<(&str, &Path)>,
+) -> Option<Command> {
     let has_list = list.is_some_and(|p| p.is_file());
     if !has_list && gvfs.is_none() {
         return None;
@@ -47,7 +57,11 @@ pub(crate) fn launch_warm_command(exe: &Path, list: Option<&Path>, gvfs: Option<
     let mut cmd = Command::new(exe);
     cmd.arg("--launch-warm");
     // Sample args: "flea --launch-warm /cache/flea/prefetch /run/user/1000/gvfs/x/dir /run/user/1000/flea/gvfs-1.list"; "-" skips a job.
-    cmd.arg(if has_list { list.unwrap().as_os_str() } else { OsStr::new("-") });
+    cmd.arg(if has_list {
+        list.unwrap().as_os_str()
+    } else {
+        OsStr::new("-")
+    });
     match gvfs {
         Some((path, dest)) => {
             cmd.arg(flea::bytename::text_name(path));
@@ -58,7 +72,9 @@ pub(crate) fn launch_warm_command(exe: &Path, list: Option<&Path>, gvfs: Option<
             cmd.arg("-");
         }
     }
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     // The gvfs head start outlives the exec, the page-cache job sharing its fork; a local launch keeps today's shape.
     if gvfs.is_some() {
         cmd.process_group(0);
@@ -68,8 +84,12 @@ pub(crate) fn launch_warm_command(exe: &Path, list: Option<&Path>, gvfs: Option<
 
 // The launcher's side: one spawn and one fork-wait for both jobs, true when the helper started.
 pub(crate) fn warm_all(list: Option<&Path>, gvfs: Option<(&str, &Path)>) -> bool {
-    let Ok(exe) = std::env::current_exe() else { return false };
-    let Some(mut cmd) = launch_warm_command(&exe, list, gvfs) else { return false };
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let Some(mut cmd) = launch_warm_command(&exe, list, gvfs) else {
+        return false;
+    };
     match cmd.spawn() {
         Ok(mut child) => {
             let _ = child.wait();
@@ -87,13 +107,25 @@ pub fn run_launch_warm(list: &str, gvfs_path: &str, gvfs_dest: &str) -> i32 {
     }
     let gio = crate::backend::gvfslist::gio_bin();
     let owned = list.to_owned();
-    run_warm_jobs(list, gvfs_path, gvfs_dest, &gio, crate::gvfsprefetch::runtime_dir().as_deref(), move || {
-        prefetch::do_warm(Path::new(&owned))
-    })
+    run_warm_jobs(
+        list,
+        gvfs_path,
+        gvfs_dest,
+        &gio,
+        crate::gvfsprefetch::runtime_dir().as_deref(),
+        move || prefetch::do_warm(Path::new(&owned)),
+    )
 }
 
 // Both jobs at once: gio runs here while the warm runs on a thread, then both join.
-fn run_warm_jobs(list: &str, gvfs_path: &str, gvfs_dest: &str, gio: &str, runtime: Option<&Path>, warm: impl FnOnce() + Send + 'static) -> i32 {
+fn run_warm_jobs(
+    list: &str,
+    gvfs_path: &str,
+    gvfs_dest: &str,
+    gio: &str,
+    runtime: Option<&Path>,
+    warm: impl FnOnce() + Send + 'static,
+) -> i32 {
     let warm = (list != "-").then(|| std::thread::spawn(warm));
     if gvfs_path != "-" && gvfs_dest != "-" {
         let _ = crate::gvfsprefetch::run_in(gvfs_path, Path::new(gvfs_dest), gio, runtime);
@@ -150,14 +182,18 @@ mod tests {
 
     // A removal is a present key with no value, which override_of cannot tell from an absent one.
     fn removed(cmd: &Command, key: &str) -> bool {
-        cmd.get_envs().any(|(name, value)| name == OsStr::new(key) && value.is_none())
+        cmd.get_envs()
+            .any(|(name, value)| name == OsStr::new(key) && value.is_none())
     }
 
     #[test]
     fn a_traded_platform_theme_is_handed_back_to_an_opened_program() {
         let mut cmd = Command::new("true");
         apply_theme_restore(&mut cmd, Some(OsStr::new("gtk3")));
-        assert_eq!(override_of(&cmd, "QT_QPA_PLATFORMTHEME").as_deref(), Some("gtk3"));
+        assert_eq!(
+            override_of(&cmd, "QT_QPA_PLATFORMTHEME").as_deref(),
+            Some("gtk3")
+        );
         assert!(removed(&cmd, "QS_ICON_THEME"));
         assert!(removed(&cmd, THEME_MARKER));
     }
@@ -178,7 +214,9 @@ mod tests {
 
     // The argv a launch helper carries, read back from the built command.
     fn argv_of(cmd: &Command) -> Vec<String> {
-        cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+        cmd.get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect()
     }
 
     #[test]
@@ -187,17 +225,33 @@ mod tests {
         let list = dir.file("prefetch", "flea-prefetch 2\n");
         let dest = dir.join("gvfs-1.list");
         let share = "/run/user/1000/gvfs/smb-share:server=x,share=y/dir";
-        let cmd = launch_warm_command(Path::new("flea"), Some(list.as_path()), Some((share, dest.as_path())))
-            .expect("a gvfs launch with a list warms");
-        assert_eq!(argv_of(&cmd), vec!["--launch-warm", list.to_str().unwrap(), share, dest.to_str().unwrap()]);
+        let cmd = launch_warm_command(
+            Path::new("flea"),
+            Some(list.as_path()),
+            Some((share, dest.as_path())),
+        )
+        .expect("a gvfs launch with a list warms");
+        assert_eq!(
+            argv_of(&cmd),
+            vec![
+                "--launch-warm",
+                list.to_str().unwrap(),
+                share,
+                dest.to_str().unwrap()
+            ]
+        );
     }
 
     #[test]
     fn a_local_launch_carries_no_gvfs_job() {
         let dir = crate::backend::testdir::TestDir::new("launch-warm-local");
         let list = dir.file("prefetch", "flea-prefetch 2\n");
-        let cmd = launch_warm_command(Path::new("flea"), Some(list.as_path()), None).expect("a local launch with a list warms");
-        assert_eq!(argv_of(&cmd), vec!["--launch-warm", list.to_str().unwrap(), "-", "-"]);
+        let cmd = launch_warm_command(Path::new("flea"), Some(list.as_path()), None)
+            .expect("a local launch with a list warms");
+        assert_eq!(
+            argv_of(&cmd),
+            vec!["--launch-warm", list.to_str().unwrap(), "-", "-"]
+        );
     }
 
     #[test]
@@ -220,25 +274,44 @@ mod tests {
         let started_flag = Arc::clone(&started_job);
         let finished_flag = Arc::clone(&finished_job);
         let dest_job = dest.clone();
-        assert_eq!(run_warm_jobs(list.to_str().unwrap(), share, dest.to_str().unwrap(), &gio, Some(&runtime), move || {
-            std::fs::write(&started, "started").unwrap();
-            started_flag.store(true, Ordering::Relaxed);
-            // Bounded wait for gio's answer, so only the join proves the warm finished.
-            for _ in 0..50 {
-                if dest_job.exists() {
-                    break;
+        assert_eq!(
+            run_warm_jobs(
+                list.to_str().unwrap(),
+                share,
+                dest.to_str().unwrap(),
+                &gio,
+                Some(&runtime),
+                move || {
+                    std::fs::write(&started, "started").unwrap();
+                    started_flag.store(true, Ordering::Relaxed);
+                    // Bounded wait for gio's answer, so only the join proves the warm finished.
+                    for _ in 0..50 {
+                        if dest_job.exists() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    if dest_job.exists() {
+                        finished_flag.store(true, Ordering::Relaxed);
+                    }
                 }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            if dest_job.exists() {
-                finished_flag.store(true, Ordering::Relaxed);
-            }
-        }), 0);
+            ),
+            0
+        );
         assert!(dest.is_file(), "both jobs are done when the helper returns");
         let body = std::fs::read_to_string(&dest).unwrap();
-        assert!(body.contains("smb://h/share/a.txt"), "gio's listing landed, not a failure marker: {body}");
-        assert!(started_job.load(Ordering::Relaxed), "the warm ran beside gio, which waited for its start");
-        assert!(finished_job.load(Ordering::Relaxed), "and the warm finished before the helper returned");
+        assert!(
+            body.contains("smb://h/share/a.txt"),
+            "gio's listing landed, not a failure marker: {body}"
+        );
+        assert!(
+            started_job.load(Ordering::Relaxed),
+            "the warm ran beside gio, which waited for its start"
+        );
+        assert!(
+            finished_job.load(Ordering::Relaxed),
+            "and the warm finished before the helper returned"
+        );
     }
 
     #[test]

@@ -7,17 +7,25 @@ impl Matcher {
         self.lowered.clear();
         self.origin.clear();
         if name.is_ascii() {
-            self.lowered.extend(name.bytes().map(|b| char::from(b.to_ascii_lowercase())));
+            self.lowered
+                .extend(name.bytes().map(|b| char::from(b.to_ascii_lowercase())));
             self.origin.extend(0..name.len());
             return;
         }
         // Only a capital sigma lowers by its context, so only a name holding one is lowered whole.
-        let whole = name.text().contains('\u{3a3}').then(|| name.text().to_lowercase());
+        let whole = name
+            .text()
+            .contains('\u{3a3}')
+            .then(|| name.text().to_lowercase());
         let mut context = whole.as_deref().map(str::chars);
         for (at, c) in name.chars().enumerate() {
             match context.as_mut() {
                 Some(chars) => {
-                    let width = if c == '\u{3a3}' { 1 } else { c.to_lowercase().count() };
+                    let width = if c == '\u{3a3}' {
+                        1
+                    } else {
+                        c.to_lowercase().count()
+                    };
                     self.lowered.extend(chars.by_ref().take(width));
                     self.origin.resize(self.lowered.len(), at);
                 }
@@ -33,7 +41,14 @@ impl Matcher {
     pub(super) fn span(&self, start: usize, len: usize) -> Run {
         let chars = self.origin.last().map_or(0, |&at| at + 1);
         let first = self.origin.get(start).copied().unwrap_or(chars);
-        let end = if len == 0 { first } else { self.origin[start + len - 1] + 1 };
-        Run { start: first, len: end - first }
+        let end = if len == 0 {
+            first
+        } else {
+            self.origin[start + len - 1] + 1
+        };
+        Run {
+            start: first,
+            len: end - first,
+        }
     }
 }

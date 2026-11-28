@@ -1,9 +1,9 @@
-use flea::bytename::ExactText as _;
 use super::{
     input::Key,
     model::Model,
     wire::{word, Wire},
 };
+use flea::bytename::ExactText as _;
 use std::{io, path::PathBuf};
 
 pub fn edit(m: &mut Model, key: &Key, w: &mut Wire) -> io::Result<()> {

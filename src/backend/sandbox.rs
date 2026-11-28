@@ -125,7 +125,10 @@ pub(crate) fn wrap_with(
 pub(crate) fn wrap_office(inner: &[String], input: &Path, out: &Path) -> Vec<String> {
     let mut a = wrap_with(inner, input, out, None, OFFICE_ADDRESS_SPACE_BYTES);
     let at = a.len() - inner.len();
-    a.splice(at..at, ["--ro-bind-try", FONT_CACHE, FONT_CACHE].map(String::from));
+    a.splice(
+        at..at,
+        ["--ro-bind-try", FONT_CACHE, FONT_CACHE].map(String::from),
+    );
     a
 }
 const FONT_CACHE: &str = "/var/cache/fontconfig";
@@ -150,7 +153,7 @@ pub fn wrap_readonly(inner: &[String], input: &Path) -> Vec<String> {
     wrap_readonly_extra(inner, &[input])
 }
 pub use super::flashpipe::wrap_stream; // the flasher's stream jail; assembled beside its caller.
-// The same boundary with caller-chosen read-only binds and nothing writable, including a figure vendor tree or engine outside /usr.
+                                       // The same boundary with caller-chosen read-only binds and nothing writable, including a figure vendor tree or engine outside /usr.
 pub fn wrap_readonly_extra(inner: &[String], ro_binds: &[&Path]) -> Vec<String> {
     wrap_extra(inner, ro_binds, None)
 }
@@ -163,7 +166,9 @@ pub fn wrap_compile(inner: &[String], ro_binds: &[&Path], writable: &Path) -> Ve
 pub use super::htmlsandbox::wrap_html;
 
 fn wrap_extra(inner: &[String], ro_binds: &[&Path], writable: Option<&Path>) -> Vec<String> {
-    let head_and_binds = READONLY_PREFIX_ARGS + ro_binds.len() * READONLY_BIND_ARGS + usize::from(writable.is_some()) * READONLY_BIND_ARGS;
+    let head_and_binds = READONLY_PREFIX_ARGS
+        + ro_binds.len() * READONLY_BIND_ARGS
+        + usize::from(writable.is_some()) * READONLY_BIND_ARGS;
     let mut a: Vec<String> = Vec::with_capacity(inner.len() + BWRAP_FLAGS.len() + head_and_binds);
     a.push(PRLIMIT.to_string());
     a.push(format!("--cpu={}", CPU_SECONDS));
@@ -204,8 +209,14 @@ mod tests {
     #[test]
     fn a_path_without_the_two_tools_reads_unavailable() {
         assert!(!available_on(""), "an empty PATH cannot hold either tool");
-        assert!(!available_on("::"), "empty components are skipped rather than treated as the root");
-        assert!(!available_on("/nonexistent-dir-for-this-test"), "a directory holding neither is not enough");
+        assert!(
+            !available_on("::"),
+            "empty components are skipped rather than treated as the root"
+        );
+        assert!(
+            !available_on("/nonexistent-dir-for-this-test"),
+            "a directory holding neither is not enough"
+        );
     }
 
     fn inner() -> Vec<String> {
@@ -228,7 +239,10 @@ mod tests {
     fn the_readonly_argv_length_matches_its_named_counts() {
         let binds = [Path::new("/in/a.mp4"), Path::new("/in/b.mp4")];
         let got = wrap_readonly_extra(&inner(), &binds);
-        let named = READONLY_PREFIX_ARGS + BWRAP_FLAGS.len() + binds.len() * READONLY_BIND_ARGS + inner().len();
+        let named = READONLY_PREFIX_ARGS
+            + BWRAP_FLAGS.len()
+            + binds.len() * READONLY_BIND_ARGS
+            + inner().len();
         assert_eq!(got.len(), named);
     }
 
@@ -267,7 +281,11 @@ mod tests {
         assert!(readonly.iter().any(|a| a.starts_with("--cpu=")));
         // The exact value in both wrappers: "--as= has some value" passed at 1 GiB, so it could not see the cap itself being wrong.
         for a in [&got, &readonly] {
-            assert!(a.iter().any(|x| x == TWO_GIB), "the wrapper caps address space at 2 GiB: {:?}", a);
+            assert!(
+                a.iter().any(|x| x == TWO_GIB),
+                "the wrapper caps address space at 2 GiB: {:?}",
+                a
+            );
         }
         // This pins prlimit before bwrap in the argv; see AGENTS.md "Thumbnail sandbox" for why.
         let prlimit_at = got.iter().position(|a| a == "prlimit").unwrap();
@@ -280,18 +298,45 @@ mod tests {
     fn the_archive_jail_drops_the_decoder_cpu_cap_and_keeps_the_memory_cap() {
         let inner = inner();
         let archive = wrap_archive(&inner, Path::new("/in/a.mp4"), Path::new("/out"));
-        assert!(!archive.iter().any(|a| a.starts_with("--cpu=")),
-                "the archive jail must not carry the decoder's CPU cap: {:?}", archive);
-        assert_eq!(archive[0], "prlimit", "the address-space cap still needs prlimit outermost");
-        assert!(archive.iter().any(|a| a == TWO_GIB), "and that cap is still 2 GiB: {:?}", archive);
+        assert!(
+            !archive.iter().any(|a| a.starts_with("--cpu=")),
+            "the archive jail must not carry the decoder's CPU cap: {:?}",
+            archive
+        );
+        assert_eq!(
+            archive[0], "prlimit",
+            "the address-space cap still needs prlimit outermost"
+        );
+        assert!(
+            archive.iter().any(|a| a == TWO_GIB),
+            "and that cap is still 2 GiB: {:?}",
+            archive
+        );
         let joined = archive.join(" ");
-        assert!(joined.contains("--ro-bind /in/a.mp4 /in/a.mp4"), "the input is still read-only: {}", joined);
-        assert!(joined.contains("--bind /out /out"), "and the named path is still the only writable one");
-        assert!(archive.iter().any(|a| a == "--unshare-all"), "the namespace flags are unchanged: {:?}", archive);
+        assert!(
+            joined.contains("--ro-bind /in/a.mp4 /in/a.mp4"),
+            "the input is still read-only: {}",
+            joined
+        );
+        assert!(
+            joined.contains("--bind /out /out"),
+            "and the named path is still the only writable one"
+        );
+        assert!(
+            archive.iter().any(|a| a == "--unshare-all"),
+            "the namespace flags are unchanged: {:?}",
+            archive
+        );
         let tail = &archive[archive.len() - inner.len()..];
-        assert_eq!(tail, inner.as_slice(), "the inner argv is still last and unchanged");
+        assert_eq!(
+            tail,
+            inner.as_slice(),
+            "the inner argv is still last and unchanged"
+        );
         // The decoder's own wrapper is untouched by this, because it is the one that needs a runaway bound.
-        assert!(wrap(&inner, Path::new("/in/a.mp4"), Path::new("/out")).iter().any(|a| a == "--cpu=30"));
+        assert!(wrap(&inner, Path::new("/in/a.mp4"), Path::new("/out"))
+            .iter()
+            .any(|a| a == "--cpu=30"));
     }
 
     #[test]
@@ -307,12 +352,20 @@ mod tests {
     #[test]
     fn the_jail_pins_a_utf8_locale_after_clearing_the_environment() {
         let got = wrap(&inner(), Path::new("/in/a.mp4"), Path::new("/out"));
-        let cleared = got.iter().position(|a| a == "--clearenv").expect("--clearenv");
+        let cleared = got
+            .iter()
+            .position(|a| a == "--clearenv")
+            .expect("--clearenv");
         let locale = got.iter().position(|a| a == "LC_ALL").expect("LC_ALL");
         assert_eq!(got[locale + 1], "C.UTF-8");
-        assert!(cleared < locale, "--clearenv must precede the locale or it clears it too");
+        assert!(
+            cleared < locale,
+            "--clearenv must precede the locale or it clears it too"
+        );
         let readonly = wrap_readonly(&inner(), Path::new("/in/a.mp4"));
-        assert!(readonly.windows(2).any(|w| w[0] == "LC_ALL" && w[1] == "C.UTF-8"));
+        assert!(readonly
+            .windows(2)
+            .any(|w| w[0] == "LC_ALL" && w[1] == "C.UTF-8"));
     }
 
     #[test]

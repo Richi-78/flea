@@ -103,7 +103,11 @@ pub fn caption(base: u32) -> u32 {
 
 // The status bar sentence under the preset's own reset key.
 pub fn announce_for(stored: Stored, omarchy_base: u32, preset: &str) -> Text {
-    announce(stored, omarchy_base, &presentation::key_for(preset, "textSizeReset"))
+    announce(
+        stored,
+        omarchy_base,
+        &presentation::key_for(preset, "textSizeReset"),
+    )
 }
 
 // The status bar sentence for the current size and its way back; an empty reset key leaves the way back out.
@@ -168,12 +172,21 @@ fn js_number(text: &str) -> f64 {
         "-Infinity" => return f64::NEG_INFINITY,
         _ => {}
     }
-    for (prefix, radix) in [("0x", 16), ("0X", 16), ("0o", 8), ("0O", 8), ("0b", 2), ("0B", 2)] {
+    for (prefix, radix) in [
+        ("0x", 16),
+        ("0X", 16),
+        ("0o", 8),
+        ("0O", 8),
+        ("0b", 2),
+        ("0B", 2),
+    ] {
         if let Some(digits) = trimmed.strip_prefix(prefix) {
             return u64::from_str_radix(digits, radix).map_or(f64::NAN, |value| value as f64);
         }
     }
-    let decimal = trimmed.bytes().all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-' | b'.' | b'e' | b'E'));
+    let decimal = trimmed
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || matches!(byte, b'+' | b'-' | b'.' | b'e' | b'E'));
     if decimal {
         trimmed.parse().unwrap_or(f64::NAN)
     } else {

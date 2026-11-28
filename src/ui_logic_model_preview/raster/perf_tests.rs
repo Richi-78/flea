@@ -26,7 +26,11 @@ fn sheet(n: usize) -> Scene {
     for j in 0..=k {
         for i in 0..=k {
             let (u, v) = (i as f32 / k as f32, j as f32 / k as f32);
-            s.positions.push([20. + 60. * u, 20. + 40. * v, 10. + 6. * (u * 19.).sin() * (v * 13.).cos()]);
+            s.positions.push([
+                20. + 60. * u,
+                20. + 40. * v,
+                10. + 6. * (u * 19.).sin() * (v * 13.).cos(),
+            ]);
         }
     }
     let at = |i: u32, j: u32| j * (k + 1) + i;
@@ -41,7 +45,10 @@ fn sheet(n: usize) -> Scene {
 
 // A print of `layers` layers of `per_layer` extrusions spiralling out from the centre, the same as flea-gui's frame_tests.
 fn spiral(layers: usize, per_layer: usize) -> Scene {
-    let mut s = Scene { bed: Some([250., 210.]), ..Scene::default() };
+    let mut s = Scene {
+        bed: Some([250., 210.]),
+        ..Scene::default()
+    };
     for l in 0..layers {
         let z = 0.2 * (l + 1) as f32;
         let start = s.segments.len() as u32;
@@ -50,10 +57,17 @@ fn spiral(layers: usize, per_layer: usize) -> Scene {
             let a = k as f32 * 0.07;
             let r = 4. + 90. * k as f32 / per_layer as f32;
             let p = [125. + r * a.cos(), 105. + r * a.sin(), z];
-            s.segments.push(Segment { a: prev, b: p, extrude: true });
+            s.segments.push(Segment {
+                a: prev,
+                b: p,
+                extrude: true,
+            });
             prev = p;
         }
-        s.layers.push(Layer { segments: start..s.segments.len() as u32, z });
+        s.layers.push(Layer {
+            segments: start..s.segments.len() as u32,
+            z,
+        });
     }
     s
 }
@@ -74,26 +88,69 @@ fn model(mut scene: Scene) -> (Scene, Prepared, Home) {
 }
 
 // The turntable's frame `i` on a `size` card at `scale`, palettes alternating as the cost bench's do, so every frame differs.
-fn frames(scene: &Scene, home: Home, size: (f32, f32), scale: f32, count: usize) -> Vec<(View, Style<'static>)> {
-    let mut viewer = Viewer::from_home(Surface::QuickLook, home, (0, 1), scene.layers.len(), size.0, size.1);
+fn frames(
+    scene: &Scene,
+    home: Home,
+    size: (f32, f32),
+    scale: f32,
+    count: usize,
+) -> Vec<(View, Style<'static>)> {
+    let mut viewer = Viewer::from_home(
+        Surface::QuickLook,
+        home,
+        (0, 1),
+        scene.layers.len(),
+        size.0,
+        size.1,
+    );
     viewer.opened(0., true);
     (0..count)
         .map(|i| {
             viewer.advance(i as f64 / 60.);
             let v = viewer.view;
-            let palette = if i % 2 == 0 { DARK } else { Palette { ground: [0.09; 3], ..DARK } };
-            let view = View { scale: v.scale * scale, cx: v.cx * scale, cy: v.cy * scale, ..v };
-            (view, Style { palette, wire: None, layer: viewer.layer, plate: Some(viewer.rect), ground: Some(palette.ground) })
+            let palette = if i % 2 == 0 {
+                DARK
+            } else {
+                Palette {
+                    ground: [0.09; 3],
+                    ..DARK
+                }
+            };
+            let view = View {
+                scale: v.scale * scale,
+                cx: v.cx * scale,
+                cy: v.cy * scale,
+                ..v
+            };
+            (
+                view,
+                Style {
+                    palette,
+                    wire: None,
+                    layer: viewer.layer,
+                    plate: Some(viewer.rect),
+                    ground: Some(palette.ground),
+                },
+            )
         })
         .collect()
 }
 
 fn fnv(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 // The FNV-1a hash of each frame's RGB bytes.
-fn pictures(scene: &Scene, prepared: &Prepared, shots: &[(View, Style)], w: usize, h: usize, ss: usize) -> Vec<u64> {
+fn pictures(
+    scene: &Scene,
+    prepared: &Prepared,
+    shots: &[(View, Style)],
+    w: usize,
+    h: usize,
+    ss: usize,
+) -> Vec<u64> {
     let (mut raster, mut rgb) = (Raster::default(), Vec::new());
     shots
         .iter()
@@ -108,24 +165,67 @@ fn pictures(scene: &Scene, prepared: &Prepared, shots: &[(View, Style)], w: usiz
 
 #[test]
 fn every_cost_fixture_keeps_its_picture_bit_for_bit() {
-    let fixtures = [("box 12", stl_box([20., 20., 0.], [80., 60., 40.])), ("sheet 20k", sheet(20_000)), ("spiral 20k", spiral(40, 500)), ("spiral 40k", spiral(200, 200))];
+    let fixtures = [
+        ("box 12", stl_box([20., 20., 0.], [80., 60., 40.])),
+        ("sheet 20k", sheet(20_000)),
+        ("spiral 20k", spiral(40, 500)),
+        ("spiral 40k", spiral(200, 200)),
+    ];
     let mut got = Vec::new();
     for (name, scene) in fixtures {
         let (scene, prepared, home) = model(scene);
         let shots = frames(&scene, home, (450., 272.), 2., 3);
-        got.push((name, pictures(&scene, &prepared, &shots, 900, 544, 1), pictures(&scene, &prepared, &shots[..1], 900, 544, 2)));
+        got.push((
+            name,
+            pictures(&scene, &prepared, &shots, 900, 544, 1),
+            pictures(&scene, &prepared, &shots[..1], 900, 544, 2),
+        ));
     }
     // The pictures the tree before the PERF1 rounds drew: three moving frames and one still each.
     let pinned: [(&str, [u64; 3], [u64; 1]); 4] = [
-        ("box 12", [0xd20e_8d0f_b8fc_d402, 0xe6d4_c0f7_28a8_2e96, 0x4026_91ab_d034_b099], [0xf120_ebe9_5a5f_0861]),
-        ("sheet 20k", [0x0cdb_6245_9056_f23f, 0x8085_dbef_bc5e_a177, 0x084b_a6e5_c9ee_5536], [0xf946_b19e_b004_5c75]),
-        ("spiral 20k", [0xda12_2dba_0051_3c64, 0xcd53_7fb6_6159_f203, 0xee15_8544_d50f_13e5], [0xd31c_9baf_cce9_64c1]),
-        ("spiral 40k", [0xfc9c_a084_9679_c8a4, 0xbb3a_4d7d_04e5_c69c, 0xb03e_a117_c1f6_c935], [0xde75_1f65_6e2a_6c3a]),
+        (
+            "box 12",
+            [
+                0xd20e_8d0f_b8fc_d402,
+                0xe6d4_c0f7_28a8_2e96,
+                0x4026_91ab_d034_b099,
+            ],
+            [0xf120_ebe9_5a5f_0861],
+        ),
+        (
+            "sheet 20k",
+            [
+                0x0cdb_6245_9056_f23f,
+                0x8085_dbef_bc5e_a177,
+                0x084b_a6e5_c9ee_5536,
+            ],
+            [0xf946_b19e_b004_5c75],
+        ),
+        (
+            "spiral 20k",
+            [
+                0xda12_2dba_0051_3c64,
+                0xcd53_7fb6_6159_f203,
+                0xee15_8544_d50f_13e5,
+            ],
+            [0xd31c_9baf_cce9_64c1],
+        ),
+        (
+            "spiral 40k",
+            [
+                0xfc9c_a084_9679_c8a4,
+                0xbb3a_4d7d_04e5_c69c,
+                0xb03e_a117_c1f6_c935,
+            ],
+            [0xde75_1f65_6e2a_6c3a],
+        ),
     ];
     let changed: Vec<String> = got
         .iter()
         .zip(pinned)
-        .filter(|((name, moving, still), (pname, pm, ps))| name != pname || moving[..] != pm[..] || still[..] != ps[..])
+        .filter(|((name, moving, still), (pname, pm, ps))| {
+            name != pname || moving[..] != pm[..] || still[..] != ps[..]
+        })
         .map(|(got, _)| format!("{got:#018x?}"))
         .collect();
     assert!(changed.is_empty(), "pictures changed: {changed:?}");
@@ -135,10 +235,25 @@ fn every_cost_fixture_keeps_its_picture_bit_for_bit() {
 fn the_fast_byte_conversions_are_the_division_and_the_rounding_exactly() {
     for i in 0..=255u32 {
         let v = i as f32 / std::hint::black_box(255.);
-        assert_eq!(super::pixels::unpack(i << 24 | i << 16 | i << 8 | i), ([v; 3], v), "byte {i}");
+        assert_eq!(
+            super::pixels::unpack(i << 24 | i << 16 | i << 8 | i),
+            ([v; 3], v),
+            "byte {i}"
+        );
     }
     let rounded = |v: f32| ((v.clamp(0., 1.) * 255.).round() as u32) & 0xff;
-    let mut probes = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0., -1e-30, -0.5, f32::from_bits(1f32.to_bits() + 1), 2., f32::MIN_POSITIVE, 1e-45];
+    let mut probes = vec![
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        -0.,
+        -1e-30,
+        -0.5,
+        f32::from_bits(1f32.to_bits() + 1),
+        2.,
+        f32::MIN_POSITIVE,
+        1e-45,
+    ];
     // Every byte centre and every half way point between two bytes, with the 64 floats each side.
     for n in 0..=510u32 {
         let bits = (n as f32 / 510.).to_bits();
@@ -152,7 +267,17 @@ fn the_fast_byte_conversions_are_the_division_and_the_rounding_exactly() {
 
 #[test]
 fn the_tone_index_is_the_tone_step_exactly() {
-    let mut lights = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0., 0., -0.3, 0.95, f32::MAX, f32::MIN];
+    let mut lights = vec![
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        -0.,
+        0.,
+        -0.3,
+        0.95,
+        f32::MAX,
+        f32::MIN,
+    ];
     // The floats each side of every light that lands half way between two steps or on one.
     for k in 0..=20 {
         let bits = (k as f32 / 20. * 1.25 - 0.3).to_bits();
@@ -192,7 +317,10 @@ fn a_solid_line_sample_is_the_blend_it_skips_whatever_the_sample_held() {
         solid += usize::from(p.is_some());
         blended += usize::from(p.is_none());
     }
-    assert!(solid > 1000 && blended > 0, "most colours write solid and a few must blend: {solid} solid, {blended} blended");
+    assert!(
+        solid > 1000 && blended > 0,
+        "most colours write solid and a few must blend: {solid} solid, {blended} blended"
+    );
 }
 
 // Stage costs per moving frame, printed for RESULT.md; run with --ignored at opt-level 3.
@@ -201,19 +329,54 @@ fn a_solid_line_sample_is_the_blend_it_skips_whatever_the_sample_held() {
 fn moving_frame_stage_costs() {
     // Each fixture with the first moving frame and the still the tree before the PERF1 rounds drew at full size.
     let fixtures = [
-        ("box 12", stl_box([20., 20., 0.], [80., 60., 40.]), 0xf549_49b8_ee4b_e2b9, 0x857b_5fe4_b177_4874),
-        ("sheet 100k", sheet(100_000), 0xa297_248a_e50c_1b6c, 0xce9f_65f6_fbaa_81b8),
-        ("sheet 2M", sheet(2_000_000), 0x2ac3_c891_7247_bb02, 0x89e3_b468_2ac1_591d),
-        ("spiral 200k", spiral(200, 1_000), 0xefdc_47e3_09af_4296, 0x1c0f_f8d8_4b9b_42f2),
-        ("spiral 4M", spiral(2_000, 2_000), 0xe24d_16e8_9f09_7439, 0x3b74_770f_07bd_6ab0),
+        (
+            "box 12",
+            stl_box([20., 20., 0.], [80., 60., 40.]),
+            0xf549_49b8_ee4b_e2b9,
+            0x857b_5fe4_b177_4874,
+        ),
+        (
+            "sheet 100k",
+            sheet(100_000),
+            0xa297_248a_e50c_1b6c,
+            0xce9f_65f6_fbaa_81b8,
+        ),
+        (
+            "sheet 2M",
+            sheet(2_000_000),
+            0x2ac3_c891_7247_bb02,
+            0x89e3_b468_2ac1_591d,
+        ),
+        (
+            "spiral 200k",
+            spiral(200, 1_000),
+            0xefdc_47e3_09af_4296,
+            0x1c0f_f8d8_4b9b_42f2,
+        ),
+        (
+            "spiral 4M",
+            spiral(2_000, 2_000),
+            0xe24d_16e8_9f09_7439,
+            0x3b74_770f_07bd_6ab0,
+        ),
     ];
     let (count, (w, h)) = (20, (1800, 1090));
     for (name, scene, first, rest) in fixtures {
         let (scene, prepared, home) = model(scene);
         let shots = frames(&scene, home, (900., 545.), 2., count);
-        let (still, moving) = (pictures(&scene, &prepared, &shots[..1], w, h, 2), pictures(&scene, &prepared, &shots[..1], w, h, 1));
-        eprintln!("PV4HASH {name}: moving {:#018x} still {:#018x}", moving[0], still[0]);
-        assert_eq!((moving[0], still[0]), (first, rest), "{name}: the full-size pictures are the ones the tree before the rounds drew");
+        let (still, moving) = (
+            pictures(&scene, &prepared, &shots[..1], w, h, 2),
+            pictures(&scene, &prepared, &shots[..1], w, h, 1),
+        );
+        eprintln!(
+            "PV4HASH {name}: moving {:#018x} still {:#018x}",
+            moving[0], still[0]
+        );
+        assert_eq!(
+            (moving[0], still[0]),
+            (first, rest),
+            "{name}: the full-size pictures are the ones the tree before the rounds drew"
+        );
         let (mut raster, mut out, mut check) = (Raster::default(), Vec::new(), Vec::new());
         for rep in 0..3 {
             let mut ns = [0u64; 6];
@@ -228,7 +391,13 @@ fn moving_frame_stage_costs() {
                 let basis = view.basis();
                 let under = basis.d[2] < 0.;
                 if !under {
-                    raster.plate(&view, style.plate.unwrap(), &style.palette, super::GRID_ALPHA, 1.);
+                    raster.plate(
+                        &view,
+                        style.plate.unwrap(),
+                        &style.palette,
+                        super::GRID_ALPHA,
+                        1.,
+                    );
                 }
                 let t2 = cpu();
                 let range = raster.project(&scene, &prepared, 0, &view, &basis);
@@ -238,16 +407,36 @@ fn moving_frame_stage_costs() {
                 raster.toolpath(&scene, &view, &basis, style);
                 let t5 = cpu();
                 if under {
-                    raster.plate(&view, style.plate.unwrap(), &style.palette, super::GRID_UNDER, super::EDGE_UNDER);
+                    raster.plate(
+                        &view,
+                        style.plate.unwrap(),
+                        &style.palette,
+                        super::GRID_UNDER,
+                        super::EDGE_UNDER,
+                    );
                 }
                 let t6 = cpu();
                 if rep == 0 && i == 0 {
                     raster.rgb_into(&mut check);
-                    assert_eq!(fnv(&check), moving[0], "{name}: the staged frame is the rendered frame");
+                    assert_eq!(
+                        fnv(&check),
+                        moving[0],
+                        "{name}: the staged frame is the rendered frame"
+                    );
                 }
                 raster.frame_into(&mut out);
                 let t7 = cpu();
-                for (k, d) in [t1 - t, t2 - t1 + t6 - t5, t3 - t2, t4 - t3, t5 - t4, t7 - t6].into_iter().enumerate() {
+                for (k, d) in [
+                    t1 - t,
+                    t2 - t1 + t6 - t5,
+                    t3 - t2,
+                    t4 - t3,
+                    t5 - t4,
+                    t7 - t6,
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     ns[k] += d;
                 }
                 stats = raster.stats;

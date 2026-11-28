@@ -22,13 +22,25 @@ pub fn parse_peers(text: &str) -> Vec<Peer> {
     let mut i = 0;
     while i + 3 < bytes.len() {
         // The number can run past one digit: a tenth device is "[10] ".
-        let digits = bytes[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let digits = bytes[i + 1..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
         let close = i + 1 + digits;
-        if bytes[i] != '[' || digits == 0 || close + 1 >= bytes.len() || bytes[close] != ']' || bytes[close + 1] != ' ' {
+        if bytes[i] != '['
+            || digits == 0
+            || close + 1 >= bytes.len()
+            || bytes[close] != ']'
+            || bytes[close + 1] != ' '
+        {
             i += 1;
             continue;
         }
-        let index = bytes[i + 1..close].iter().collect::<String>().parse().unwrap_or(0);
+        let index = bytes[i + 1..close]
+            .iter()
+            .collect::<String>()
+            .parse()
+            .unwrap_or(0);
         let rest: String = bytes[close + 2..].iter().collect();
         // A device name can hold anything but a newline, so the address is taken from the last " ("
         // of the row and the name is everything before it.
@@ -41,7 +53,11 @@ pub fn parse_peers(text: &str) -> Vec<Peer> {
                 let name = row[..open].trim().to_string();
                 let address = row[open + 2..close].trim().to_string();
                 if index > 0 && !name.is_empty() && !out.iter().any(|p| p.index == index) {
-                    out.push(Peer { index, name, address });
+                    out.push(Peer {
+                        index,
+                        name,
+                        address,
+                    });
                 }
             }
         }
@@ -67,12 +83,20 @@ pub fn strip_ansi(raw: &str) -> String {
                 let opener = chars.next().unwrap_or(' ');
                 for c in chars.by_ref() {
                     // A CSI ends on its final byte, and the two-character sets end on their one letter.
-                    if opener == '[' && c.is_ascii_alphabetic() { break }
-                    if opener == ']' && (c == '\u{7}' || c == '\u{1b}') { break }
-                    if opener != '[' && opener != ']' { break }
+                    if opener == '[' && c.is_ascii_alphabetic() {
+                        break;
+                    }
+                    if opener == ']' && (c == '\u{7}' || c == '\u{1b}') {
+                        break;
+                    }
+                    if opener != '[' && opener != ']' {
+                        break;
+                    }
                 }
             }
-            _ => { chars.next(); }
+            _ => {
+                chars.next();
+            }
         }
     }
     out
@@ -82,18 +106,27 @@ pub fn strip_ansi(raw: &str) -> String {
 // a LocalSend already running on this box owns 53317, and only one program can receive on it.
 // Sample: "Error: Address already in use (os error 98)"
 pub fn refusal(text: &str) -> Option<String> {
-    let line = text.lines().find(|l| l.trim_start().starts_with("Error:"))?;
+    let line = text
+        .lines()
+        .find(|l| l.trim_start().starts_with("Error:"))?;
     let said = line.trim().trim_start_matches("Error:").trim();
     if said.contains("Address already in use") {
-        return Some("LocalSend is already running. Close it, then try again.".into())
+        return Some("LocalSend is already running. Close it, then try again.".into());
     }
-    Some(format!("LocalSend could not start: {}.", said.trim_end_matches('.')))
+    Some(format!(
+        "LocalSend could not start: {}.",
+        said.trim_end_matches('.')
+    ))
 }
 
 // The words of the device's last event line. Sample: "S Clean Lemon: Declined" gives "Declined".
 pub fn said<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     let head = format!("S {}: ", name);
-    let line = text.lines().map(str::trim).rev().find(|l| l.starts_with(&head))?;
+    let line = text
+        .lines()
+        .map(str::trim)
+        .rev()
+        .find(|l| l.starts_with(&head))?;
     Some(line[head.len()..].trim())
 }
 
@@ -102,18 +135,25 @@ pub fn said<'a>(text: &'a str, name: &str) -> Option<&'a str> {
 pub fn could_not(name: &str, said: &str) -> String {
     let said = said.split(" for url (").next().unwrap_or(said);
     let said = said.split(" (http").next().unwrap_or(said);
-    format!("LocalSend could not send to {}: {}.", name, said.trim_end_matches('.'))
+    format!(
+        "LocalSend could not send to {}: {}.",
+        name,
+        said.trim_end_matches('.')
+    )
 }
 
 // What a running transfer has moved, from its progress line. Sample line, the bar shortened:
 // "S Clean Lemon [####----] 241.2 MB / 307.2 MB [12.5 MB/s] [ETA: 5s]" gives "241.2 MB / 307.2 MB".
 pub fn progress(text: &str, name: &str) -> Option<String> {
     let head = format!("S {} [", name);
-    let line = text.lines().map(str::trim).rev().find(|l| l.starts_with(&head))?;
+    let line = text
+        .lines()
+        .map(str::trim)
+        .rev()
+        .find(|l| l.starts_with(&head))?;
     let moved = line[head.len()..].split_once("] ")?.1;
     Some(moved.split(" [").next().unwrap_or(moved).to_string())
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -133,7 +173,10 @@ mod tests {
     fn a_repainted_panel_names_each_device_once_and_in_its_own_order() {
         let panel = "[2] Second (10.0.0.2)\n[1] First (10.0.0.1)\n[2] Second (10.0.0.2)\n[1] First (10.0.0.1)";
         let peers = parse_peers(panel);
-        assert_eq!(peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), vec!["First", "Second"]);
+        assert_eq!(
+            peers.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["First", "Second"]
+        );
     }
 
     #[test]
@@ -146,9 +189,15 @@ mod tests {
 
     #[test]
     fn a_tenth_device_keeps_its_two_digit_number() {
-        let peers = parse_peers("[9] Ninth (10.0.0.9)\n[10] Tenth (10.0.0.10)\n[11] Eleventh (10.0.0.11)");
-        assert_eq!(peers.iter().map(|p| (p.index, p.name.as_str())).collect::<Vec<_>>(),
-                   vec![(9, "Ninth"), (10, "Tenth"), (11, "Eleventh")]);
+        let peers =
+            parse_peers("[9] Ninth (10.0.0.9)\n[10] Tenth (10.0.0.10)\n[11] Eleventh (10.0.0.11)");
+        assert_eq!(
+            peers
+                .iter()
+                .map(|p| (p.index, p.name.as_str()))
+                .collect::<Vec<_>>(),
+            vec![(9, "Ninth"), (10, "Tenth"), (11, "Eleventh")]
+        );
     }
 
     #[test]
@@ -170,7 +219,8 @@ mod tests {
     #[test]
     fn a_device_reads_the_same_from_the_panel_and_from_the_log() {
         let logged = "┌Devices┐│Paired││  (none)││Discovered││  (none)│└────┘  [1] Clean Lemon (192.168.21.23)";
-        let listed = "┌Devices┐│Paired││  (none)││Discovered││  [1] Clean Lemon (192.168.21.23)│└────┘";
+        let listed =
+            "┌Devices┐│Paired││  (none)││Discovered││  [1] Clean Lemon (192.168.21.23)│└────┘";
         for drawn in [logged, listed] {
             let peers = parse_peers(drawn);
             assert_eq!(peers.len(), 1, "{}", drawn);
@@ -181,10 +231,14 @@ mod tests {
 
     #[test]
     fn a_cli_that_could_not_start_says_which_refusal_it_was() {
-        assert_eq!(refusal("Error: Address already in use (os error 98)\r\nD").as_deref(),
-                   Some("LocalSend is already running. Close it, then try again."));
-        assert_eq!(refusal("Error: no route to host.").as_deref(),
-                   Some("LocalSend could not start: no route to host."));
+        assert_eq!(
+            refusal("Error: Address already in use (os error 98)\r\nD").as_deref(),
+            Some("LocalSend is already running. Close it, then try again.")
+        );
+        assert_eq!(
+            refusal("Error: no route to host.").as_deref(),
+            Some("LocalSend could not start: no route to host.")
+        );
         assert!(refusal("┌Devices┐│Discovered││  [1] Clean Lemon (192.168.21.23)│").is_none());
     }
 }

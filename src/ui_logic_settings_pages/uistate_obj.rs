@@ -5,7 +5,11 @@ use crate::jsondoc::Json;
 pub(super) fn keys_of(value: &Json) -> Vec<(String, Json)> {
     match value {
         Json::Obj(pairs) => pairs.clone(),
-        Json::Arr(items) => items.iter().enumerate().map(|(i, v)| (i.to_string(), v.clone())).collect(),
+        Json::Arr(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (i.to_string(), v.clone()))
+            .collect(),
         Json::Str(text) => text
             .encode_utf16()
             .enumerate()
@@ -50,9 +54,14 @@ fn same_json(a: &Json, b: &Json) -> bool {
         // JS compares numbers by value, so 1.0 and 1 are the same written document.
         (Json::Num(_), Json::Num(_)) => a.as_f64() == b.as_f64(),
         (Json::Str(x), Json::Str(y)) => x == y,
-        (Json::Arr(x), Json::Arr(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q)),
+        (Json::Arr(x), Json::Arr(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q))
+        }
         (Json::Obj(x), Json::Obj(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|((k1, v1), (k2, v2))| k1 == k2 && same_json(v1, v2))
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y)
+                    .all(|((k1, v1), (k2, v2))| k1 == k2 && same_json(v1, v2))
         }
         _ => false,
     }

@@ -1,9 +1,9 @@
 // A preview action sees one cursor file in the existing read-only jail and returns code-renderer text.
-use flea::bytename::ExactText as _;
 use super::actions::Action;
 use super::codereq::Ticket;
 use super::opsreq::OpMsg;
 use crate::json::{escape, field_usize};
+use flea::bytename::ExactText as _;
 use std::io::Read;
 use std::process::Stdio;
 use std::sync::mpsc::Sender;

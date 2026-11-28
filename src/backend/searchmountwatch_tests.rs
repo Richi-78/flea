@@ -8,17 +8,50 @@ fn search_mount_patch_and_replacement_never_arm_nested_remote_directories() {
     d.dir("nas/deep");
     d.file("nas/deep/needle", "");
     d.dir("local");
-    let body = format!("1 0 8:1 / / rw - ext4 /dev/a rw\n30 1 0:45 / {} rw - fuse.sshfs sshfs rw\n", d.join("nas").display());
+    let body = format!(
+        "1 0 8:1 / / rw - ext4 /dev/a rw\n30 1 0:45 / {} rw - fuse.sshfs sshfs rw\n",
+        d.join("nas").display()
+    );
     let (tx, _) = crate::backend::events::channel();
     let watch = Watch::new(d.path(), false, tx);
     let mut index = Index::new();
     assert!(index.patch_watched(d.path(), Path::new(""), false, &body, Some(&watch.core)));
-    assert!(watch.core.state.lock().unwrap().paths.contains_key(Path::new("local")));
-    assert!(!watch.core.state.lock().unwrap().paths.contains_key(Path::new("nas")), "patch descent must classify before inotify_add_watch");
-    assert!(!watch.core.state.lock().unwrap().paths.contains_key(Path::new("nas/deep")));
+    assert!(watch
+        .core
+        .state
+        .lock()
+        .unwrap()
+        .paths
+        .contains_key(Path::new("local")));
+    assert!(
+        !watch
+            .core
+            .state
+            .lock()
+            .unwrap()
+            .paths
+            .contains_key(Path::new("nas")),
+        "patch descent must classify before inotify_add_watch"
+    );
+    assert!(!watch
+        .core
+        .state
+        .lock()
+        .unwrap()
+        .paths
+        .contains_key(Path::new("nas/deep")));
     assert!(index.reset_tree(d.path(), Path::new("nas"), false, &body, Some(&watch.core)));
     assert!(index.patch_watched(d.path(), Path::new("nas"), false, &body, Some(&watch.core)));
-    assert!(!watch.core.state.lock().unwrap().paths.contains_key(Path::new("nas")), "replacement and explicit patch hooks share the boundary rule");
+    assert!(
+        !watch
+            .core
+            .state
+            .lock()
+            .unwrap()
+            .paths
+            .contains_key(Path::new("nas")),
+        "replacement and explicit patch hooks share the boundary rule"
+    );
     assert_eq!(index.len(), 4);
     assert_eq!(index.partial, None);
 }
@@ -38,10 +71,16 @@ fn search_mount_unplug_mid_walk_stops_enumeration_and_invalidates_coverage() {
     let wd = core.state.lock().unwrap().paths[Path::new("usb")];
     core.ingest(&event(wd, UNMOUNT, 0, b""));
     session.apply_watch_deltas();
-    assert!(!session.walking(), "unplug must stop a walk before it publishes a complete result");
+    assert!(
+        !session.walking(),
+        "unplug must stop a walk before it publishes a complete result"
+    );
     assert_eq!(session.partial_reason(), Some("watch_failed"));
     assert!(probes.cancel.load(Ordering::Relaxed));
-    assert!(session.watch.is_none(), "unplug releases recursive descriptors");
+    assert!(
+        session.watch.is_none(),
+        "unplug releases recursive descriptors"
+    );
     assert!(core.state.lock().unwrap().fd.is_none());
     let opened = probes.opened.load(Ordering::Relaxed);
     release.send(()).unwrap();
@@ -81,7 +120,10 @@ fn search_mount_initial_walk_watches_local_usb_but_not_nested_remote_directories
     assert!(session.apply_watch_deltas());
     assert_eq!(session.partial_reason(), Some("watch_failed"));
     let tagged = session.query(2, "tag:Red", 1).unwrap();
-    assert!(!tagged.walking, "an unmounted scope must not restart its stopped tag pass");
+    assert!(
+        !tagged.walking,
+        "an unmounted scope must not restart its stopped tag pass"
+    );
     assert_eq!(session.tags.reads(), 0);
     session.tags.release_read();
     let answer = session.query(3, "needle", 1).unwrap();
@@ -90,7 +132,6 @@ fn search_mount_initial_walk_watches_local_usb_but_not_nested_remote_directories
     assert_eq!(answer.rows.len(), 1);
     assert!(session.watch.is_none());
 }
-
 
 #[test]
 fn search_unmount_refuses_own_write_reconciliation() {
@@ -107,15 +148,29 @@ fn search_unmount_refuses_own_write_reconciliation() {
     crate::backend::iomount::test_reset();
     let patched = session.patch_after_write(&new);
     let answer = session.answer("exposed-underlying-file", 10);
-    eprintln!("SEARCH_UNMOUNT post_unmount patched={patched} exposed_matches={}", answer.total);
-    assert_eq!(answer.total, 0, "an unmounted scope must not enumerate the exposed mountpoint through an own-write hook");
+    eprintln!(
+        "SEARCH_UNMOUNT post_unmount patched={patched} exposed_matches={}",
+        answer.total
+    );
+    assert_eq!(
+        answer.total, 0,
+        "an unmounted scope must not enumerate the exposed mountpoint through an own-write hook"
+    );
     assert!(!patched);
     assert!(!session.patch_open_dir(&d.join("usb")));
     assert!(!session.patch(Path::new("usb")));
     assert!(!session.flush_patches());
-    assert_eq!(crate::backend::iomount::test_calls(), 0, "no post-unmount metadata probe or directory reconciliation");
+    assert_eq!(
+        crate::backend::iomount::test_calls(),
+        0,
+        "no post-unmount metadata probe or directory reconciliation"
+    );
     let (mut reopened, _) = fresh(&d);
-    assert_eq!(reopened.answer("exposed-underlying-file", 10).total, 1, "reopening permits the fresh scope to enumerate again");
+    assert_eq!(
+        reopened.answer("exposed-underlying-file", 10).total,
+        1,
+        "reopening permits the fresh scope to enumerate again"
+    );
 }
 
 #[test]
@@ -139,10 +194,15 @@ fn search_unmount_discards_waiting_patches_at_walk_landing() {
     assert!(session.poll_walked());
     assert!(session.pending_patches.is_empty());
     let answer = session.answer("exposed-underlying-file", 10);
-    eprintln!("SEARCH_UNMOUNT pending_patch exposed_matches={}", answer.total);
-    assert_eq!(answer.total, 0, "unmount observed at walk landing must discard pending patches before reconciliation");
+    eprintln!(
+        "SEARCH_UNMOUNT pending_patch exposed_matches={}",
+        answer.total
+    );
+    assert_eq!(
+        answer.total, 0,
+        "unmount observed at walk landing must discard pending patches before reconciliation"
+    );
 }
-
 
 #[test]
 fn search_unmount_completes_empty_standing_query_once() {
@@ -169,16 +229,24 @@ fn check_empty_unmount(walking: bool) {
     let wd = core.state.lock().unwrap().paths[Path::new("usb")];
     core.ingest(&event(wd, UNMOUNT, 0, b""));
     let (events, _) = crate::backend::events::channel();
-    let mut state = crate::backend::state::State::new(crate::backend::dirsizeworker::Worker::new(events));
+    let mut state =
+        crate::backend::state::State::new(crate::backend::dirsizeworker::Worker::new(events));
     state.base = d.path().to_path_buf();
     state.held = crate::backend::state::Held::Walk;
-    for row in 0..7 { state.listing.push(&format!("folder-row{row}"), false); }
+    for row in 0..7 {
+        state.listing.push(&format!("folder-row{row}"), false);
+    }
     let listing_generation = state.generation;
     state.search_session = Some(session);
     let tables = crate::backend::state::Tables::load();
     let (thumbs, _) = mpsc::channel();
-    let pool = crate::backend::thumbs::Pool::new(1, thumbs, d.dir("thumbs"),
-        Arc::clone(&tables.aliases), Arc::clone(&tables.thumbs));
+    let pool = crate::backend::thumbs::Pool::new(
+        1,
+        thumbs,
+        d.dir("thumbs"),
+        Arc::clone(&tables.aliases),
+        Arc::clone(&tables.thumbs),
+    );
     let mut out = Vec::new();
     crate::backend::searchdelta::on_delta(&mut out, &mut state, &tables, &pool, core.token);
     crate::backend::searchdelta::on_delta(&mut out, &mut state, &tables, &pool, core.token);
@@ -190,7 +258,10 @@ fn check_empty_unmount(walking: bool) {
     let session = state.search_session.as_mut().unwrap();
     let later_landing = session.poll_walked();
     assert!(!later_landing);
-    assert!(session.landing_empty().is_none(), "the status is spent exactly once");
+    assert!(
+        session.landing_empty().is_none(),
+        "the status is spent exactly once"
+    );
     assert_eq!(state.listing.len(), 7);
     assert_eq!(state.listing.name(0), "folder-row0");
     assert_eq!(state.generation, listing_generation);
@@ -198,9 +269,19 @@ fn check_empty_unmount(walking: bool) {
     assert_eq!(state.held, crate::backend::state::Held::Walk);
     let wire = String::from_utf8(out).unwrap();
     eprintln!("SEARCH_UNMOUNT empty_query wire={wire:?} later_landing={later_landing}");
-    assert!(wire.contains("watch_failed"), "an empty-query client must receive terminal partial status when its scope unmounts");
-    assert_eq!(wire.lines().count(), 1, "no replacement rows or duplicate status");
-    assert_eq!(crate::json::field_str(&wire, "t").as_deref(), Some("searched"));
+    assert!(
+        wire.contains("watch_failed"),
+        "an empty-query client must receive terminal partial status when its scope unmounts"
+    );
+    assert_eq!(
+        wire.lines().count(),
+        1,
+        "no replacement rows or duplicate status"
+    );
+    assert_eq!(
+        crate::json::field_str(&wire, "t").as_deref(),
+        Some("searched")
+    );
     assert_eq!(crate::json::field_usize(&wire, "gen"), Some(41));
     assert_eq!(crate::json::field_usize(&wire, "n"), Some(7));
     assert_eq!(crate::json::field_usize(&wire, "scanned"), Some(7));
@@ -209,12 +290,13 @@ fn check_empty_unmount(walking: bool) {
     assert!(!crate::json::field_bool(&wire, "cancelled"));
 }
 
-
 #[test]
 fn search_unmount_stops_inflight_tag_reads_before_next_path() {
     let d = TestDir::new("unmounttags");
     d.dir("usb");
-    for row in 0..20 { d.file(&format!("usb/file{row}"), ""); }
+    for row in 0..20 {
+        d.file(&format!("usb/file{row}"), "");
+    }
     let (mut session, _) = fresh(&d);
     let hold = crate::backend::tagreadprobe::Hold::new(d.join("usb"));
     assert!(session.query(1, "tag:Red", 10).unwrap().walking);
@@ -229,7 +311,10 @@ fn search_unmount_stops_inflight_tag_reads_before_next_path() {
         std::thread::sleep(Duration::from_millis(1));
     }
     let reads = hold.reads();
-    eprintln!("SEARCH_UNMOUNT tag_reads_after_unmount={}", reads.saturating_sub(1));
+    eprintln!(
+        "SEARCH_UNMOUNT tag_reads_after_unmount={}",
+        reads.saturating_sub(1)
+    );
     assert_eq!(reads, 1, "a stopped tag pass must not start further per-file calls when its first in-flight call returns");
 }
 

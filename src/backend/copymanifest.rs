@@ -103,9 +103,16 @@ pub fn finish_loud(writer: Option<Writer>) -> (Option<Handle>, Option<String>) {
 // Tests only: a handle whose stream verifies nothing, so remove_owned answers Fallback.
 #[cfg(test)]
 pub(crate) fn test_unverified(root: &std::path::Path) -> Handle {
-    let mut inner = crate::backend::trashmanifest::Manifest::new_on_filesystem(root).expect("anonymous manifest");
-    inner.append(b"framing without a record inside").expect("one damaged frame");
-    Handle { records: inner.records(), root: root.to_path_buf(), count: 1 }
+    let mut inner = crate::backend::trashmanifest::Manifest::new_on_filesystem(root)
+        .expect("anonymous manifest");
+    inner
+        .append(b"framing without a record inside")
+        .expect("one damaged frame");
+    Handle {
+        records: inner.records(),
+        root: root.to_path_buf(),
+        count: 1,
+    }
 }
 
 impl Writer {
@@ -114,18 +121,30 @@ impl Writer {
     }
 
     fn create_for(src: &Path, root: &Path) -> Result<Self, String> {
-        use crate::backend::manifestdir::{candidate_dirs, current_uid, forbid_for, qualifying_dirs};
+        use crate::backend::manifestdir::{
+            candidate_dirs, current_uid, forbid_for, qualifying_dirs,
+        };
         if !root.is_absolute() {
             return Err("a manifest root must be absolute".into());
         }
         let uid = current_uid();
         let forbid = forbid_for(src, root);
-        let mut last = "no runtime directory for the copy manifest lives off the copy's own filesystems".to_string();
+        let mut last =
+            "no runtime directory for the copy manifest lives off the copy's own filesystems"
+                .to_string();
         for dir in qualifying_dirs(&candidate_dirs(uid), &forbid, uid) {
             // Retry qualifying off-copy filesystems without moving the named fallback onto the copy.
             match Manifest::new_on_filesystem(&dir) {
                 Ok(inner) => {
-                    return Ok(Self { inner, root: root.to_path_buf(), count: 0, overflow: false, failed: None, buf: Vec::new(), ends: Vec::new() })
+                    return Ok(Self {
+                        inner,
+                        root: root.to_path_buf(),
+                        count: 0,
+                        overflow: false,
+                        failed: None,
+                        buf: Vec::new(),
+                        ends: Vec::new(),
+                    })
                 }
                 Err(e) => last = e,
             }
@@ -225,7 +244,11 @@ impl Writer {
         if let Some(e) = self.failed.take() {
             return Err(e);
         }
-        Ok(Some(Handle { records: self.inner.records(), root: self.root, count: self.count }))
+        Ok(Some(Handle {
+            records: self.inner.records(),
+            root: self.root,
+            count: self.count,
+        }))
     }
 }
 
@@ -260,14 +283,18 @@ fn decode(bytes: &[u8]) -> Option<Decoded> {
     if bytes.len() < HEADER {
         return None;
     }
-    let num = |range: std::ops::Range<usize>| -> Option<[u8; 8]> { bytes.get(range)?.try_into().ok() };
+    let num =
+        |range: std::ops::Range<usize>| -> Option<[u8; 8]> { bytes.get(range)?.try_into().ok() };
     let rel = std::ffi::OsStr::from_bytes(bytes.get(HEADER..)?);
     Some(Decoded {
         dev: u64::from_le_bytes(num(0..8)?),
         ino: u64::from_le_bytes(num(8..16)?),
         kind: u32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?),
         len: u64::from_le_bytes(num(20..28)?),
-        mtime: (i64::from_le_bytes(num(28..36)?), i64::from_le_bytes(num(36..44)?)),
+        mtime: (
+            i64::from_le_bytes(num(28..36)?),
+            i64::from_le_bytes(num(36..44)?),
+        ),
         rel: PathBuf::from(rel),
     })
 }
@@ -288,7 +315,11 @@ fn contained(root: &Path, rel: &Path) -> Option<PathBuf> {
 // Reverse creation order is deepest first; Records::previous streams that way without holding the manifest whole.
 
 pub fn remove_owned(handle: &Handle) -> Outcome {
-    let mut report = Report { total: handle.count, removed: 0, kept: Vec::new() };
+    let mut report = Report {
+        total: handle.count,
+        removed: 0,
+        kept: Vec::new(),
+    };
     let mut offset = handle.records.end();
     let mut processed = 0usize;
     loop {
@@ -298,7 +329,9 @@ pub fn remove_owned(handle: &Handle) -> Outcome {
             Err(_) => return unfinished(handle, report, processed),
         };
         processed += 1;
-        let Some(record) = decode(&bytes) else { return unfinished(handle, report, processed - 1) };
+        let Some(record) = decode(&bytes) else {
+            return unfinished(handle, report, processed - 1);
+        };
         remove_one(handle, &record, &mut report);
     }
     Outcome::Done(report)
@@ -310,13 +343,19 @@ fn unfinished(handle: &Handle, mut report: Report, processed: usize) -> Outcome 
     if processed == 0 {
         return Outcome::Fallback;
     }
-    report.kept.push(Kept { path: handle.root.clone(), reason: "the record of this copy could not be read" });
+    report.kept.push(Kept {
+        path: handle.root.clone(),
+        reason: "the record of this copy could not be read",
+    });
     Outcome::Done(report)
 }
 
 fn remove_one(handle: &Handle, record: &Decoded, report: &mut Report) {
     let Some(abs) = contained(&handle.root, &record.rel) else {
-        report.kept.push(Kept { path: handle.root.join(&record.rel), reason: "it was replaced after the copy" });
+        report.kept.push(Kept {
+            path: handle.root.join(&record.rel),
+            reason: "it was replaced after the copy",
+        });
         return;
     };
     let meta = match abs.symlink_metadata() {
@@ -324,27 +363,44 @@ fn remove_one(handle: &Handle, record: &Decoded, report: &mut Report) {
         // Gone already is the state undo wanted; it is neither removed nor kept.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
         Err(_) => {
-            report.kept.push(Kept { path: abs, reason: "it could not be removed" });
+            report.kept.push(Kept {
+                path: abs,
+                reason: "it could not be removed",
+            });
             return;
         }
     };
-    if meta.dev() != record.dev || meta.ino() != record.ino || meta.mode() & 0o170000 != record.kind {
-        report.kept.push(Kept { path: abs, reason: "it was replaced after the copy" });
+    if meta.dev() != record.dev || meta.ino() != record.ino || meta.mode() & 0o170000 != record.kind
+    {
+        report.kept.push(Kept {
+            path: abs,
+            reason: "it was replaced after the copy",
+        });
         return;
     }
-    if meta.is_file() && (meta.len() != record.len || (meta.mtime(), meta.mtime_nsec()) != record.mtime) {
-        report.kept.push(Kept { path: abs, reason: "it was modified after the copy" });
+    if meta.is_file()
+        && (meta.len() != record.len || (meta.mtime(), meta.mtime_nsec()) != record.mtime)
+    {
+        report.kept.push(Kept {
+            path: abs,
+            reason: "it was modified after the copy",
+        });
         return;
     }
     if meta.is_dir() && !meta.file_type().is_symlink() {
         match std::fs::remove_dir(&abs) {
             Ok(()) => report.removed += 1,
-            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
-                report.kept.push(Kept { path: abs, reason: "it is not empty" })
-            }
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty => report.kept.push(Kept {
+                path: abs,
+                reason: "it is not empty",
+            }),
             Err(e) => report.kept.push(Kept {
                 path: abs,
-                reason: if e.kind() == std::io::ErrorKind::NotFound { return } else { "it could not be removed" },
+                reason: if e.kind() == std::io::ErrorKind::NotFound {
+                    return;
+                } else {
+                    "it could not be removed"
+                },
             }),
         }
         return;
@@ -353,7 +409,10 @@ fn remove_one(handle: &Handle, record: &Decoded, report: &mut Report) {
     match std::fs::remove_file(&abs) {
         Ok(()) => report.removed += 1,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => report.kept.push(Kept { path: abs, reason: "it could not be removed" }),
+        Err(_) => report.kept.push(Kept {
+            path: abs,
+            reason: "it could not be removed",
+        }),
     }
 }
 
@@ -380,7 +439,11 @@ pub fn summarize(report: &Report) -> String {
 }
 
 pub fn undo_err(to: &Path, msg: String) -> FleaError {
-    FleaError { where_: "undo".into(), path: to.to_string_lossy().into(), msg }
+    FleaError {
+        where_: "undo".into(),
+        path: to.to_string_lossy().into(),
+        msg,
+    }
 }
 
 #[cfg(test)]

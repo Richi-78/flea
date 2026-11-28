@@ -1,16 +1,28 @@
 // The TUI's gvfs head start: the GUI's prepare and helper spawn, with "-" for the qs shell's page-cache list this process never maps.
 pub(crate) fn start(path: &str) -> Option<crate::gvfsprefetch::Prefetch> {
-    start_with(path, crate::gvfsprefetch::runtime_dir(), crate::gui::warm_all)
+    start_with(
+        path,
+        crate::gvfsprefetch::runtime_dir(),
+        crate::gui::warm_all,
+    )
 }
 
 // The runtime dir and the spawn ride in as arguments so a test names its own dir and counts the helpers a start launches.
-fn start_with(path: &str, runtime: Option<std::path::PathBuf>, mut spawn: impl FnMut(Option<&std::path::Path>, Option<(&str, &std::path::Path)>) -> bool) -> Option<crate::gvfsprefetch::Prefetch> {
+fn start_with(
+    path: &str,
+    runtime: Option<std::path::PathBuf>,
+    mut spawn: impl FnMut(Option<&std::path::Path>, Option<(&str, &std::path::Path)>) -> bool,
+) -> Option<crate::gvfsprefetch::Prefetch> {
     // Sample path: "/run/user/1000/gvfs/smb-share:server=x,share=y/dir".
     let (dest, start_ms) = crate::gvfsprefetch::prepare_for(path, runtime)?;
     if !spawn(None, Some((path, dest.as_path()))) {
         return None;
     }
-    Some(crate::gvfsprefetch::Prefetch { dest, path: path.to_string(), start_ms })
+    Some(crate::gvfsprefetch::Prefetch {
+        dest,
+        path: path.to_string(),
+        start_ms,
+    })
 }
 
 #[cfg(test)]
@@ -23,10 +35,24 @@ mod tests {
         let d = TestDir::new("tui-warm-local");
         let mut spawned = 0;
         let local = d.path().to_str().unwrap();
-        assert!(start_with(local, Some(d.path().to_path_buf()), |_, _| { spawned += 1; true }).is_none(), "prepare answers None off gvfs, so no helper ever spawns");
+        assert!(
+            start_with(local, Some(d.path().to_path_buf()), |_, _| {
+                spawned += 1;
+                true
+            })
+            .is_none(),
+            "prepare answers None off gvfs, so no helper ever spawns"
+        );
         assert_eq!(spawned, 0);
-        let made: Vec<_> = std::fs::read_dir(d.path()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("gvfs-")).collect();
-        assert!(made.is_empty(), "a local start makes nothing in the runtime dir");
+        let made: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("gvfs-"))
+            .collect();
+        assert!(
+            made.is_empty(),
+            "a local start makes nothing in the runtime dir"
+        );
     }
 
     #[test]
@@ -39,15 +65,25 @@ mod tests {
         let mut spawned = 0;
         let found = start_with(path, Some(runtime.clone()), |list, gvfs| {
             spawned += 1;
-            assert!(list.is_none() && gvfs.is_some_and(|(at, _)| at == path), "the one helper warms the gvfs path alone");
+            assert!(
+                list.is_none() && gvfs.is_some_and(|(at, _)| at == path),
+                "the one helper warms the gvfs path alone"
+            );
             true
         })
         .expect("a gvfs start prepares");
         assert_eq!(found.path, path);
         assert_eq!(spawned, 1, "one start spawns exactly one helper");
-        assert!(found.dest.starts_with(&runtime), "the dest is this launch's file in the given runtime dir: {}", found.dest.display());
+        assert!(
+            found.dest.starts_with(&runtime),
+            "the dest is this launch's file in the given runtime dir: {}",
+            found.dest.display()
+        );
         assert!(runtime.is_dir(), "prepare made the given dir");
-        assert!(start_with(path, Some(runtime), |_, _| false).is_none(), "a refused spawn is no start");
+        assert!(
+            start_with(path, Some(runtime), |_, _| false).is_none(),
+            "a refused spawn is no start"
+        );
     }
 
     #[test]

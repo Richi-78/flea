@@ -7,7 +7,9 @@ use crate::jsondoc::{self, Json};
 pub const LISTING: &str = "plugins";
 pub const RESULT: &str = "pluginop";
 // Every verb the request takes; the CLI's `flea plugin <verb>` uses the same words.
-pub const OPS: [&str; 8] = ["list", "enable", "disable", "set", "add", "update", "remove", "validate"];
+pub const OPS: [&str; 8] = [
+    "list", "enable", "disable", "set", "add", "update", "remove", "validate",
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -55,10 +57,17 @@ pub fn compact(value: &Json) -> String {
         Json::Bool(b) => b.to_string(),
         Json::Num(n) => n.clone(),
         Json::Str(s) => format!("\"{}\"", escape(s)),
-        Json::Arr(items) => format!("[{}]", items.iter().map(compact).collect::<Vec<_>>().join(",")),
+        Json::Arr(items) => format!(
+            "[{}]",
+            items.iter().map(compact).collect::<Vec<_>>().join(",")
+        ),
         Json::Obj(pairs) => format!(
             "{{{}}}",
-            pairs.iter().map(|(k, v)| format!("\"{}\":{}", escape(k), compact(v))).collect::<Vec<_>>().join(",")
+            pairs
+                .iter()
+                .map(|(k, v)| format!("\"{}\":{}", escape(k), compact(v)))
+                .collect::<Vec<_>>()
+                .join(",")
         ),
     }
 }
@@ -81,19 +90,49 @@ fn num(n: i64) -> Json {
 
 // The field in its manifest shape, so a reader rebuilds it through schema::field and its checks.
 pub fn field_json(field: &Field) -> Json {
-    let mut pairs = vec![("key", s(&field.key)), ("label", s(&field.label)), ("hint", s(&field.hint))];
+    let mut pairs = vec![
+        ("key", s(&field.key)),
+        ("label", s(&field.label)),
+        ("hint", s(&field.hint)),
+    ];
     match &field.kind {
-        Kind::Boolean { default } => pairs.extend([("type", s("boolean")), ("defaultValue", Json::Bool(*default))]),
-        Kind::Integer { min, max, step, default, unit } => pairs.extend([
-            ("type", s("integer")), ("min", num(*min)), ("max", num(*max)), ("step", num(*step)),
-            ("defaultValue", num(*default)), ("unit", s(unit)),
+        Kind::Boolean { default } => pairs.extend([
+            ("type", s("boolean")),
+            ("defaultValue", Json::Bool(*default)),
         ]),
-        Kind::Text { default, placeholder } => {
-            pairs.extend([("type", s("string")), ("defaultValue", s(default)), ("placeholder", s(placeholder))])
-        }
+        Kind::Integer {
+            min,
+            max,
+            step,
+            default,
+            unit,
+        } => pairs.extend([
+            ("type", s("integer")),
+            ("min", num(*min)),
+            ("max", num(*max)),
+            ("step", num(*step)),
+            ("defaultValue", num(*default)),
+            ("unit", s(unit)),
+        ]),
+        Kind::Text {
+            default,
+            placeholder,
+        } => pairs.extend([
+            ("type", s("string")),
+            ("defaultValue", s(default)),
+            ("placeholder", s(placeholder)),
+        ]),
         Kind::Choice { options, default } => pairs.extend([
             ("type", s("choice")),
-            ("options", Json::Arr(options.iter().map(|(v, l)| obj(vec![("value", s(v)), ("label", s(l))])).collect())),
+            (
+                "options",
+                Json::Arr(
+                    options
+                        .iter()
+                        .map(|(v, l)| obj(vec![("value", s(v)), ("label", s(l))]))
+                        .collect(),
+                ),
+            ),
             ("defaultValue", s(default)),
         ]),
     }
@@ -110,23 +149,45 @@ fn source_json(source: &Source) -> (Json, Json) {
 }
 
 fn shelf_json(input: &super::shelf::Input) -> Json {
-    let pins = input.pins.iter().map(|p| obj(vec![("path", s(&p.path)), ("folder", Json::Bool(p.folder)), ("missing", Json::Bool(p.missing))]));
+    let pins = input.pins.iter().map(|p| {
+        obj(vec![
+            ("path", s(&p.path)),
+            ("folder", Json::Bool(p.folder)),
+            ("missing", Json::Bool(p.missing)),
+        ])
+    });
     obj(vec![
-        ("enabled", Json::Bool(input.enabled)), ("bar", Json::Bool(input.bar)), ("rail", s(&input.rail)),
-        ("screenshots", Json::Bool(input.screenshots)), ("recordings", Json::Bool(input.recordings)),
-        ("recent", num(input.recent)), ("pins", Json::Arr(pins.collect())),
+        ("enabled", Json::Bool(input.enabled)),
+        ("bar", Json::Bool(input.bar)),
+        ("rail", s(&input.rail)),
+        ("screenshots", Json::Bool(input.screenshots)),
+        ("recordings", Json::Bool(input.recordings)),
+        ("recent", num(input.recent)),
+        ("pins", Json::Arr(pins.collect())),
     ])
 }
 
 // The pins ride the same shape the pile file gives them, so the one reader in shelf.rs reads both.
 fn shelf_input(doc: &Json) -> super::shelf::Input {
-    let pins: Vec<Json> = doc.get("pins").and_then(Json::as_array).unwrap_or(&[]).iter().map(|p| {
-        let mut pairs = p.as_object().map(<[(String, Json)]>::to_vec).unwrap_or_default();
-        pairs.push(("pinned".into(), Json::Bool(true)));
-        Json::Obj(pairs)
-    }).collect();
+    let pins: Vec<Json> = doc
+        .get("pins")
+        .and_then(Json::as_array)
+        .unwrap_or(&[])
+        .iter()
+        .map(|p| {
+            let mut pairs = p
+                .as_object()
+                .map(<[(String, Json)]>::to_vec)
+                .unwrap_or_default();
+            pairs.push(("pinned".into(), Json::Bool(true)));
+            Json::Obj(pairs)
+        })
+        .collect();
     let pile = compact(&obj(vec![("items", Json::Arr(pins))]));
-    super::shelf::input(&obj(vec![("shelf", doc.clone())]), super::shelf::pinned(&pile))
+    super::shelf::input(
+        &obj(vec![("shelf", doc.clone())]),
+        super::shelf::pinned(&pile),
+    )
 }
 
 fn plugin_json(p: &Plugin) -> Json {
@@ -137,14 +198,35 @@ fn plugin_json(p: &Plugin) -> Json {
         None => (s(""), s("")),
     };
     obj(vec![
-        ("id", s(&m.id)), ("name", s(&m.name)), ("version", s(&m.version)), ("author", s(&m.author)),
-        ("license", s(&m.license)), ("description", s(&m.description)), ("kinds", strings(&m.kinds)),
-        ("glyph", s(&m.glyph)), ("mark", s(&p.mark_path)), ("access", strings(&m.access)),
-        ("source", source), ("origin", origin), ("enabled", Json::Bool(p.enabled)),
-        ("failure", failure), ("detail", detail),
-        ("schema", Json::Arr(m.schema.iter().map(field_json).collect())),
+        ("id", s(&m.id)),
+        ("name", s(&m.name)),
+        ("version", s(&m.version)),
+        ("author", s(&m.author)),
+        ("license", s(&m.license)),
+        ("description", s(&m.description)),
+        ("kinds", strings(&m.kinds)),
+        ("glyph", s(&m.glyph)),
+        ("mark", s(&p.mark_path)),
+        ("access", strings(&m.access)),
+        ("source", source),
+        ("origin", origin),
+        ("enabled", Json::Bool(p.enabled)),
+        ("failure", failure),
+        ("detail", detail),
+        (
+            "schema",
+            Json::Arr(m.schema.iter().map(field_json).collect()),
+        ),
         ("blocks", Json::Obj(m.blocks.clone())),
-        ("settings", Json::Obj(p.settings.iter().map(|(k, v)| (k.clone(), v.to_json())).collect())),
+        (
+            "settings",
+            Json::Obj(
+                p.settings
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_json()))
+                    .collect(),
+            ),
+        ),
         ("shelf", p.shelf.as_ref().map_or(Json::Null, shelf_json)),
     ])
 }
@@ -153,7 +235,10 @@ pub fn listing_line(listing: &Listing) -> String {
     compact(&obj(vec![
         ("t", s(LISTING)),
         ("id", Json::Num(listing.id.to_string())),
-        ("plugins", Json::Arr(listing.plugins.iter().map(plugin_json).collect())),
+        (
+            "plugins",
+            Json::Arr(listing.plugins.iter().map(plugin_json).collect()),
+        ),
     ]))
 }
 
@@ -163,18 +248,37 @@ pub fn outcome_line(o: &Outcome) -> String {
         None => ("", ""),
     };
     compact(&obj(vec![
-        ("t", s(RESULT)), ("id", Json::Num(o.id.to_string())), ("op", s(&o.op)), ("plugin", s(&o.plugin)),
-        ("ok", Json::Bool(o.error.is_none())), ("code", s(code)), ("detail", s(detail)), ("version", s(&o.version)),
+        ("t", s(RESULT)),
+        ("id", Json::Num(o.id.to_string())),
+        ("op", s(&o.op)),
+        ("plugin", s(&o.plugin)),
+        ("ok", Json::Bool(o.error.is_none())),
+        ("code", s(code)),
+        ("detail", s(detail)),
+        ("version", s(&o.version)),
     ]))
 }
 
 fn text(doc: &Json, key: &str) -> Result<String, String> {
-    doc.get(key).and_then(Json::as_str).map(str::to_string).ok_or_else(|| format!("{key} must be a string"))
+    doc.get(key)
+        .and_then(Json::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| format!("{key} must be a string"))
 }
 
 fn text_list(doc: &Json, key: &str) -> Result<Vec<String>, String> {
-    let items = doc.get(key).and_then(Json::as_array).ok_or_else(|| format!("{key} must be an array"))?;
-    items.iter().map(|i| i.as_str().map(str::to_string).ok_or_else(|| format!("{key} holds a non-string"))).collect()
+    let items = doc
+        .get(key)
+        .and_then(Json::as_array)
+        .ok_or_else(|| format!("{key} must be an array"))?;
+    items
+        .iter()
+        .map(|i| {
+            i.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| format!("{key} holds a non-string"))
+        })
+        .collect()
 }
 
 fn reply_id(doc: &Json) -> Result<u64, String> {
@@ -186,15 +290,31 @@ fn reply_id(doc: &Json) -> Result<u64, String> {
 
 // The failure code is checked against the codes the backend writes, so a stray word never becomes a sentence key.
 pub const FAILURE_CODES: [&str; 14] = [
-    "json", "schema_version", "missing", "id", "reserved", "kind", "block", "run", "field", "long",
-    "start", "exec", "manifest", "duplicate",
+    "json",
+    "schema_version",
+    "missing",
+    "id",
+    "reserved",
+    "kind",
+    "block",
+    "run",
+    "field",
+    "long",
+    "start",
+    "exec",
+    "manifest",
+    "duplicate",
 ];
 
 fn failure(code: &str, detail: String) -> Result<Option<Invalid>, String> {
     if code.is_empty() {
         return Ok(None);
     }
-    let known = FAILURE_CODES.iter().chain(super::ERROR_CODES.iter()).find(|c| **c == code).ok_or("unknown failure code")?;
+    let known = FAILURE_CODES
+        .iter()
+        .chain(super::ERROR_CODES.iter())
+        .find(|c| **c == code)
+        .ok_or("unknown failure code")?;
     Ok(Some(Invalid::new(known, detail)))
 }
 
@@ -216,18 +336,38 @@ fn plugin(doc: &Json) -> Result<Plugin, String> {
         _ => return Err("unknown source".into()),
     };
     let manifest = Manifest {
-        id: text(doc, "id")?, name: text(doc, "name")?, version: text(doc, "version")?, author: text(doc, "author")?,
-        license: text(doc, "license")?, description: text(doc, "description")?, kinds: text_list(doc, "kinds")?,
-        run: String::new(), mark: String::new(), glyph: text(doc, "glyph")?, access: text_list(doc, "access")?, schema,
-        blocks: doc.get("blocks").and_then(Json::as_object).unwrap_or(&[]).to_vec(),
+        id: text(doc, "id")?,
+        name: text(doc, "name")?,
+        version: text(doc, "version")?,
+        author: text(doc, "author")?,
+        license: text(doc, "license")?,
+        description: text(doc, "description")?,
+        kinds: text_list(doc, "kinds")?,
+        run: String::new(),
+        mark: String::new(),
+        glyph: text(doc, "glyph")?,
+        access: text_list(doc, "access")?,
+        schema,
+        blocks: doc
+            .get("blocks")
+            .and_then(Json::as_object)
+            .unwrap_or(&[])
+            .to_vec(),
     };
     Ok(Plugin {
-        manifest, source,
-        enabled: doc.get("enabled").and_then(Json::as_bool).ok_or("enabled must be a boolean")?,
+        manifest,
+        source,
+        enabled: doc
+            .get("enabled")
+            .and_then(Json::as_bool)
+            .ok_or("enabled must be a boolean")?,
         failure: failure(&text(doc, "failure")?, text(doc, "detail")?)?,
         mark_path: text(doc, "mark")?,
         settings,
-        shelf: doc.get("shelf").filter(|v| v.as_object().is_some()).map(shelf_input),
+        shelf: doc
+            .get("shelf")
+            .filter(|v| v.as_object().is_some())
+            .map(shelf_input),
     })
 }
 
@@ -242,13 +382,31 @@ pub fn parse(line: &str) -> Result<Reply, String> {
     match doc.get("t").and_then(Json::as_str) {
         Some(LISTING) => Ok(Reply::Listing(Listing {
             id: reply_id(&doc)?,
-            plugins: doc.get("plugins").and_then(Json::as_array).ok_or("plugins must be an array")?.iter().map(plugin).collect::<Result<_, _>>()?,
+            plugins: doc
+                .get("plugins")
+                .and_then(Json::as_array)
+                .ok_or("plugins must be an array")?
+                .iter()
+                .map(plugin)
+                .collect::<Result<_, _>>()?,
         })),
         Some(RESULT) => {
-            let ok = doc.get("ok").and_then(Json::as_bool).ok_or("ok must be a boolean")?;
-            let error = if ok { None } else { failure(&text(&doc, "code")?, text(&doc, "detail")?)?.or(Some(Invalid::new("manifest", ""))) };
+            let ok = doc
+                .get("ok")
+                .and_then(Json::as_bool)
+                .ok_or("ok must be a boolean")?;
+            let error = if ok {
+                None
+            } else {
+                failure(&text(&doc, "code")?, text(&doc, "detail")?)?
+                    .or(Some(Invalid::new("manifest", "")))
+            };
             Ok(Reply::Outcome(Outcome {
-                id: reply_id(&doc)?, op: text(&doc, "op")?, plugin: text(&doc, "plugin")?, error, version: text(&doc, "version")?,
+                id: reply_id(&doc)?,
+                op: text(&doc, "op")?,
+                plugin: text(&doc, "plugin")?,
+                error,
+                version: text(&doc, "version")?,
             }))
         }
         _ => Err("not a plugins reply".into()),
@@ -257,7 +415,11 @@ pub fn parse(line: &str) -> Result<Reply, String> {
 
 // Sample output: {"c":"plugins","op":"enable","id":4,"plugin":"mtorvik.checksums"}
 pub fn request_line(id: u64, op: &str, plugin: &str, extra: Vec<(&str, Json)>) -> String {
-    let mut pairs = vec![("c", s("plugins")), ("op", s(op)), ("id", Json::Num(id.to_string()))];
+    let mut pairs = vec![
+        ("c", s("plugins")),
+        ("op", s(op)),
+        ("id", Json::Num(id.to_string())),
+    ];
     if !plugin.is_empty() {
         pairs.push(("plugin", s(plugin)));
     }

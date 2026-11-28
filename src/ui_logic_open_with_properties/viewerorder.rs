@@ -12,7 +12,10 @@ pub struct Ask {
 
 impl Ask {
     pub fn request(&self) -> String {
-        let mut line = format!(r#"{{"c":"paths","images":{},"listing":{},"scoped":{},"selected":{}"#, self.images, self.listing, self.scoped, self.selected);
+        let mut line = format!(
+            r#"{{"c":"paths","images":{},"listing":{},"scoped":{},"selected":{}"#,
+            self.images, self.listing, self.scoped, self.selected
+        );
         if self.scoped {
             let rows: Vec<String> = self.rows.iter().map(usize::to_string).collect();
             line.push_str(&format!(r#","rows":[{}]"#, rows.join(",")));
@@ -26,14 +29,28 @@ impl Ask {
 pub fn ask(cursor: usize, listing: u64, marks: &[usize], shown: Option<&[usize]>) -> Ask {
     let selected = marks.len() > 1;
     let rows: Vec<usize> = match (selected, shown) {
-        (true, Some(shown)) => marks.iter().copied().filter(|m| shown.contains(m)).collect(),
+        (true, Some(shown)) => marks
+            .iter()
+            .copied()
+            .filter(|m| shown.contains(m))
+            .collect(),
         (true, None) => marks.to_vec(),
         (false, Some(shown)) => shown.to_vec(),
         (false, None) => Vec::new(),
     };
     let scoped = selected || shown.is_some();
-    let images = if selected { rows.first().copied().unwrap_or(cursor) } else { cursor };
-    Ask { images, listing, scoped, selected, rows }
+    let images = if selected {
+        rows.first().copied().unwrap_or(cursor)
+    } else {
+        cursor
+    };
+    Ask {
+        images,
+        listing,
+        scoped,
+        selected,
+        rows,
+    }
 }
 
 /// The pane facts a reply is checked against before it may open anything.
@@ -54,11 +71,18 @@ pub enum Delivered {
 
 /// A departed numbering, a navigation or a listing in flight opens nothing; only an empty unscoped reply falls back to the file alone.
 pub fn deliver(ask: &Ask, asked: &Held, now: &Held, paths: Vec<String>) -> Delivered {
-    if now.in_flight || now.listing != asked.listing || now.path != asked.path || ask.listing != asked.listing {
+    if now.in_flight
+        || now.listing != asked.listing
+        || now.path != asked.path
+        || ask.listing != asked.listing
+    {
         return Delivered::Nothing;
     }
     match paths.first() {
-        Some(first) => Delivered::Open { first: first.clone(), paths },
+        Some(first) => Delivered::Open {
+            first: first.clone(),
+            paths,
+        },
         None if !ask.scoped => Delivered::Fallback,
         None => Delivered::Nothing,
     }

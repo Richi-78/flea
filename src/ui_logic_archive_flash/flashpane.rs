@@ -71,7 +71,10 @@ pub fn reconcile(state: &Poll, rows: &[Drive]) -> Fold {
     let mut chosen = None;
     if let Some(pending) = &state.pending_disk {
         let disk = super::flash::rail_disk(pending);
-        chosen = list.iter().find(|row| row.dev == disk && fits(row)).cloned();
+        chosen = list
+            .iter()
+            .find(|row| row.dev == disk && fits(row))
+            .cloned();
     } else {
         if let Some(keep) = &state.chosen {
             if let Some(at) = index_of(&list, keep) {
@@ -103,7 +106,10 @@ pub fn reconcile(state: &Poll, rows: &[Drive]) -> Fold {
         Target::Flash => super::flash::flash_pos(list.len()),
         Target::Drive(_) => {
             let named = match &was {
-                Target::Drive(at) => state.drives.get(*at).and_then(|drive| index_of(&list, drive)),
+                Target::Drive(at) => state
+                    .drives
+                    .get(*at)
+                    .and_then(|drive| index_of(&list, drive)),
                 _ => None,
             };
             match named {
@@ -120,7 +126,13 @@ pub fn reconcile(state: &Poll, rows: &[Drive]) -> Fold {
         },
         _ => now != was,
     };
-    Fold { chosen, held, selected, cursor, moved }
+    Fold {
+        chosen,
+        held,
+        selected,
+        cursor,
+        moved,
+    }
 }
 
 /// The view's marks an answer lands on: the rail's pending disk is spent with it.
@@ -190,11 +202,25 @@ pub enum DoneFor {
 }
 
 // Sample input: a probe refusal for the press just sent is that press's answer.
-pub fn done_for(running: bool, transfer_id: u64, press_sent: bool, pending_id: u64, id: u64) -> DoneFor {
+pub fn done_for(
+    running: bool,
+    transfer_id: u64,
+    press_sent: bool,
+    pending_id: u64,
+    id: u64,
+) -> DoneFor {
     if running {
-        return if id == transfer_id { DoneFor::Finished } else { DoneFor::Ignore };
+        return if id == transfer_id {
+            DoneFor::Finished
+        } else {
+            DoneFor::Ignore
+        };
     }
-    if press_sent && id == pending_id { DoneFor::Refused } else { DoneFor::Ignore }
+    if press_sent && id == pending_id {
+        DoneFor::Refused
+    } else {
+        DoneFor::Ignore
+    }
 }
 
 /// The ending's figures: a verify miss names the backend's offset, every other ending the bytes the drive took.

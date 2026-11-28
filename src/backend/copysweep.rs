@@ -20,7 +20,10 @@ fn parse(leaf: &str) -> Option<(&str, i32)> {
     let mut parts = leaf.strip_prefix(PREFIX)?.split('-');
     let (boot, pid, seq) = (parts.next()?, parts.next()?, parts.next()?);
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    let hex = boot.len() == 8 && boot.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    let hex = boot.len() == 8
+        && boot
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     if parts.next().is_some() || !hex || !digits(pid) || !digits(seq) {
         return None;
     }
@@ -54,7 +57,9 @@ pub(crate) fn sweep(dir: &Path, cancel: &AtomicBool) -> usize {
         return 0;
     }
     let shared = magic.is_some_and(|m| SHARED.contains(&m));
-    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
     let me = unsafe { geteuid() };
     let mut removed = 0;
     for entry in entries.flatten() {
@@ -62,9 +67,13 @@ pub(crate) fn sweep(dir: &Path, cancel: &AtomicBool) -> usize {
             break;
         }
         let name = entry.file_name();
-        let Some((boot_of, pid)) = name.to_str().and_then(parse) else { continue };
+        let Some((boot_of, pid)) = name.to_str().and_then(parse) else {
+            continue;
+        };
         let path = entry.path();
-        let Ok(meta) = path.symlink_metadata() else { continue };
+        let Ok(meta) = path.symlink_metadata() else {
+            continue;
+        };
         if meta.uid() != me || !stale(boot_of, pid, unchanged_for(&meta), shared) {
             continue;
         }
@@ -83,7 +92,11 @@ pub(crate) fn sweep(dir: &Path, cancel: &AtomicBool) -> usize {
 // The same shape under a boot that is not this one.
 #[cfg(test)]
 pub(crate) fn test_foreign_leaf(pid: u32, seq: u64) -> String {
-    let other = if boot() == "deadbeef" { "beefdead" } else { "deadbeef" };
+    let other = if boot() == "deadbeef" {
+        "beefdead"
+    } else {
+        "deadbeef"
+    };
     format!("{PREFIX}{other}-{pid}-{seq}")
 }
 
@@ -102,6 +115,10 @@ pub(crate) fn test_unchanged_for(meta: &std::fs::Metadata) -> Option<Duration> {
 // The same judgement for a sibling unchanged this long, since a test cannot set a ctime back.
 #[cfg(test)]
 pub(crate) fn test_stale_foreign_after(unchanged: Option<Duration>, shared: bool) -> bool {
-    let other = if boot() == "deadbeef" { "beefdead" } else { "deadbeef" };
+    let other = if boot() == "deadbeef" {
+        "beefdead"
+    } else {
+        "deadbeef"
+    };
     stale(other, 4242, unchanged, shared)
 }

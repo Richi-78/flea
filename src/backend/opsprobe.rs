@@ -22,7 +22,10 @@ fn bump(path: &Path, change: impl Fn(&mut Counts)) {
 
 // Counts begin at zero for every call whose path sits under `root`, on any thread, until the guard drops.
 pub(crate) fn watch(root: &Path) -> Watch {
-    WATCHED.lock().unwrap_or_else(|e| e.into_inner()).push((root.to_path_buf(), Counts::default()));
+    WATCHED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((root.to_path_buf(), Counts::default()));
     Watch(root.to_path_buf())
 }
 
@@ -30,13 +33,22 @@ pub(crate) struct Watch(PathBuf);
 
 impl Watch {
     pub(crate) fn snapshot(&self) -> Counts {
-        WATCHED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(root, _)| *root == self.0).map(|(_, counts)| *counts).unwrap_or_default()
+        WATCHED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .find(|(root, _)| *root == self.0)
+            .map(|(_, counts)| *counts)
+            .unwrap_or_default()
     }
 }
 
 impl Drop for Watch {
     fn drop(&mut self) {
-        WATCHED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(root, _)| *root != self.0);
+        WATCHED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(root, _)| *root != self.0);
     }
 }
 
@@ -55,8 +67,19 @@ mod tests {
     #[test]
     fn a_call_on_another_thread_counts_and_one_outside_the_root_does_not() {
         let watch = watch(Path::new("/probe-root/a"));
-        std::thread::spawn(|| { table_read(Path::new("/probe-root/a/x")); resolve(Path::new("/probe-root/a")); }).join().unwrap();
+        std::thread::spawn(|| {
+            table_read(Path::new("/probe-root/a/x"));
+            resolve(Path::new("/probe-root/a"));
+        })
+        .join()
+        .unwrap();
         table_read(Path::new("/probe-root/b/x"));
-        assert_eq!(watch.snapshot(), Counts { table_reads: 1, resolves: 1 });
+        assert_eq!(
+            watch.snapshot(),
+            Counts {
+                table_reads: 1,
+                resolves: 1
+            }
+        );
     }
 }

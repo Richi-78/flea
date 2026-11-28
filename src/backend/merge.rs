@@ -19,7 +19,8 @@ pub struct Found {
 
 // A link is copied as the link, so only a real directory on both sides merges without a question.
 pub(crate) fn real_dir(path: &Path) -> bool {
-    path.symlink_metadata().is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
+    path.symlink_metadata()
+        .is_ok_and(|meta| meta.is_dir() && !meta.file_type().is_symlink())
 }
 
 // The transfer loop's own test for a folder pair, beside the question that listed it.
@@ -55,13 +56,19 @@ pub(crate) fn mergeable(paths: &[String], dest: &str) -> bool {
         if !src.is_absolute() {
             continue;
         }
-        let Some(name) = src.file_name().and_then(|n| n.to_str()) else { continue };
-        let Ok(meta) = src.symlink_metadata() else { continue };
+        let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(meta) = src.symlink_metadata() else {
+            continue;
+        };
         let dst = dest_path.join(name);
         if super::collide::already_there_in(src, name, &dst, &dest_real, &mut parents) {
             continue;
         }
-        let Ok(there) = super::collide::identity_in(&dst, &table) else { continue };
+        let Ok(there) = super::collide::identity_in(&dst, &table) else {
+            continue;
+        };
         if meta.is_dir() && !meta.file_type().is_symlink() && there.is_dir() {
             return true;
         }
@@ -72,11 +79,16 @@ pub(crate) fn mergeable(paths: &[String], dest: &str) -> bool {
 // Entries a copied tree holds, itself included, so the status counts what landed: from/trip with a.txt and sub/b.txt is 4.
 pub(crate) fn count_tree(path: &Path) -> usize {
     // A symlink lands as the link itself: count one and never walk its target.
-    if path.symlink_metadata().is_ok_and(|meta| meta.file_type().is_symlink()) {
+    if path
+        .symlink_metadata()
+        .is_ok_and(|meta| meta.file_type().is_symlink())
+    {
         return 1;
     }
     let mut count = 1;
-    let Ok(entries) = std::fs::read_dir(path) else { return count };
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return count;
+    };
     for entry in entries.flatten() {
         // d_type answers dir-ness for free; a symlink is never a dir here, so none is descended into.
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
@@ -110,8 +122,12 @@ pub fn walk(paths: &[String], dest: &Path, fat: Option<Choice>) -> Vec<Found> {
         if !src.is_absolute() {
             continue;
         }
-        let Some(name) = src.file_name().and_then(|n| n.to_str()) else { continue };
-        let Ok(meta) = src.symlink_metadata() else { continue };
+        let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let Ok(meta) = src.symlink_metadata() else {
+            continue;
+        };
         let dst_top = dest_path.join(name);
         if crate::backend::collide::already_there(src, name, &dst_top, &dest_real) {
             continue;
@@ -119,8 +135,13 @@ pub fn walk(paths: &[String], dest: &Path, fat: Option<Choice>) -> Vec<Found> {
         if meta.is_dir() && !meta.file_type().is_symlink() && real_dir(&dst_top) {
             walk_into(src, &dst_top, &dest_path, single, rename, &mut found);
         } else if dst_top.symlink_metadata().is_ok() {
-            found.push(Found { src: src.to_path_buf(), dst: dst_top.clone(),
-                rel: rel_of(&dst_top, &dst_top, &dest_path, false), dir: meta.is_dir(), mode: meta.mode() });
+            found.push(Found {
+                src: src.to_path_buf(),
+                dst: dst_top.clone(),
+                rel: rel_of(&dst_top, &dst_top, &dest_path, false),
+                dir: meta.is_dir(),
+                mode: meta.mode(),
+            });
         }
     }
     found
@@ -131,8 +152,12 @@ fn is_merging_folder(src: &Path, dest_path: &Path, dest_real: &Path) -> bool {
     if !src.is_absolute() {
         return false;
     }
-    let Some(name) = src.file_name().and_then(|n| n.to_str()) else { return false };
-    let Ok(meta) = src.symlink_metadata() else { return false };
+    let Some(name) = src.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Ok(meta) = src.symlink_metadata() else {
+        return false;
+    };
     let dst_top = dest_path.join(name);
     if crate::backend::collide::already_there(src, name, &dst_top, dest_real) {
         return false;
@@ -141,11 +166,23 @@ fn is_merging_folder(src: &Path, dest_path: &Path, dest_real: &Path) -> bool {
 }
 
 // Every name under a merging folder the destination already holds, except folders merging further down; rename says each lands as Rename names it.
-fn walk_into(src_top: &Path, dst_top: &Path, dest: &Path, single: bool, rename: bool, found: &mut Vec<Found>) {
-    let Ok(entries) = std::fs::read_dir(src_top) else { return };
+fn walk_into(
+    src_top: &Path,
+    dst_top: &Path,
+    dest: &Path,
+    single: bool,
+    rename: bool,
+    found: &mut Vec<Found>,
+) {
+    let Ok(entries) = std::fs::read_dir(src_top) else {
+        return;
+    };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        let (src_inner, dst_inner) = (src_top.join(&name), dst_top.join(fatnames::inside_leaf(&name, rename)));
+        let (src_inner, dst_inner) = (
+            src_top.join(&name),
+            dst_top.join(fatnames::inside_leaf(&name, rename)),
+        );
         // d_type answers dir-ness for free; each colliding entry pays one lstat for the mode the card draws.
         let dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
         if dst_inner.symlink_metadata().is_err() {
@@ -154,9 +191,16 @@ fn walk_into(src_top: &Path, dst_top: &Path, dest: &Path, single: bool, rename: 
         if dir && real_dir(&dst_inner) {
             walk_into(&src_inner, &dst_inner, dest, single, rename, found);
         } else {
-            let Ok(meta) = src_inner.symlink_metadata() else { continue };
-            found.push(Found { src: src_inner, dst: dst_inner.clone(),
-                rel: rel_of(&dst_inner, dst_top, dest, single), dir: meta.is_dir(), mode: meta.mode() });
+            let Ok(meta) = src_inner.symlink_metadata() else {
+                continue;
+            };
+            found.push(Found {
+                src: src_inner,
+                dst: dst_inner.clone(),
+                rel: rel_of(&dst_inner, dst_top, dest, single),
+                dir: meta.is_dir(),
+                mode: meta.mode(),
+            });
         }
     }
 }
@@ -164,7 +208,11 @@ fn walk_into(src_top: &Path, dst_top: &Path, dest: &Path, single: bool, rename: 
 // What the second card draws for one collision: its own folder's relative name, or the destination's when several merge.
 fn rel_of(dst_inner: &Path, dst_top: &Path, dest: &Path, single: bool) -> String {
     let base = if single { dst_top } else { dest };
-    dst_inner.strip_prefix(base).unwrap_or(dst_inner).to_string_lossy().to_string()
+    dst_inner
+        .strip_prefix(base)
+        .unwrap_or(dst_inner)
+        .to_string_lossy()
+        .to_string()
 }
 
 // The walk's collisions joined onto the outer question, so one transfer answers both cards.
@@ -188,12 +236,30 @@ pub struct Counts {
 
 // Sample output: {"t":"mergecollisions","id":8,"total":2,"names":[{"n":"IMG_4120.HEIC","d":false,"i":"image-x-generic"}]}
 pub fn mergecollisions_line(id: usize, total: usize, names: &str) -> String {
-    format!(r#"{{"t":"mergecollisions","id":{},"total":{},"names":[{}]}}"#, id, total, names)
+    format!(
+        r#"{{"t":"mergecollisions","id":{},"total":{},"names":[{}]}}"#,
+        id, total, names
+    )
 }
 
-fn names_line(found: &[Found], mime: &crate::backend::mime::Db, icons: &crate::backend::icons::Names) -> String {
-    found.iter().take(SHOWN).map(|s| format!(r#"{{"n":"{}","d":{},"i":"{}"}}"#,
-        escape(&s.rel), s.dir, escape(icons.icon_for(mime.lookup(&s.rel), s.dir, s.mode)))).collect::<Vec<_>>().join(",")
+fn names_line(
+    found: &[Found],
+    mime: &crate::backend::mime::Db,
+    icons: &crate::backend::icons::Names,
+) -> String {
+    found
+        .iter()
+        .take(SHOWN)
+        .map(|s| {
+            format!(
+                r#"{{"n":"{}","d":{},"i":"{}"}}"#,
+                escape(&s.rel),
+                s.dir,
+                escape(icons.icon_for(mime.lookup(&s.rel), s.dir, s.mode))
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 // Read-only beside the loop, like collisions; the latest question asked is the one kept.
@@ -219,12 +285,25 @@ pub(crate) fn ask_beside(
     let base = walk_base(outer);
     let fat = outer.and_then(|q| q.fat);
     ops.asked += 1;
-    let (turn, tx, dest, mime, icons) = (ops.asked, ops.tx.clone(), dest.to_string(), std::sync::Arc::clone(mime), std::sync::Arc::clone(icons));
+    let (turn, tx, dest, mime, icons) = (
+        ops.asked,
+        ops.tx.clone(),
+        dest.to_string(),
+        std::sync::Arc::clone(mime),
+        std::sync::Arc::clone(icons),
+    );
     std::thread::spawn(move || {
         let inner = walk(&paths, &flea::bytename::view(&dest), fat);
         let total = inner.len();
         let names = names_line(&inner, &mime, &icons);
-        let mut question = Question { id, dest: flea::bytename::exact(&dest), seen: HashMap::new(), twins: Default::default(), menu: None, fat };
+        let mut question = Question {
+            id,
+            dest: flea::bytename::exact(&dest),
+            seen: HashMap::new(),
+            twins: Default::default(),
+            menu: None,
+            fat,
+        };
         if let Some((dest, seen, twins, menu)) = base {
             question.dest = dest;
             question.seen = seen;
@@ -233,21 +312,40 @@ pub(crate) fn ask_beside(
             question = combine(question, inner);
         }
         let line = mergecollisions_line(id, total, &names);
-        let _ = tx.send(crate::backend::opsreq::OpMsg::Asked { turn, question, line });
+        let _ = tx.send(crate::backend::opsreq::OpMsg::Asked {
+            turn,
+            question,
+            line,
+        });
     });
 }
 
 // The first card's destination, seen names, twins and menu capture, which the merge card's question carries on.
-pub(crate) type WalkBase = (PathBuf, HashMap<PathBuf, ItemIdentity>, HashSet<PathBuf>, Option<MenuCapture>);
+pub(crate) type WalkBase = (
+    PathBuf,
+    HashMap<PathBuf, ItemIdentity>,
+    HashSet<PathBuf>,
+    Option<MenuCapture>,
+);
 
 // The walk's inputs packaged for its thread, so the question arm keeps one call.
 pub(crate) fn walk_base(outer: Option<&Question>) -> Option<WalkBase> {
-    outer.map(|q| (q.dest.clone(), q.seen.clone(), q.twins.clone(), q.menu.clone()))
+    outer.map(|q| {
+        (
+            q.dest.clone(),
+            q.seen.clone(),
+            q.twins.clone(),
+            q.menu.clone(),
+        )
+    })
 }
 
 // A merge choice that reaches placement lands without replacing: the fold answers folder pairs before this runs.
 pub(crate) fn land_unmerged(dst: PathBuf) -> Place {
-    Place::Land { to: dst, replace: false }
+    Place::Land {
+        to: dst,
+        replace: false,
+    }
 }
 
 // A keep-both landing names a file the request did not name.
@@ -264,7 +362,10 @@ pub(crate) fn merge_place(policy: &Policy, src: &Path, dst: PathBuf, moving: boo
 pub(crate) fn merge_into_name(merged: &[String], dest: &Path) -> String {
     match merged {
         [one] => one.clone(),
-        _ => dest.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty())
+        _ => dest
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty())
             .unwrap_or_else(|| dest.to_string_lossy().into_owned()),
     }
 }

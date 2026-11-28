@@ -4,25 +4,39 @@ use std::sync::Arc;
 
 impl Session {
     pub(crate) fn apply_watch_token(&mut self, token: usize) -> bool {
-        if !self.watch.as_ref().is_some_and(|watch| watch.core.token == token) { return false; }
+        if !self
+            .watch
+            .as_ref()
+            .is_some_and(|watch| watch.core.token == token)
+        {
+            return false;
+        }
         self.apply_watch_deltas()
     }
 
     pub(crate) fn apply_watch_deltas(&mut self) -> bool {
-        let Some(core) = self.watch.as_ref().map(|watch| Arc::clone(&watch.core)) else { return false };
+        let Some(core) = self.watch.as_ref().map(|watch| Arc::clone(&watch.core)) else {
+            return false;
+        };
         core.flush();
         if core.unmounted() {
             self.unmounted = true;
             self.pending_patches.clear();
             let mut index = self.index.lock().unwrap();
             index.mark_partial("watch_failed");
-            self.probes.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            self.probes
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
             drop(index);
             self.tags.stop();
             self.watch.take();
             drop(self.handle.take());
             self.announced = true;
-            if self.standing.as_ref().is_some_and(|(_, query, _)| query.is_empty()) {
+            if self
+                .standing
+                .as_ref()
+                .is_some_and(|(_, query, _)| query.is_empty())
+            {
                 self.standing_while_walking = true;
             }
             self.sizes.forget();
@@ -31,20 +45,33 @@ impl Session {
             self.pending_rest = None;
             return true;
         }
-        if self.walking() { return false; }
+        if self.walking() {
+            return false;
+        }
         let before = self.index.lock().unwrap().partial;
         let delta = core.drain();
         let mut changed = delta.failed || delta.overflow;
-        if delta.failed { self.index.lock().unwrap().mark_partial("watch_failed"); }
-        if delta.overflow { self.index.lock().unwrap().mark_partial("watch_overflow"); }
+        if delta.failed {
+            self.index.lock().unwrap().mark_partial("watch_failed");
+        }
+        if delta.overflow {
+            self.index.lock().unwrap().mark_partial("watch_overflow");
+        }
         let mut reset = Vec::new();
         for rel in delta.resets {
-            if reset.iter().any(|parent: &std::path::PathBuf| rel.starts_with(parent)) { continue; }
+            if reset
+                .iter()
+                .any(|parent: &std::path::PathBuf| rel.starts_with(parent))
+            {
+                continue;
+            }
             core.forget(&rel);
             reset.push(rel);
         }
         for rel in delta.dirs {
-            if !reset.iter().any(|parent| rel.starts_with(parent)) { changed |= self.patch(&rel); }
+            if !reset.iter().any(|parent| rel.starts_with(parent)) {
+                changed |= self.patch(&rel);
+            }
         }
         // A parent may have rediscovered a new tree; reset after it so replacement never duplicates descendants.
         for rel in reset {
@@ -84,16 +111,27 @@ pub(crate) fn on_delta(
     super::searchremap::freeze(st);
     let mut empty = None;
     let answer = st.search_session.as_mut().and_then(|session| {
-        if !session.apply_watch_token(token) { return None; }
+        if !session.apply_watch_token(token) {
+            return None;
+        }
         let answer = session.re_answer_now();
         if answer.is_none() {
-            empty = session.landing_empty().map(|(gen, n, scanned, ms)| (gen, n, scanned, ms, session.partial_reason()));
+            empty = session
+                .landing_empty()
+                .map(|(gen, n, scanned, ms)| (gen, n, scanned, ms, session.partial_reason()));
         }
         answer
     });
-    if let Some(answer) = answer { super::searchreq::emit_session_answer(out, st, tb, pool, &answer); }
+    if let Some(answer) = answer {
+        super::searchreq::emit_session_answer(out, st, tb, pool, &answer);
+    }
     if let Some((gen, n, scanned, ms, reason)) = empty {
-        writeln!(out, "{}", super::searchreq::searched_status_line(n, scanned, ms, gen, false, reason)).ok();
+        writeln!(
+            out,
+            "{}",
+            super::searchreq::searched_status_line(n, scanned, ms, gen, false, reason)
+        )
+        .ok();
         out.flush().ok();
     }
 }

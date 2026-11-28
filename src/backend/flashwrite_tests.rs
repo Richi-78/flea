@@ -16,7 +16,13 @@ const STARVE_WAIT: Duration = Duration::from_secs(10);
 
 fn target(dir: &TestDir, name: &str, bytes: u64) -> std::fs::File {
     let path = dir.join(name);
-    let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&path)
+        .unwrap();
     file.set_len(bytes).unwrap();
     file
 }
@@ -38,7 +44,10 @@ fn a_silent_unpacker_ends_decompress_on_a_zero_stall() {
     job.stall = Duration::ZERO;
     job.decompressor = Some(vec!["/usr/bin/sleep".to_string(), "60".to_string()]);
     let out = write_stream(&job, &mut |_, _| {});
-    assert!(matches!(out, Err(Fail::Decompress(_))), "a silent producer is a stall");
+    assert!(
+        matches!(out, Err(Fail::Decompress(_))),
+        "a silent producer is a stall"
+    );
 }
 
 #[test]
@@ -47,13 +56,22 @@ fn a_stream_that_carries_no_bytes_never_ends_ok() {
     let cancel = AtomicBool::new(false);
     let raw = d.file("empty.img", "");
     let dest = target(&d, "drive.img", PIPE_DRIVE_BYTES);
-    let out = write_stream(&Job::new(&raw, "img", "", &dest, PIPE_DRIVE_BYTES, &cancel), &mut |_, _| {});
-    assert!(matches!(out, Err(Fail::Io(_))), "an empty raw image wrote nothing: {out:?}");
+    let out = write_stream(
+        &Job::new(&raw, "img", "", &dest, PIPE_DRIVE_BYTES, &cancel),
+        &mut |_, _| {},
+    );
+    assert!(
+        matches!(out, Err(Fail::Io(_))),
+        "an empty raw image wrote nothing: {out:?}"
+    );
     let packed = d.file("empty.img.xz", "x");
     let mut job = Job::new(&packed, "xz", "", &dest, PIPE_DRIVE_BYTES, &cancel);
     job.decompressor = Some(vec!["/bin/true".to_string()]);
     let out = write_stream(&job, &mut |_, _| {});
-    assert!(matches!(out, Err(Fail::Decompress(_))), "an unpacker that exits clean with no output wrote nothing: {out:?}");
+    assert!(
+        matches!(out, Err(Fail::Decompress(_))),
+        "an unpacker that exits clean with no output wrote nothing: {out:?}"
+    );
 }
 
 #[test]
@@ -62,7 +80,10 @@ fn an_image_outgrowing_its_drive_ends_nospace() {
     let src = image(&d, "a.img", IMAGE_BYTES, 11);
     let dest = target(&d, "drive.img", SMALL_DRIVE_BYTES);
     let cancel = AtomicBool::new(false);
-    let out = write_stream(&Job::new(&src, "img", "", &dest, SMALL_DRIVE_BYTES, &cancel), &mut |_, _| {});
+    let out = write_stream(
+        &Job::new(&src, "img", "", &dest, SMALL_DRIVE_BYTES, &cancel),
+        &mut |_, _| {},
+    );
     assert!(matches!(out, Err(Fail::NoSpace)));
 }
 
@@ -78,7 +99,11 @@ fn b11_a_producer_far_ahead_of_the_writer_holds_only_the_pool() {
         let _ = tell.lock().map(|t| t.send(read));
     };
     let mut job = Job::new(&src, "gz", "", &dest, FAST_DRIVE_BYTES, &cancel);
-    job.decompressor = Some(vec!["/bin/sh".to_string(), "-c".to_string(), format!("head -c {FAST_STREAM_BYTES} /dev/zero")]);
+    job.decompressor = Some(vec![
+        "/bin/sh".to_string(),
+        "-c".to_string(),
+        format!("head -c {FAST_STREAM_BYTES} /dev/zero"),
+    ]);
     job.on_starved = Some(std::sync::Arc::new(hook));
     // The writer is held in its first progress call until the reader reports it ran out of buffers.
     let mut held_at = None;
@@ -89,8 +114,15 @@ fn b11_a_producer_far_ahead_of_the_writer_holds_only_the_pool() {
         }
     });
     let (_, written) = out.unwrap_or_else(|f| panic!("the flash failed: {f:?}"));
-    assert_eq!(written, FAST_STREAM_BYTES as u64, "the whole stream still lands");
-    assert_eq!(held_at, Some((CHUNK_COUNT * CHUNK_BYTES) as u64), "the reader stopped at exactly the pool, with one buffer held by the writer");
+    assert_eq!(
+        written, FAST_STREAM_BYTES as u64,
+        "the whole stream still lands"
+    );
+    assert_eq!(
+        held_at,
+        Some((CHUNK_COUNT * CHUNK_BYTES) as u64),
+        "the reader stopped at exactly the pool, with one buffer held by the writer"
+    );
 }
 
 // A6: a write that fails keeps its cause and the offset it failed at, for the log line flashop prints.
@@ -102,8 +134,14 @@ fn a6_a_failed_write_carries_its_cause_and_offset() {
     let readonly = std::fs::File::open(d.join("drive.img")).unwrap();
     let cancel = AtomicBool::new(false);
     drop(dest);
-    match write_stream(&Job::new(&src, "img", "", &readonly, PIPE_DRIVE_BYTES, &cancel), &mut |_, _| {}) {
-        Err(Fail::Io(detail)) => assert!(detail.contains("at offset 0"), "the offset of the first write is named: {detail}"),
+    match write_stream(
+        &Job::new(&src, "img", "", &readonly, PIPE_DRIVE_BYTES, &cancel),
+        &mut |_, _| {},
+    ) {
+        Err(Fail::Io(detail)) => assert!(
+            detail.contains("at offset 0"),
+            "the offset of the first write is named: {detail}"
+        ),
         other => panic!("a write to a read-only descriptor must fail io, got {other:?}"),
     }
 }
@@ -132,12 +170,19 @@ fn a_cancel_answers_while_a_raw_read_hangs() {
     let worker = std::thread::spawn(move || {
         let cancel = AtomicBool::new(true);
         let job = Job::new(&src, "img", "", &dest, PIPE_DRIVE_BYTES, &cancel);
-        let feed = crate::backend::flashpump::Feed { source: Box::new(HungRead(hold)), unpacker: None };
+        let feed = crate::backend::flashpump::Feed {
+            source: Box::new(HungRead(hold)),
+            unpacker: None,
+        };
         let out = crate::backend::flashpump::drive(feed, &job, &mut |_, _| {}, &mut || {});
         let _ = done_tx.send(matches!(out, Err(Fail::Cancelled)));
     });
     let answered = done_rx.recv_timeout(HUNG_ANSWER_WAIT);
     drop(release);
     let _ = worker.join();
-    assert_eq!(answered, Ok(true), "the cancelled flash answered while its read was still hung");
+    assert_eq!(
+        answered,
+        Ok(true),
+        "the cancelled flash answered while its read was still hung"
+    );
 }

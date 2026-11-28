@@ -23,12 +23,38 @@ fn a_merge_onto_a_linkless_drive_names_the_refused_link_on_merge_done() {
     let (tx, rx) = channel();
     crate::backend::unheld::test_force_linkless(true);
     let _reset = Linkless;
-    run_transfer_checked(1, false, owned(&[&album]), to.clone(), AtomicBool::new(false).into(), tx, crate::backend::opsreq::TransferChecks { selection: None, destination: None, collision: policy });
+    run_transfer_checked(
+        1,
+        false,
+        owned(&[&album]),
+        to.clone(),
+        AtomicBool::new(false).into(),
+        tx,
+        crate::backend::opsreq::TransferChecks {
+            selection: None,
+            destination: None,
+            collision: policy,
+        },
+    );
     let refused = rx.iter().find_map(|msg| match msg {
         OpMsg::MergeDone { refused, .. } => Some(refused),
         _ => None,
     });
-    assert_eq!(refused, Some(vec![("trip/sub/link".to_string(), "this drive cannot hold links".to_string())]), "the link is named under the destination");
-    assert_eq!(text(&to.join("trip/sub/a.txt")), "a", "the file beside the link lands");
-    assert!(to.join("trip/sub/link").symlink_metadata().is_err(), "the link is not copied");
+    assert_eq!(
+        refused,
+        Some(vec![(
+            "trip/sub/link".to_string(),
+            "this drive cannot hold links".to_string()
+        )]),
+        "the link is named under the destination"
+    );
+    assert_eq!(
+        text(&to.join("trip/sub/a.txt")),
+        "a",
+        "the file beside the link lands"
+    );
+    assert!(
+        to.join("trip/sub/link").symlink_metadata().is_err(),
+        "the link is not copied"
+    );
 }

@@ -68,24 +68,36 @@ pub(crate) fn producer_jail(inner: &[String], kind: &str, image: &std::path::Pat
 }
 
 // Starts the sandboxed producer with the image as stdin; a zip is bound read-only instead of piped.
-pub(crate) fn spawn_producer(job: &Job) -> Result<(std::process::Child, Option<std::fs::File>), Fail> {
+pub(crate) fn spawn_producer(
+    job: &Job,
+) -> Result<(std::process::Child, Option<std::fs::File>), Fail> {
     let (kind, image, member) = (job.kind, job.image, job.member);
     #[cfg(test)]
     {
         if let Some(argv) = job.decompressor.as_ref() {
-            let child = std::process::Command::new(&argv[0]).args(&argv[1..])
-                .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
-                .spawn().map_err(|e| Fail::Decompress(e.to_string()))?;
+            let child = std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .map_err(|e| Fail::Decompress(e.to_string()))?;
             return Ok((child, None));
         }
     }
     if !crate::backend::sandbox::available() {
         return Err(Fail::Sandbox);
     }
-    let Some(inner) = decompressor_argv(kind, image, member) else { return Err(Fail::Decompress("no producer for a raw image".to_string())) };
+    let Some(inner) = decompressor_argv(kind, image, member) else {
+        return Err(Fail::Decompress("no producer for a raw image".to_string()));
+    };
     let full = producer_jail(&inner, kind, image);
     // The parent keeps a handle on the child's description, so lseek reads the consumed input offset without moving it.
-    let input = if kind == "zip" { None } else { std::fs::File::open(image).ok() };
+    let input = if kind == "zip" {
+        None
+    } else {
+        std::fs::File::open(image).ok()
+    };
     let stdin = match input.as_ref().and_then(|f| f.try_clone().ok()) {
         Some(dup) => std::process::Stdio::from(dup),
         None => std::process::Stdio::null(),
@@ -94,7 +106,8 @@ pub(crate) fn spawn_producer(job: &Job) -> Result<(std::process::Child, Option<s
         cmd.stdin(stdin);
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::null());
-    }).map_err(|e| Fail::Decompress(e.to_string()))?;
+    })
+    .map_err(|e| Fail::Decompress(e.to_string()))?;
     Ok((jailed.child, input))
 }
 
@@ -104,7 +117,11 @@ pub(crate) fn input_offset(input: Option<&std::fs::File>, written: u64) -> u64 {
     match input {
         Some(file) => {
             let at = unsafe { lseek(file.as_raw_fd(), 0, SEEK_CUR) };
-            if at < 0 { written } else { at as u64 }
+            if at < 0 {
+                written
+            } else {
+                at as u64
+            }
         }
         None => written,
     }

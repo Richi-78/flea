@@ -57,7 +57,11 @@ impl Shelf {
             Some(items) => items,
             None => return Vec::new(),
         };
-        items.iter().filter_map(|item| item.get("path").and_then(Json::as_str)).map(String::from).collect()
+        items
+            .iter()
+            .filter_map(|item| item.get("path").and_then(Json::as_str))
+            .map(String::from)
+            .collect()
     }
 
     // Rule 3: the shelf changes only after completion. A copy leaves every reference, a move removes
@@ -80,8 +84,13 @@ impl Shelf {
 
     // Which of the paths the shelf holds are pinned, which is what a move has to re-point.
     pub fn pinned_among(&self, paths: &[String]) -> Vec<String> {
-        let doc = crate::persistdoc::read_pile(&self.pile).unwrap_or_else(|_| crate::persistdoc::empty());
-        let items: Vec<Json> = doc.get("items").and_then(Json::as_array).map(<[Json]>::to_vec).unwrap_or_default();
+        let doc =
+            crate::persistdoc::read_pile(&self.pile).unwrap_or_else(|_| crate::persistdoc::empty());
+        let items: Vec<Json> = doc
+            .get("items")
+            .and_then(Json::as_array)
+            .map(<[Json]>::to_vec)
+            .unwrap_or_default();
         items
             .iter()
             .filter(|item| is_pinned(item))
@@ -131,8 +140,12 @@ impl Shelf {
     pub fn order(&self, path: &str, to: usize) -> Result<(), String> {
         let wanted = path.to_string();
         self.write_pile(move |items| {
-            let slots: Vec<usize> = (0..items.len()).filter(|at| is_pinned(&items[*at])).collect();
-            let named = |at: &&usize| items[**at].get("path").and_then(Json::as_str) == Some(wanted.as_str());
+            let slots: Vec<usize> = (0..items.len())
+                .filter(|at| is_pinned(&items[*at]))
+                .collect();
+            let named = |at: &&usize| {
+                items[**at].get("path").and_then(Json::as_str) == Some(wanted.as_str())
+            };
             let from = match slots.iter().position(|at| named(&at)) {
                 Some(at) if to < slots.len() => at,
                 _ => return items,
@@ -157,7 +170,11 @@ impl Shelf {
             items
                 .into_iter()
                 .map(|item| {
-                    let path = item.get("path").and_then(Json::as_str).unwrap_or_default().to_string();
+                    let path = item
+                        .get("path")
+                        .and_then(Json::as_str)
+                        .unwrap_or_default()
+                        .to_string();
                     match moved.iter().find(|(from, _)| *from == path) {
                         Some((_, to)) => with_path(&item, to),
                         None => item,
@@ -213,13 +230,22 @@ impl Shelf {
     // Every write of the pile goes through one lock, so a click that adds and a move that settles
     // cannot land on top of each other.
     fn write_pile(&self, change: impl FnOnce(Vec<Json>) -> Vec<Json>) -> Result<(), String> {
-        let dir = self.pile.parent().ok_or("the shelf has no folder to write in")?;
+        let dir = self
+            .pile
+            .parent()
+            .ok_or("the shelf has no folder to write in")?;
         uistore::make_dir(dir)?;
         let lock = uistore::take_lock(&self.pile_lock)?;
         let held = self.held()?;
         let next = Json::Obj(vec![("items".to_string(), Json::Arr(change(held)))]);
         let written = uistore::replace(&self.pile, &jsondoc::render(&next));
-        uistore::unlock(&lock).map_err(|e| format!("{} could not be unlocked: {}", self.pile_lock.display(), io_message(&e)))?;
+        uistore::unlock(&lock).map_err(|e| {
+            format!(
+                "{} could not be unlocked: {}",
+                self.pile_lock.display(),
+                io_message(&e)
+            )
+        })?;
         written
     }
 
@@ -228,9 +254,12 @@ impl Shelf {
     // Absent, empty or blank is an empty pile; anything unreadable, unparsable or not a pile is never written over.
     pub(crate) fn held(&self) -> Result<Vec<Json>, String> {
         let doc = crate::persistdoc::read_pile(&self.pile)?;
-        Ok(doc.get("items").and_then(Json::as_array).map(<[Json]>::to_vec).unwrap_or_default())
+        Ok(doc
+            .get("items")
+            .and_then(Json::as_array)
+            .map(<[Json]>::to_vec)
+            .unwrap_or_default())
     }
-
 }
 
 pub fn is_pinned(item: &Json) -> bool {
@@ -239,16 +268,28 @@ pub fn is_pinned(item: &Json) -> bool {
 
 // An entry with one field changed, because a pile entry is rewritten rather than edited in place.
 fn with_pinned(item: &Json, pinned: bool) -> Json {
-    rebuilt(item, |name| name != "pinned", vec![("pinned".to_string(), Json::Bool(pinned))])
+    rebuilt(
+        item,
+        |name| name != "pinned",
+        vec![("pinned".to_string(), Json::Bool(pinned))],
+    )
 }
 
 fn with_path(item: &Json, path: &str) -> Json {
-    rebuilt(item, |name| name != "path", vec![("path".to_string(), Json::Str(path.to_string()))])
+    rebuilt(
+        item,
+        |name| name != "path",
+        vec![("path".to_string(), Json::Str(path.to_string()))],
+    )
 }
 
 fn rebuilt(item: &Json, keep: impl Fn(&str) -> bool, mut added: Vec<(String, Json)>) -> Json {
     let mut fields: Vec<(String, Json)> = match item {
-        Json::Obj(fields) => fields.iter().filter(|(name, _)| keep(name)).cloned().collect(),
+        Json::Obj(fields) => fields
+            .iter()
+            .filter(|(name, _)| keep(name))
+            .cloned()
+            .collect(),
         _ => Vec::new(),
     };
     fields.append(&mut added);
@@ -258,7 +299,10 @@ fn rebuilt(item: &Json, keep: impl Fn(&str) -> bool, mut added: Vec<(String, Jso
 // std::path::absolute, with Flea's own sentence for an empty path.
 pub(crate) fn absolute(path: &str) -> std::io::Result<PathBuf> {
     if path.is_empty() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "an empty path has no absolute form"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "an empty path has no absolute form",
+        ));
     }
     std::path::absolute(path)
 }
@@ -266,28 +310,39 @@ pub(crate) fn absolute(path: &str) -> std::io::Result<PathBuf> {
 // A pile entry: the path the shelf holds and whether the card draws it as a folder. The size is not
 // recorded, because the card asks for it per drawn row and a folder's answer goes stale on its own.
 fn item_of(path: &str) -> Result<Json, String> {
-    let full = absolute(path).map_err(|e| format!("{} could not be read: {}", path, io_message(&e)))?;
-    let meta = fs::symlink_metadata(&full).map_err(|e| format!("{} could not be read: {}", path, io_message(&e)))?;
+    let full =
+        absolute(path).map_err(|e| format!("{} could not be read: {}", path, io_message(&e)))?;
+    let meta = fs::symlink_metadata(&full)
+        .map_err(|e| format!("{} could not be read: {}", path, io_message(&e)))?;
     Ok(Json::Obj(vec![
-        ("path".to_string(), Json::Str(full.to_string_lossy().to_string())),
+        (
+            "path".to_string(),
+            Json::Str(full.to_string_lossy().to_string()),
+        ),
         ("folder".to_string(), Json::Bool(meta.is_dir())),
     ]))
 }
 
 // The path as the pile spells it, and the caller's own spelling when it cannot be resolved at all.
 fn absolute_or(path: &str) -> String {
-    absolute(path).map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| path.to_string())
+    absolute(path)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|_| path.to_string())
 }
 
 pub fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 // Main rule 4's budget: the card asks about one path it is drawing, so this answers one path. A
 // directory takes the listing's own bounded walk, which is why a floor comes back marked partial and
 // the card draws it with the same > prefix a list row does.
 pub fn size_of(path: &str) -> Result<(u64, bool), String> {
-    let meta = fs::symlink_metadata(path).map_err(|e| format!("{} could not be read: {}", path, io_message(&e)))?;
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("{} could not be read: {}", path, io_message(&e)))?;
     if meta.is_dir() {
         let walked = crate::backend::dirsize::walk(Path::new(path));
         return Ok((walked.bytes, walked.partial));

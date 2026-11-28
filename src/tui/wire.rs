@@ -14,7 +14,10 @@ pub struct Wire {
     wake: Option<UnixStream>,
 }
 // Sample prefetch: dest ".../gvfs-1-2-3.list", path "/run/user/1000/gvfs/...", start_ms 1728000000000.
-pub(crate) fn backend_command(exe: &std::path::Path, prefetch: Option<&crate::gvfsprefetch::Prefetch>) -> Command {
+pub(crate) fn backend_command(
+    exe: &std::path::Path,
+    prefetch: Option<&crate::gvfsprefetch::Prefetch>,
+) -> Command {
     let mut cmd = Command::new(exe);
     cmd.arg("--backend");
     if let Some(found) = prefetch {
@@ -57,7 +60,10 @@ impl Wire {
                 }
                 let _ = (&ring).write(&[1]);
             }
-            let _ = tx.send(Err(super::words::Text::Key("tui.wire.the_file_list_stopped_restart_flea").to_string()));
+            let _ = tx.send(Err(super::words::Text::Key(
+                "tui.wire.the_file_list_stopped_restart_flea",
+            )
+            .to_string()));
             let _ = (&ring).write(&[1]);
         });
         Ok(Self {
@@ -93,11 +99,26 @@ impl Wire {
         }
     }
     pub fn send(&mut self, mut fields: Vec<(&str, Json)>) -> io::Result<()> {
-        let command = fields.iter().find(|(key, _)| *key == "c").and_then(|(_, value)| value.as_str()).unwrap_or("");
-        if matches!(command, "trash" | "transfer" | "paths" | "menuaction" | "collisions" | "mergecollisions" | "link" | "settags")
-            && !fields.iter().any(|(key, _)| *key == "listing")
+        let command = fields
+            .iter()
+            .find(|(key, _)| *key == "c")
+            .and_then(|(_, value)| value.as_str())
+            .unwrap_or("");
+        if matches!(
+            command,
+            "trash"
+                | "transfer"
+                | "paths"
+                | "menuaction"
+                | "collisions"
+                | "mergecollisions"
+                | "link"
+                | "settags"
+        ) && !fields.iter().any(|(key, _)| *key == "listing")
         {
-            if let Some(listing) = self.listing { fields.push(("listing", number(listing))); }
+            if let Some(listing) = self.listing {
+                fields.push(("listing", number(listing)));
+            }
         }
         let document = Json::Obj(fields.into_iter().map(|(k, v)| (k.into(), v)).collect());
         let text = jsondoc::render(&document).replace('\n', "");
@@ -144,19 +165,35 @@ pub(crate) fn echo_wire() -> (Wire, std::thread::JoinHandle<()>) {
     let (tx, events) = mpsc::channel();
     let reader = std::thread::spawn(move || {
         for line in BufReader::new(output).lines() {
-            let value = line.map_err(|error| error.to_string()).and_then(|line| jsondoc::parse(&line));
-            if tx.send(value).is_err() { break; }
+            let value = line
+                .map_err(|error| error.to_string())
+                .and_then(|line| jsondoc::parse(&line));
+            if tx.send(value).is_err() {
+                break;
+            }
         }
     });
     // The tests read events straight from the channel and never poll, so they need no wake.
-    (Wire { child, input, events, wake: None, listing: None }, reader)
+    (
+        Wire {
+            child,
+            input,
+            events,
+            wake: None,
+            listing: None,
+        },
+        reader,
+    )
 }
 
 // Ends an echo wire, proving the child exits cleanly rather than lingering.
 #[cfg(test)]
 pub(crate) fn finish(mut wire: Wire, reader: std::thread::JoinHandle<()>) {
     wire.send(vec![("c", word("quit"))]).unwrap();
-    assert!(wire.child.wait().unwrap().success(), "TUI test wire child did not exit cleanly");
+    assert!(
+        wire.child.wait().unwrap().success(),
+        "TUI test wire child did not exit cleanly"
+    );
     reader.join().unwrap();
 }
 
@@ -198,13 +235,19 @@ mod tests {
         (&ring).write_all(&[1, 1]).unwrap();
         wire.wake = Some(wake);
         wire.drain_wake();
-        assert!(wire.wake_fd() >= 0, "an open wake stays polled after its bytes are read");
+        assert!(
+            wire.wake_fd() >= 0,
+            "an open wake stays polled after its bytes are read"
+        );
         // A process another test forks holds a copy of the ring until it execs or exits, so the close shows only after the last copy goes.
         let forked = ring.try_clone().unwrap();
         // The reader thread's end goes away with it; a closed socket would poll ready on every call from then on.
         drop(ring);
         wire.drain_wake();
-        assert!(wire.wake_fd() >= 0, "a ring a forked copy still holds is not closed yet");
+        assert!(
+            wire.wake_fd() >= 0,
+            "a ring a forked copy still holds is not closed yet"
+        );
         drop(forked);
         // The main loop drains after its poll returns, so the test waits for the close the same way, bounded for a fork that lingers.
         let (stdin, _held) = UnixStream::pair().unwrap();
@@ -221,10 +264,20 @@ mod tests {
         let wire = Wire::start(None).unwrap();
         let (stdin, _held) = UnixStream::pair().unwrap();
         let before = std::time::Instant::now();
-        assert!(!crate::tui::terminal::wait_input(stdin.as_raw_fd(), wire.wake_fd(), WAKE_WAIT_MS).unwrap());
-        assert!(before.elapsed() < Duration::from_millis(WAKE_WAIT_MS as u64), "the wake never rang after the backend exited");
+        assert!(
+            !crate::tui::terminal::wait_input(stdin.as_raw_fd(), wire.wake_fd(), WAKE_WAIT_MS)
+                .unwrap()
+        );
+        assert!(
+            before.elapsed() < Duration::from_millis(WAKE_WAIT_MS as u64),
+            "the wake never rang after the backend exited"
+        );
         let event = wire.events.try_recv();
-        assert!(matches!(&event, Ok(Err(error)) if error == "The file list stopped; restart Flea"), "a ringing wake had no stop queued: {:?}", event.map(|value| value.map(|_| ())));
+        assert!(
+            matches!(&event, Ok(Err(error)) if error == "The file list stopped; restart Flea"),
+            "a ringing wake had no stop queued: {:?}",
+            event.map(|value| value.map(|_| ()))
+        );
     }
 
     #[test]
@@ -335,7 +388,10 @@ mod tests {
     #[test]
     fn the_backend_inherits_the_prefetch_only_when_one_waits() {
         let bare = backend_command(std::path::Path::new("flea"), None);
-        assert!(bare.get_envs().next().is_none(), "a local start hands the backend no prefetch");
+        assert!(
+            bare.get_envs().next().is_none(),
+            "a local start hands the backend no prefetch"
+        );
         let found = crate::gvfsprefetch::Prefetch {
             dest: PathBuf::from("/run/flea/gvfs-1.list"),
             path: "/run/user/1000/gvfs/smb-share:server=x,share=y/dir".into(),
@@ -344,14 +400,33 @@ mod tests {
         let cmd = backend_command(std::path::Path::new("flea"), Some(&found));
         let mut envs: Vec<(String, Option<String>)> = cmd
             .get_envs()
-            .map(|(key, value)| (key.to_string_lossy().into_owned(), value.map(|v| v.to_string_lossy().into_owned())))
+            .map(|(key, value)| {
+                (
+                    key.to_string_lossy().into_owned(),
+                    value.map(|v| v.to_string_lossy().into_owned()),
+                )
+            })
             .collect();
         envs.sort();
         // Sample command: FLEA_GVFS_PATH, FLEA_GVFS_PREFETCH and FLEA_GVFS_START beside --backend.
-        assert_eq!(envs, vec![
-            (String::from(crate::gvfsprefetch::PATH_ENV), Some(String::from("/run/user/1000/gvfs/smb-share:server=x,share=y/dir"))),
-            (String::from(crate::gvfsprefetch::PREFETCH_ENV), Some(String::from("/run/flea/gvfs-1.list"))),
-            (String::from(crate::gvfsprefetch::START_ENV), Some(String::from("1728000000000"))),
-        ]);
+        assert_eq!(
+            envs,
+            vec![
+                (
+                    String::from(crate::gvfsprefetch::PATH_ENV),
+                    Some(String::from(
+                        "/run/user/1000/gvfs/smb-share:server=x,share=y/dir"
+                    ))
+                ),
+                (
+                    String::from(crate::gvfsprefetch::PREFETCH_ENV),
+                    Some(String::from("/run/flea/gvfs-1.list"))
+                ),
+                (
+                    String::from(crate::gvfsprefetch::START_ENV),
+                    Some(String::from("1728000000000"))
+                ),
+            ]
+        );
     }
 }

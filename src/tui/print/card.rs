@@ -97,12 +97,7 @@ fn body(m: &Model) -> Vec<Vec<Part>> {
     rows[3].push((0, m.heading("dialogs.output.copies"), true, false));
     rows[4].push((0, f.copies.clone(), false, true));
     if f.paged {
-        rows[3].push((
-            column,
-            m.heading("dialogs.output.pages"),
-            true,
-            false,
-        ));
+        rows[3].push((column, m.heading("dialogs.output.pages"), true, false));
         rows[4].push((
             column,
             if f.pages.is_empty() {

@@ -18,7 +18,10 @@ pub fn parse_phones(output: &str) -> Vec<RailEntry> {
     let mut open = false;
     for line in output.split('\n') {
         if let Some(label) = volume_head(line) {
-            blocks.push(Block { label, ..Block::default() });
+            blocks.push(Block {
+                label,
+                ..Block::default()
+            });
             open = true;
             continue;
         }
@@ -29,9 +32,14 @@ pub fn parse_phones(output: &str) -> Vec<RailEntry> {
             open = false;
             continue;
         }
-        let Some(v) = blocks.last_mut().filter(|_| open) else { continue };
+        let Some(v) = blocks.last_mut().filter(|_| open) else {
+            continue;
+        };
         let body = line.trim();
-        if let Some(monitor) = body.strip_prefix("Type: GProxyVolume (GProxyVolumeMonitor").and_then(|m| m.strip_suffix(')')) {
+        if let Some(monitor) = body
+            .strip_prefix("Type: GProxyVolume (GProxyVolumeMonitor")
+            .and_then(|m| m.strip_suffix(')'))
+        {
             v.monitor = match monitor {
                 "MTP" => "MTP",
                 "GPhoto2" => "GPhoto2",
@@ -53,15 +61,27 @@ pub fn parse_phones(output: &str) -> Vec<RailEntry> {
         }
     }
     for b in blocks.iter_mut().filter(|b| b.monitor == "Afc") {
-        b.uri = if b.uuid.is_empty() { String::new() } else { format!("afc://{}/", b.uuid) };
+        b.uri = if b.uuid.is_empty() {
+            String::new()
+        } else {
+            format!("afc://{}/", b.uuid)
+        };
     }
     let mut kept: Vec<(Block, bool)> = Vec::new();
     let mut serials: Vec<String> = Vec::new();
     for b in blocks {
         let root = mounted.contains(&b.uri);
-        let is_mounted = if b.monitor == "Afc" { root } else { b.in_block || root };
+        let is_mounted = if b.monitor == "Afc" {
+            root
+        } else {
+            b.in_block || root
+        };
         let live = b.monitor == "Afc" || b.can_mount || is_mounted;
-        if b.monitor.is_empty() || b.uri.is_empty() || !live || kept.iter().any(|(k, _)| k.uri == b.uri) {
+        if b.monitor.is_empty()
+            || b.uri.is_empty()
+            || !live
+            || kept.iter().any(|(k, _)| k.uri == b.uri)
+        {
             continue;
         }
         if b.monitor == "Afc" {
@@ -70,7 +90,12 @@ pub fn parse_phones(output: &str) -> Vec<RailEntry> {
         kept.push((b, is_mounted));
     }
     kept.into_iter()
-        .filter(|(b, _)| !(b.monitor == "GPhoto2" && serials.iter().any(|s| b.uri.to_uppercase().contains(s.as_str()))))
+        .filter(|(b, _)| {
+            !(b.monitor == "GPhoto2"
+                && serials
+                    .iter()
+                    .any(|s| b.uri.to_uppercase().contains(s.as_str())))
+        })
         .map(|(b, is_mounted)| entry(b, is_mounted))
         .collect()
 }
@@ -78,7 +103,10 @@ pub fn parse_phones(output: &str) -> Vec<RailEntry> {
 fn volume_head(line: &str) -> Option<String> {
     let rest = line.strip_prefix("Volume(")?;
     let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-    let label = rest[digits..].strip_prefix("):").filter(|_| digits > 0)?.trim();
+    let label = rest[digits..]
+        .strip_prefix("):")
+        .filter(|_| digits > 0)?
+        .trim();
     (!label.is_empty()).then(|| label.to_string())
 }
 
@@ -104,14 +132,26 @@ fn single_value(body: &str, key: &str) -> Option<String> {
 }
 
 fn entry(b: Block, mounted: bool) -> RailEntry {
-    let label = if b.monitor == "Afc" { b.label.strip_prefix("Documents on ").unwrap_or(&b.label).to_string() } else { b.label };
+    let label = if b.monitor == "Afc" {
+        b.label
+            .strip_prefix("Documents on ")
+            .unwrap_or(&b.label)
+            .to_string()
+    } else {
+        b.label
+    };
     RailEntry {
         label,
         group: Group::Device,
         kind: Kind::Phone,
         uri: b.uri,
         mounted,
-        glyph: if b.monitor == "GPhoto2" { "camera" } else { "smartphone" }.into(),
+        glyph: if b.monitor == "GPhoto2" {
+            "camera"
+        } else {
+            "smartphone"
+        }
+        .into(),
         ..RailEntry::default()
     }
 }

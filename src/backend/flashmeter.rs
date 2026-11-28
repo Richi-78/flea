@@ -20,9 +20,26 @@ pub(crate) struct Meter<'a> {
 }
 
 impl<'a> Meter<'a> {
-    pub(crate) fn new(id: usize, tx: &'a Sender<FlashMsg>, known: bool, total: u64, file_bytes: u64) -> Meter<'a> {
-        let last = Instant::now().checked_sub(Duration::from_millis(PROGRESS_EVERY_MS)).unwrap_or_else(Instant::now);
-        Meter { id, tx, known, total, file_bytes, last, #[cfg(test)] hook: None }
+    pub(crate) fn new(
+        id: usize,
+        tx: &'a Sender<FlashMsg>,
+        known: bool,
+        total: u64,
+        file_bytes: u64,
+    ) -> Meter<'a> {
+        let last = Instant::now()
+            .checked_sub(Duration::from_millis(PROGRESS_EVERY_MS))
+            .unwrap_or_else(Instant::now);
+        Meter {
+            id,
+            tx,
+            known,
+            total,
+            file_bytes,
+            last,
+            #[cfg(test)]
+            hook: None,
+        }
     }
 
     // The write ended: the written bytes are the size now, so every later phase measures against them.
@@ -40,9 +57,17 @@ impl<'a> Meter<'a> {
         let now = Instant::now();
         if force || now.duration_since(self.last).as_millis() >= PROGRESS_EVERY_MS as u128 {
             self.last = now;
-            let perm = if self.known { permille(written, self.total) } else { permille(input, self.file_bytes) };
+            let perm = if self.known {
+                permille(written, self.total)
+            } else {
+                permille(input, self.file_bytes)
+            };
             let line = flashprogress_line(self.id, phase, written, self.total, perm);
-            let _ = self.tx.send(FlashMsg { id: self.id, line, terminal: false });
+            let _ = self.tx.send(FlashMsg {
+                id: self.id,
+                line,
+                terminal: false,
+            });
         }
     }
 }

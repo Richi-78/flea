@@ -1,6 +1,6 @@
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex, OnceLock};
 
 struct Inner<T> {
     value: OnceLock<T>,
@@ -12,7 +12,10 @@ pub struct Lazy<T>(Arc<Inner<T>>);
 
 impl<T> Lazy<T> {
     pub fn new(init: impl FnOnce() -> T + Send + 'static) -> Self {
-        Self(Arc::new(Inner { value: OnceLock::new(), init: Mutex::new(Some(Box::new(init))) }))
+        Self(Arc::new(Inner {
+            value: OnceLock::new(),
+            init: Mutex::new(Some(Box::new(init))),
+        }))
     }
 
     pub fn get(&self) -> Option<&T> {
@@ -22,7 +25,10 @@ impl<T> Lazy<T> {
 
 impl<T> From<T> for Lazy<T> {
     fn from(value: T) -> Self {
-        Self(Arc::new(Inner { value: OnceLock::from(value), init: Mutex::new(None) }))
+        Self(Arc::new(Inner {
+            value: OnceLock::from(value),
+            init: Mutex::new(None),
+        }))
     }
 }
 
@@ -37,7 +43,13 @@ impl<T> Deref for Lazy<T> {
 
     fn deref(&self) -> &T {
         self.0.value.get_or_init(|| {
-            let init = self.0.init.lock().unwrap().take().expect("lazy initializer already consumed");
+            let init = self
+                .0
+                .init
+                .lock()
+                .unwrap()
+                .take()
+                .expect("lazy initializer already consumed");
             init()
         })
     }
@@ -78,7 +90,10 @@ pub struct Local<T> {
 
 impl<T> Local<T> {
     pub fn new(init: fn() -> T) -> Self {
-        Self { value: OnceLock::new(), init: Some(init) }
+        Self {
+            value: OnceLock::new(),
+            init: Some(init),
+        }
     }
 
     pub fn get_mut(&mut self) -> Option<&mut T> {
@@ -93,7 +108,10 @@ impl<T> Local<T> {
 
 impl<T> From<T> for Local<T> {
     fn from(value: T) -> Self {
-        Self { value: OnceLock::from(value), init: None }
+        Self {
+            value: OnceLock::from(value),
+            init: None,
+        }
     }
 }
 
@@ -101,7 +119,8 @@ impl<T> Deref for Local<T> {
     type Target = T;
 
     fn deref(&self) -> &T {
-        self.value.get_or_init(|| (self.init.expect("missing service initializer"))())
+        self.value
+            .get_or_init(|| (self.init.expect("missing service initializer"))())
     }
 }
 

@@ -31,7 +31,13 @@ type Filled = Result<(Aligned, usize), String>;
 pub(crate) type Starved = Option<Arc<dyn Fn(u64) + Send + Sync>>;
 
 // Fills each free buffer straight from the source and queues it; ends at EOF, a read error or a gone writer.
-fn read_loop(mut source: Box<dyn Read + Send>, free: Receiver<Aligned>, full: Sender<Filled>, seen: &AtomicU64, starved: Starved) {
+fn read_loop(
+    mut source: Box<dyn Read + Send>,
+    free: Receiver<Aligned>,
+    full: Sender<Filled>,
+    seen: &AtomicU64,
+    starved: Starved,
+) {
     loop {
         let mut buf = match free.try_recv() {
             Ok(buf) => buf,
@@ -70,11 +76,22 @@ fn place(job: &Job, bytes: &[u8], offset: u64) -> Result<(), Fail> {
     if offset + bytes.len() as u64 > job.drive_bytes {
         return Err(Fail::NoSpace);
     }
-    write_at(job.dest, bytes, offset).map_err(|e| if no_space(&e) { Fail::NoSpace } else { Fail::Io(format!("{e} at offset {offset}")) })
+    write_at(job.dest, bytes, offset).map_err(|e| {
+        if no_space(&e) {
+            Fail::NoSpace
+        } else {
+            Fail::Io(format!("{e} at offset {offset}"))
+        }
+    })
 }
 
 // Runs the pipeline to its end; a failure leaves the reader behind, so a read hung on a dead mount never holds the answer.
-pub(crate) fn drive(feed: Feed, job: &Job, on_progress: &mut dyn FnMut(u64, u64), kill: &mut dyn FnMut()) -> Result<(Vec<u64>, u64), Fail> {
+pub(crate) fn drive(
+    feed: Feed,
+    job: &Job,
+    on_progress: &mut dyn FnMut(u64, u64),
+    kill: &mut dyn FnMut(),
+) -> Result<(Vec<u64>, u64), Fail> {
     let (free_tx, free_rx) = channel::<Aligned>();
     let (full_tx, full_rx) = channel::<Filled>();
     // The pool is the whole memory bound: CHUNK_COUNT buffers exist, and the reader waits when all are in use.
@@ -110,12 +127,21 @@ pub(crate) fn drive(feed: Feed, job: &Job, on_progress: &mut dyn FnMut(u64, u64)
                 let _ = free_tx.send(buf);
                 last_move = Instant::now();
             }
-            Ok(Err(e)) => break Err(if unpacker.is_some() { Fail::Decompress(e) } else { Fail::Io(e) }),
+            Ok(Err(e)) => {
+                break Err(if unpacker.is_some() {
+                    Fail::Decompress(e)
+                } else {
+                    Fail::Io(e)
+                })
+            }
             Err(RecvTimeoutError::Disconnected) => break Ok(()),
             Err(RecvTimeoutError::Timeout) => {
-                let Some(unpacker) = unpacker.as_ref() else { continue };
+                let Some(unpacker) = unpacker.as_ref() else {
+                    continue;
+                };
                 // A stall is silence on both ends: no byte read and the input not moving.
-                let (now_seen, now_input) = (seen.load(Ordering::Relaxed), input_offset(input, offset));
+                let (now_seen, now_input) =
+                    (seen.load(Ordering::Relaxed), input_offset(input, offset));
                 if (now_seen, now_input) != (last_seen, last_input) {
                     (last_seen, last_input) = (now_seen, now_input);
                     last_move = Instant::now();
@@ -136,7 +162,9 @@ pub(crate) fn drive(feed: Feed, job: &Job, on_progress: &mut dyn FnMut(u64, u64)
     }
     // A stream that ends clean with no bytes wrote nothing, which no flash may call ok.
     exit.and_then(|()| match (offset, unpacker.is_some()) {
-        (0, true) => Err(Fail::Decompress("the unpacker produced no bytes".to_string())),
+        (0, true) => Err(Fail::Decompress(
+            "the unpacker produced no bytes".to_string(),
+        )),
         (0, false) => Err(Fail::Io("the image holds no bytes".to_string())),
         _ => Ok((table, offset)),
     })

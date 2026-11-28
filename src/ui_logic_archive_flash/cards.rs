@@ -69,7 +69,11 @@ pub fn compress_refusal(i18n: &I18n, commit: &Commit) -> String {
 
 // Sample input: an empty field asks for the password; a typed one accepts.
 pub fn extract_commit(password_empty: bool) -> Commit {
-    if password_empty { Commit::EmptyPassword } else { Commit::Accept }
+    if password_empty {
+        Commit::EmptyPassword
+    } else {
+        Commit::Accept
+    }
 }
 
 // Sample input: 7 of 18 heads "Extracting 7 of 18"; an unknown total names no count, and the last sample holds it.
@@ -83,7 +87,13 @@ pub fn extracting_head(i18n: &I18n, done_1based: u64, total: u64) -> String {
         return i18n.trn("archive.extracting.head_unknown_count", count(done));
     }
     let at = done_1based.min(total);
-    i18n.tr_args("archive.extracting.head", &[&locale.format_count(count(at)), &locale.format_count(count(total))])
+    i18n.tr_args(
+        "archive.extracting.head",
+        &[
+            &locale.format_count(count(at)),
+            &locale.format_count(count(total)),
+        ],
+    )
 }
 
 // A backend count wider than i64 saturates at the format's own limit, never wrapping negative.
@@ -110,7 +120,11 @@ pub struct ExtractBlock {
 // Sample input: done 6 of 18 heads "Extracting 7 of 18", the unpacked bytes lead the byte line.
 pub fn extracting_block(i18n: &I18n, sample: &super::wire::ExtractSample) -> ExtractBlock {
     let locale = i18n.locale();
-    let head = extracting_head(i18n, (sample.done as u64).saturating_add(1), sample.total as u64);
+    let head = extracting_head(
+        i18n,
+        (sample.done as u64).saturating_add(1),
+        sample.total as u64,
+    );
     let file = extracting_file(i18n, &sample.file, sample.item_bytes);
     let figure = |text: String| super::flashcard::Part { text, figure: true };
     let moved = figure(locale.format_size(sample.bytes));
@@ -126,11 +140,20 @@ pub fn extracting_block(i18n: &I18n, sample: &super::wire::ExtractSample) -> Ext
         .filter(|_| sample.total_bytes > 0)
         .map(|seconds| figure(super::flashcard::duration(seconds.saturating_mul(1000))));
     let byte = if sample.total_bytes == 0 {
-        super::flashcard::lined(&i18n.tr("archive.extracting.progress_no_total"), &[moved, rate, unit])
+        super::flashcard::lined(
+            &i18n.tr("archive.extracting.progress_no_total"),
+            &[moved, rate, unit],
+        )
     } else {
         match left {
-            Some(left) => super::flashcard::lined(&i18n.tr("archive.extracting.progress"), &[moved, total, rate, unit, left]),
-            None => super::flashcard::lined(&i18n.tr("archive.extracting.progress_stalled"), &[moved, total, rate, unit]),
+            Some(left) => super::flashcard::lined(
+                &i18n.tr("archive.extracting.progress"),
+                &[moved, total, rate, unit, left],
+            ),
+            None => super::flashcard::lined(
+                &i18n.tr("archive.extracting.progress_stalled"),
+                &[moved, total, rate, unit],
+            ),
         }
     };
     let share = if sample.total_bytes > 0 {
@@ -140,5 +163,11 @@ pub fn extracting_block(i18n: &I18n, sample: &super::wire::ExtractSample) -> Ext
     } else {
         0.0
     };
-    ExtractBlock { head, file, byte, share: share.clamp(0.0, 1.0), cancel: true }
+    ExtractBlock {
+        head,
+        file,
+        byte,
+        share: share.clamp(0.0, 1.0),
+        cancel: true,
+    }
 }

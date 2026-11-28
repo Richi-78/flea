@@ -27,7 +27,12 @@ pub struct Policy {
 
 impl Default for Policy {
     fn default() -> Self {
-        Self { mode: Mode::Media, usb: true, network: false, phone: false }
+        Self {
+            mode: Mode::Media,
+            usb: true,
+            network: false,
+            phone: false,
+        }
     }
 }
 
@@ -75,8 +80,13 @@ pub struct Ticket {
 impl Ticket {
     fn same(&self, row: Option<&TrashRow>) -> bool {
         let Some(row) = row else { return false };
-        let Some(thumb) = &row.thumbnail else { return false };
-        self.uri == row.uri && self.path == thumb.path && self.identity == thumb.identity && self.storage_class == row.storage_class
+        let Some(thumb) = &row.thumbnail else {
+            return false;
+        };
+        self.uri == row.uri
+            && self.path == thumb.path
+            && self.identity == thumb.identity
+            && self.storage_class == row.storage_class
     }
 }
 
@@ -90,19 +100,28 @@ pub struct Held<'a> {
 
 impl Held<'_> {
     pub fn row(&self, index: usize) -> Option<&TrashRow> {
-        index.checked_sub(self.first).and_then(|at| self.rows.get(at))
+        index
+            .checked_sub(self.first)
+            .and_then(|at| self.rows.get(at))
     }
 }
 
 /// Thumbs.viewport: the rows a request may name, the partly shown bottom row included.
-pub fn viewport(scroll_y: f32, row_height: f32, height: f32, total: usize) -> Option<(usize, usize)> {
+pub fn viewport(
+    scroll_y: f32,
+    row_height: f32,
+    height: f32,
+    total: usize,
+) -> Option<(usize, usize)> {
     if total == 0 || row_height <= 0. {
         return None;
     }
     let first = (scroll_y.max(0.) / row_height).floor() as usize;
     let visible_rows = (height / row_height).ceil();
     let bottom = scroll_y.max(0.) + visible_rows * row_height;
-    let last = ((bottom / row_height).ceil() as usize).saturating_sub(1).min(total - 1);
+    let last = ((bottom / row_height).ceil() as usize)
+        .saturating_sub(1)
+        .min(total - 1);
     (first <= last).then_some((first, last))
 }
 
@@ -123,7 +142,11 @@ impl Thumbs {
         std::mem::take(&mut self.out)
     }
     pub fn delay_ms(&self) -> u64 {
-        if self.later { SETTLE_LATER_MS } else { SETTLE_FIRST_MS }
+        if self.later {
+            SETTLE_LATER_MS
+        } else {
+            SETTLE_FIRST_MS
+        }
     }
     /// The settle generation a timer must carry; a newer restart or a reset outdates it.
     pub fn settle(&self) -> u64 {
@@ -164,7 +187,8 @@ impl Thumbs {
             self.forget(*index);
         }
         if !ids.is_empty() {
-            self.out.push(Line::new("trashthumbcancel").numbers("ids", &ids).finish());
+            self.out
+                .push(Line::new("trashthumbcancel").numbers("ids", &ids).finish());
         }
     }
 
@@ -189,7 +213,12 @@ impl Thumbs {
 
     /// New rows: a ticket whose row changed under it is cancelled.
     pub fn sync(&mut self, held: Held, ready: bool) -> Option<(u64, u64)> {
-        let drop: Vec<usize> = self.tickets.iter().filter(|(index, ticket)| !ticket.same(held.row(**index))).map(|(index, _)| *index).collect();
+        let drop: Vec<usize> = self
+            .tickets
+            .iter()
+            .filter(|(index, ticket)| !ticket.same(held.row(**index)))
+            .map(|(index, _)| *index)
+            .collect();
         self.cancel(&drop);
         self.restart(ready)
     }
@@ -197,22 +226,42 @@ impl Thumbs {
     /// A scroll cancels pending rows that left the viewport, held or not.
     pub fn scroll(&mut self, span: Option<(usize, usize)>, ready: bool) -> Option<(u64, u64)> {
         let (first, last) = span.unwrap_or((1, 0));
-        let gone: Vec<usize> = self.order.iter().copied().filter(|index| self.slots[index].pending() && (*index < first || *index > last)).collect();
+        let gone: Vec<usize> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|index| self.slots[index].pending() && (*index < first || *index > last))
+            .collect();
         self.cancel(&gone);
         self.restart(ready)
     }
 
     /// The settle fired: ask for every visible image row never asked, drop pending rows out of view.
-    pub fn request(&mut self, generation: u64, held: Held, span: Option<(usize, usize)>, policy: Policy, ready: bool) {
+    pub fn request(
+        &mut self,
+        generation: u64,
+        held: Held,
+        span: Option<(usize, usize)>,
+        policy: Policy,
+        ready: bool,
+    ) {
         if !ready || generation != self.settle {
             return;
         }
         // v0.3.12 draws the generic document icon on every Trash row (TrashView.qml), so no Trash row asks for a thumbnail.
         let allowed = |_: Option<&TrashRow>| false;
         let (first, last) = span.unwrap_or((1, 0));
-        let ask: Vec<usize> = (first..=last).filter(|i| !self.slots.contains_key(i) && allowed(held.row(*i))).collect();
-        let drop: Vec<usize> = self.order.iter().copied()
-            .filter(|i| self.slots[i].pending() && (*i < first || *i > last || !allowed(held.row(*i)))).collect();
+        let ask: Vec<usize> = (first..=last)
+            .filter(|i| !self.slots.contains_key(i) && allowed(held.row(*i)))
+            .collect();
+        let drop: Vec<usize> = self
+            .order
+            .iter()
+            .copied()
+            .filter(|i| {
+                self.slots[i].pending() && (*i < first || *i > last || !allowed(held.row(*i)))
+            })
+            .collect();
         self.cancel(&drop);
         for index in &ask {
             let row = held.row(*index).expect("an allowed row is held");
@@ -220,15 +269,36 @@ impl Thumbs {
             let class = row.storage_class.as_deref().unwrap_or("");
             let cache_only = policy.cache_only(class);
             self.next_id += 1;
-            self.slots.insert(*index, if cache_only { Slot::CacheAsked } else { Slot::Asked });
+            self.slots.insert(
+                *index,
+                if cache_only {
+                    Slot::CacheAsked
+                } else {
+                    Slot::Asked
+                },
+            );
             self.order.push(*index);
-            self.tickets.insert(*index, Ticket {
-                id: self.next_id, uri: row.uri.clone(), path: thumb.path.clone(),
-                identity: thumb.identity.clone(), storage_class: row.storage_class.clone(),
-            });
-            self.out.push(Line::new("trashthumb").number("id", self.next_id).text("original", &row.original)
-                .flag("cacheOnly", cache_only).text("path", &thumb.path).text("provider", &thumb.provider)
-                .text("identity", &thumb.identity).number("mtime", thumb.mtime).finish());
+            self.tickets.insert(
+                *index,
+                Ticket {
+                    id: self.next_id,
+                    uri: row.uri.clone(),
+                    path: thumb.path.clone(),
+                    identity: thumb.identity.clone(),
+                    storage_class: row.storage_class.clone(),
+                },
+            );
+            self.out.push(
+                Line::new("trashthumb")
+                    .number("id", self.next_id)
+                    .text("original", &row.original)
+                    .flag("cacheOnly", cache_only)
+                    .text("path", &thumb.path)
+                    .text("provider", &thumb.provider)
+                    .text("identity", &thumb.identity)
+                    .number("mtime", thumb.mtime)
+                    .finish(),
+            );
         }
         if !ask.is_empty() {
             self.later = true;
@@ -240,8 +310,17 @@ impl Thumbs {
         if !ready {
             return false;
         }
-        let Some(index) = self.tickets.iter().find(|(_, t)| t.id == id).map(|(i, _)| *i) else { return false };
-        if !self.tickets[&index].same(held.row(index)) || !self.slots.get(&index).is_some_and(Slot::pending) {
+        let Some(index) = self
+            .tickets
+            .iter()
+            .find(|(_, t)| t.id == id)
+            .map(|(i, _)| *i)
+        else {
+            return false;
+        };
+        if !self.tickets[&index].same(held.row(index))
+            || !self.slots.get(&index).is_some_and(Slot::pending)
+        {
             return false;
         }
         let slot = match (file.is_empty(), &self.slots[&index]) {
@@ -253,7 +332,12 @@ impl Thumbs {
             let oldest = self.order.remove(0);
             self.slots.remove(&oldest);
         }
-        let evicted: Vec<usize> = self.tickets.keys().copied().filter(|i| !self.slots.contains_key(i)).collect();
+        let evicted: Vec<usize> = self
+            .tickets
+            .keys()
+            .copied()
+            .filter(|i| !self.slots.contains_key(i))
+            .collect();
         self.cancel(&evicted);
         true
     }

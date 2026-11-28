@@ -1,9 +1,9 @@
 // One ordered worker owns the snapshot; navigation, refresh and visible-row requests cannot race it.
-use flea::bytename::ExactText as _;
 use super::events::Event;
 use super::gitprobe::{self, Repository};
 use super::gitstatus::Snapshot;
 use crate::json::{field_bool, field_str, field_str_array, field_usize};
+use flea::bytename::ExactText as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::Arc;

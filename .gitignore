@@ -23,3 +23,6 @@ Thumbs.db
 
 # Python bytecode from importing extensionless helpers, never shipped.
 __pycache__/
+
+# Local Cargo build output
+/target-check/

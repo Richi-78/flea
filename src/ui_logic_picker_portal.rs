@@ -192,11 +192,11 @@ pub fn reply(response: i64, uris: &[String], filter: Option<i64>) -> String {
 #[path = "ui_logic_picker_portal/answer_tests.rs"]
 mod answer_tests;
 #[cfg(test)]
+#[path = "ui_logic_picker_portal/exact_name_tests.rs"]
+mod exact_name_tests;
+#[cfg(test)]
 #[path = "ui_logic_picker_portal/lifetime_tests.rs"]
 mod lifetime_tests;
 #[cfg(test)]
 #[path = "ui_logic_picker_portal/tests.rs"]
 mod tests;
-#[cfg(test)]
-#[path = "ui_logic_picker_portal/exact_name_tests.rs"]
-mod exact_name_tests;

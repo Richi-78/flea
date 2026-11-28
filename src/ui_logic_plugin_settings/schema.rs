@@ -7,11 +7,25 @@ const MAX_OPTIONS: usize = 16;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Boolean { default: bool },
-    Integer { min: i64, max: i64, step: i64, default: i64, unit: String },
-    Text { default: String, placeholder: String },
+    Boolean {
+        default: bool,
+    },
+    Integer {
+        min: i64,
+        max: i64,
+        step: i64,
+        default: i64,
+        unit: String,
+    },
+    Text {
+        default: String,
+        placeholder: String,
+    },
     // Each option is its stored value and its label.
-    Choice { options: Vec<(String, String)>, default: String },
+    Choice {
+        options: Vec<(String, String)>,
+        default: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,14 +70,20 @@ fn label(item: &Json, key: &str) -> Result<String, Invalid> {
 // Sample input: {"key":"timeoutSec","type":"integer","label":"Timeout","min":2,"max":60,"step":1,"defaultValue":8}
 pub fn field(item: &Json) -> Result<Field, Invalid> {
     let key = item.get("key").and_then(Json::as_str).unwrap_or("");
-    let key_ok = !key.is_empty() && key.len() <= 64 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let key_ok = !key.is_empty()
+        && key.len() <= 64
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
     if !key_ok {
         return Err(Invalid::new("field", key));
     }
     let bad = || Invalid::new("field", key);
     let default = item.get("defaultValue");
     let kind = match item.get("type").and_then(Json::as_str) {
-        Some("boolean") => Kind::Boolean { default: default.and_then(Json::as_bool).ok_or_else(bad)? },
+        Some("boolean") => Kind::Boolean {
+            default: default.and_then(Json::as_bool).ok_or_else(bad)?,
+        },
         Some("integer") => {
             let min = whole(item.get("min")).ok_or_else(bad)?;
             let max = whole(item.get("max")).ok_or_else(bad)?;
@@ -72,12 +92,31 @@ pub fn field(item: &Json) -> Result<Field, Invalid> {
             if min > max || step < 1 || value < min || value > max {
                 return Err(bad());
             }
-            let unit = item.get("unit").and_then(Json::as_str).unwrap_or("").to_string();
-            Kind::Integer { min, max, step, default: value, unit }
+            let unit = item
+                .get("unit")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string();
+            Kind::Integer {
+                min,
+                max,
+                step,
+                default: value,
+                unit,
+            }
         }
         Some("string") => Kind::Text {
-            default: default.and_then(Json::as_str).unwrap_or("").chars().take(MAX_STRING).collect(),
-            placeholder: item.get("placeholder").and_then(Json::as_str).unwrap_or("").to_string(),
+            default: default
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .chars()
+                .take(MAX_STRING)
+                .collect(),
+            placeholder: item
+                .get("placeholder")
+                .and_then(Json::as_str)
+                .unwrap_or("")
+                .to_string(),
         },
         Some("choice") => {
             let options: Vec<(String, String)> = item
@@ -85,27 +124,55 @@ pub fn field(item: &Json) -> Result<Field, Invalid> {
                 .and_then(Json::as_array)
                 .ok_or_else(bad)?
                 .iter()
-                .map(|o| match (o.get("value").and_then(Json::as_str), o.get("label").and_then(Json::as_str)) {
-                    (Some(v), Some(l)) if !v.is_empty() => Ok((v.to_string(), l.to_string())),
-                    _ => Err(bad()),
+                .map(|o| {
+                    match (
+                        o.get("value").and_then(Json::as_str),
+                        o.get("label").and_then(Json::as_str),
+                    ) {
+                        (Some(v), Some(l)) if !v.is_empty() => Ok((v.to_string(), l.to_string())),
+                        _ => Err(bad()),
+                    }
                 })
                 .collect::<Result<_, _>>()?;
             let chosen = default.and_then(Json::as_str).ok_or_else(bad)?;
-            if options.is_empty() || options.len() > MAX_OPTIONS || !options.iter().any(|(v, _)| v == chosen) {
+            if options.is_empty()
+                || options.len() > MAX_OPTIONS
+                || !options.iter().any(|(v, _)| v == chosen)
+            {
                 return Err(bad());
             }
-            Kind::Choice { options, default: chosen.to_string() }
+            Kind::Choice {
+                options,
+                default: chosen.to_string(),
+            }
         }
         _ => return Err(bad()),
     };
-    Ok(Field { key: key.to_string(), label: label(item, key)?, hint: item.get("hint").and_then(Json::as_str).unwrap_or("").to_string(), kind })
+    Ok(Field {
+        key: key.to_string(),
+        label: label(item, key)?,
+        hint: item
+            .get("hint")
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_string(),
+        kind,
+    })
 }
 
 // A hand-edited or stale value never reaches the plugin: wrong types fall back, numbers land on the nearest step inside the range.
 pub fn clamp(field: &Field, stored: Option<&Json>) -> Value {
     match &field.kind {
-        Kind::Boolean { default } => Value::Bool(stored.and_then(Json::as_bool).unwrap_or(*default)),
-        Kind::Integer { min, max, step, default, .. } => {
+        Kind::Boolean { default } => {
+            Value::Bool(stored.and_then(Json::as_bool).unwrap_or(*default))
+        }
+        Kind::Integer {
+            min,
+            max,
+            step,
+            default,
+            ..
+        } => {
             let raw = match stored.and_then(Json::as_f64) {
                 Some(n) if n.is_finite() => n,
                 _ => return Value::Int(*default),
@@ -121,7 +188,9 @@ pub fn clamp(field: &Field, stored: Option<&Json>) -> Value {
             Value::Int((*min + steps * *step).min(*max))
         }
         Kind::Text { default, .. } => match stored.and_then(Json::as_str) {
-            Some(s) if s.chars().count() <= MAX_STRING && !s.contains('\0') => Value::Text(s.to_string()),
+            Some(s) if s.chars().count() <= MAX_STRING && !s.contains('\0') => {
+                Value::Text(s.to_string())
+            }
             _ => Value::Text(default.clone()),
         },
         Kind::Choice { options, default } => match stored.and_then(Json::as_str) {
@@ -133,5 +202,8 @@ pub fn clamp(field: &Field, stored: Option<&Json>) -> Value {
 
 // Every field clamped, in manifest order; the object the hello and settings lines carry.
 pub fn settings(fields: &[Field], stored: Option<&Json>) -> Vec<(String, Value)> {
-    fields.iter().map(|f| (f.key.clone(), clamp(f, stored.and_then(|s| s.get(&f.key))))).collect()
+    fields
+        .iter()
+        .map(|f| (f.key.clone(), clamp(f, stored.and_then(|s| s.get(&f.key)))))
+        .collect()
 }

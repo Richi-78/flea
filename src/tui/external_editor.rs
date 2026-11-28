@@ -13,7 +13,9 @@ pub(super) fn chosen() -> Option<String> {
     pick(std::env::var("VISUAL").ok(), std::env::var("EDITOR").ok())
 }
 fn pick(visual: Option<String>, editor: Option<String>) -> Option<String> {
-    visual.filter(|s| !s.trim().is_empty()).or_else(|| editor.filter(|s| !s.trim().is_empty()))
+    visual
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| editor.filter(|s| !s.trim().is_empty()))
 }
 
 // The status sh exits with when it cannot find the command it was to run.
@@ -42,10 +44,18 @@ pub(super) fn missing(selected: &str, status: std::process::ExitStatus) -> Optio
 }
 
 pub(super) fn command(selected: Option<&str>, path: &Path) -> io::Result<Command> {
-    let selected = selected.ok_or_else(|| super::words::error("tui.external_editor.set_editor_or_visual_to_edit_a_file_in_this_terminal"))?;
+    let selected = selected.ok_or_else(|| {
+        super::words::error(
+            "tui.external_editor.set_editor_or_visual_to_edit_a_file_in_this_terminal",
+        )
+    })?;
     let args = arguments(selected)?;
     let meta = path.metadata()?;
-    if !path.is_absolute() || !meta.is_file() { return Err(super::words::error("tui.external_editor.only_a_regular_file_can_be_edited")); }
+    if !path.is_absolute() || !meta.is_file() {
+        return Err(super::words::error(
+            "tui.external_editor.only_a_regular_file_can_be_edited",
+        ));
+    }
     let mut command = Command::new(&args[0]);
     command.args(&args[1..]).arg("--").arg(path);
     Ok(command)
@@ -60,23 +70,49 @@ fn arguments(text: &str) -> io::Result<Vec<String>> {
     let mut escaped = false;
     let mut started = false;
     for c in text.chars() {
-        if escaped { word.push(c); escaped = false; started = true; continue; }
-        if c == '\\' && quote != Some('\'') { escaped = true; started = true; continue; }
+        if escaped {
+            word.push(c);
+            escaped = false;
+            started = true;
+            continue;
+        }
+        if c == '\\' && quote != Some('\'') {
+            escaped = true;
+            started = true;
+            continue;
+        }
         if let Some(q) = quote {
-            if c == q { quote = None; } else { word.push(c); }
+            if c == q {
+                quote = None;
+            } else {
+                word.push(c);
+            }
         } else if matches!(c, '\'' | '"') {
             quote = Some(c);
             started = true;
         } else if c.is_whitespace() {
-            if started { args.push(std::mem::take(&mut word)); started = false; }
+            if started {
+                args.push(std::mem::take(&mut word));
+                started = false;
+            }
         } else {
             word.push(c);
             started = true;
         }
     }
-    if quote.is_some() || escaped { return Err(super::words::error("tui.external_editor.the_editor_command_has_an_unfinished_quote_or_escape")); }
-    if started { args.push(word); }
-    if args.first().is_none_or(String::is_empty) { return Err(super::words::error("tui.external_editor.the_editor_command_needs_a_program")); }
+    if quote.is_some() || escaped {
+        return Err(super::words::error(
+            "tui.external_editor.the_editor_command_has_an_unfinished_quote_or_escape",
+        ));
+    }
+    if started {
+        args.push(word);
+    }
+    if args.first().is_none_or(String::is_empty) {
+        return Err(super::words::error(
+            "tui.external_editor.the_editor_command_needs_a_program",
+        ));
+    }
     Ok(args)
 }
 

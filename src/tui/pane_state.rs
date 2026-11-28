@@ -150,7 +150,9 @@ pub fn content(m: &Model) -> Option<PathBuf> {
     for part in Path::new(&row.link).components() {
         match part {
             Component::RootDir => target = PathBuf::from("/"),
-            Component::ParentDir => { target.pop(); }
+            Component::ParentDir => {
+                target.pop();
+            }
             Component::Normal(name) => target.push(name),
             Component::CurDir | Component::Prefix(_) => {}
         }
@@ -174,11 +176,19 @@ pub fn reset(state: &mut State) {
 
 // The archive half of a meta reply: the totals and named entries, or the can't-show sentence when it failed.
 pub fn meta(m: &mut Model, value: &Json) {
-    m.preview_state.media = Some((count(value, "w"), count(value, "h"), count(value, "ms"), count(value, "rate")));
+    m.preview_state.media = Some((
+        count(value, "w"),
+        count(value, "h"),
+        count(value, "ms"),
+        count(value, "rate"),
+    ));
     super::preview::words::metadata(m);
     if flag(value, "afailed") {
         m.preview_state.unshown_key = Some("preview.archiveUnreadable");
-        m.preview_state.unshown = Some(Unshown { sentence: m.preview_state.i18n.tr("preview.archiveUnreadable"), open_with: false });
+        m.preview_state.unshown = Some(Unshown {
+            sentence: m.preview_state.i18n.tr("preview.archiveUnreadable"),
+            open_with: false,
+        });
         return;
     }
     let names = value.get("names").and_then(Json::as_array).unwrap_or(&[]);
@@ -189,7 +199,11 @@ pub fn meta(m: &mut Model, value: &Json) {
     let rows = names.iter().map(|entry| {
         let directory = flag(entry, "d");
         // A lone file's size is the archive's exact unpacked total; any other entry shows a size only when the reply names one.
-        let size = if entry.get("s").is_some() { Some(count(entry, "s")) } else { (entries == 1 && !directory).then_some(unpacked) };
+        let size = if entry.get("s").is_some() {
+            Some(count(entry, "s"))
+        } else {
+            (entries == 1 && !directory).then_some(unpacked)
+        };
         let row = Row {
             name: text(entry, "n").into(),
             directory,
@@ -198,19 +212,34 @@ pub fn meta(m: &mut Model, value: &Json) {
             link: String::new(),
             kind: String::new(),
             thumbnail: false,
-            modified: 0, birth: None,
-            icon: if directory { "folder".into() } else { String::new() },
+            modified: 0,
+            birth: None,
+            icon: if directory {
+                "folder".into()
+            } else {
+                String::new()
+            },
         };
         (row, size)
     });
-    m.preview_state.archive = Some(Archive { entries, unpacked, rows: rows.collect() });
+    m.preview_state.archive = Some(Archive {
+        entries,
+        unpacked,
+        rows: rows.collect(),
+    });
 }
 
 // The line under an archive's facts: its exact count, then what it unpacks to.
 pub fn archive_line(state: &State) -> Option<String> {
     let archive = state.archive.as_ref()?;
     let count = state.i18n.trn("preview.entries", archive.entries as i64);
-    Some(state.i18n.tr_args("preview.unpacked", &[&count, &state.i18n.locale().format_size(archive.unpacked as u64)]))
+    Some(state.i18n.tr_args(
+        "preview.unpacked",
+        &[
+            &count,
+            &state.i18n.locale().format_size(archive.unpacked as u64),
+        ],
+    ))
 }
 
 #[cfg(test)]

@@ -22,7 +22,10 @@ fn a_newer_choice_waits_behind_an_older_paths_request() {
         assert!(pane.sent.is_empty());
         assert_eq!(pane.rows_asked, vec![vec![0], vec![1]]);
         pane.resolved(&en, paths(&["/dest/B"]));
-        assert_eq!(pane.sent, vec![r#"{"c":"clipSet","op":"cut","paths":["/dest/B"]}"#]);
+        assert_eq!(
+            pane.sent,
+            vec![r#"{"c":"clipSet","op":"cut","paths":["/dest/B"]}"#]
+        );
         assert_eq!(pane.current().paths, paths(&["/dest/B"]));
         assert!(pane.current().moving);
         assert!(!pane.queue.pending());
@@ -37,7 +40,10 @@ fn a_resolved_cut_lands_locally_and_ends_its_claim() {
     pane.clip(&en, true, None, vec![0]);
     pane.resolved(&en, paths(&["/a/f2"]));
     assert!(pane.session.borrow().current().moving);
-    assert_eq!(pane.sent[0], r#"{"c":"clipSet","op":"cut","paths":["/a/f2"]}"#);
+    assert_eq!(
+        pane.sent[0],
+        r#"{"c":"clipSet","op":"cut","paths":["/a/f2"]}"#
+    );
     assert!(!pane.queue.pending());
 }
 
@@ -45,9 +51,15 @@ fn a_resolved_cut_lands_locally_and_ends_its_claim() {
 fn a_paths_request_refuses_while_another_asker_is_out() {
     let en = english();
     let mut pane = Pane::new();
-    pane.copy_as_pending = Some((crate::ui_logic_context_menus::copyas::Format::Path, "/dest".into()));
+    pane.copy_as_pending = Some((
+        crate::ui_logic_context_menus::copyas::Format::Path,
+        "/dest".into(),
+    ));
     pane.clip(&en, false, None, vec![0]);
-    assert_eq!(pane.said.last().unwrap().text, "Still resolving the last selection; try again.");
+    assert_eq!(
+        pane.said.last().unwrap().text,
+        "Still resolving the last selection; try again."
+    );
     assert!(pane.rows_asked.is_empty());
 }
 
@@ -60,7 +72,10 @@ fn a_listing_moved_under_a_request_says_to_copy_again() {
     pane.path = "/elsewhere".into();
     pane.clip_failed(&en);
     assert!(pane.sent.is_empty());
-    assert_eq!(pane.said.last().unwrap().text, "Selected items changed; copy or cut again.");
+    assert_eq!(
+        pane.said.last().unwrap().text,
+        "Selected items changed; copy or cut again."
+    );
 }
 
 #[test]
@@ -87,7 +102,9 @@ fn take_reports_its_decision() {
     };
     let out = pane.queue.take(&en, false, None, vec![2], view);
     assert_eq!(out, TakeOut::AskPaths(vec![2]));
-    let out = pane.queue.take(&en, true, Some(paths(&["/x"])), vec![], view);
+    let out = pane
+        .queue
+        .take(&en, true, Some(paths(&["/x"])), vec![], view);
     assert_eq!(out, TakeOut::Publish(paths(&["/x"]), true));
 }
 
@@ -120,7 +137,13 @@ fn s2_int94_a_sent_copy_landing_on_a_moved_listing_says_the_stale_error() {
     pane.listing += 1;
     pane.resolved(&en, paths(&["/dest/A"]));
     let said = pane.said.last().expect("a refusal is said");
-    assert_eq!(said.text, "The listing changed before that arrived, so nothing was done.");
+    assert_eq!(
+        said.text,
+        "The listing changed before that arrived, so nothing was done."
+    );
     assert!(said.error, "error ink");
-    assert!(pane.sent.is_empty() && pane.current().is_empty(), "nothing is copied");
+    assert!(
+        pane.sent.is_empty() && pane.current().is_empty(),
+        "nothing is copied"
+    );
 }

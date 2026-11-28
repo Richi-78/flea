@@ -30,15 +30,24 @@ pub(super) struct Slots {
 }
 
 impl Slots {
-    pub(super) fn new(ascii: Option<&[u8]>, need: &[(u8, u16)], firsts: impl Iterator<Item = char>) -> Self {
+    pub(super) fn new(
+        ascii: Option<&[u8]>,
+        need: &[(u8, u16)],
+        firsts: impl Iterator<Item = char>,
+    ) -> Self {
         let mut of = [0u8; 128];
         for (slot, &(c, _)) in need.iter().enumerate() {
             if let (Some(at), Ok(slot)) = (of.get_mut(usize::from(c)), u8::try_from(slot + 1)) {
                 *at = slot;
             }
         }
-        let trail = ascii.map(|needle| needle.iter().copied().chain([u8::MAX]).collect()).unwrap_or_default();
-        let firsts = firsts.filter(char::is_ascii).map(|c| usize::from(of[c as usize])).collect();
+        let trail = ascii
+            .map(|needle| needle.iter().copied().chain([u8::MAX]).collect())
+            .unwrap_or_default();
+        let firsts = firsts
+            .filter(char::is_ascii)
+            .map(|c| usize::from(of[c as usize]))
+            .collect();
         Self { of, trail, firsts }
     }
 }
@@ -62,7 +71,8 @@ impl Matcher {
         }
         let name = Name::of(name);
         if self.ascii.is_none() || !name.is_ascii() || self.need.len() >= SLOTS {
-            let fits = !name.is_ascii() || self.can_fit(name.len(), name.bytes().map(|b| b.to_ascii_lowercase()));
+            let fits = !name.is_ascii()
+                || self.can_fit(name.len(), name.bytes().map(|b| b.to_ascii_lowercase()));
             return if fits { Fit::Folded } else { Fit::No };
         }
         let budget = usize::from(self.budget);
@@ -90,7 +100,12 @@ impl Matcher {
             }
         }
         // The band keeps a piece's first MAX_STARTS starts, so a name that may hold more is ranked by the band, never by the bound alone.
-        if self.slots.firsts.iter().any(|&slot| usize::from(have[slot.min(SLOTS)]) > MAX_STARTS) {
+        if self
+            .slots
+            .firsts
+            .iter()
+            .any(|&slot| usize::from(have[slot.min(SLOTS)]) > MAX_STARTS)
+        {
             return Fit::Crowded;
         }
         Fit::Typo

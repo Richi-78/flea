@@ -43,7 +43,13 @@ pub(crate) fn slot(slots: &[u32], hash: u64, same: impl Fn(u32) -> bool) -> usiz
 
 impl Names {
     pub(crate) fn new() -> Self {
-        Self { slabs: Vec::new(), refs: Vec::new(), lookup: Vec::new(), hash: Seeded::default(), groups: Vec::new() }
+        Self {
+            slabs: Vec::new(),
+            refs: Vec::new(),
+            lookup: Vec::new(),
+            hash: Seeded::default(),
+            groups: Vec::new(),
+        }
     }
 
     pub(crate) fn get(&self, id: u32) -> &[u8] {
@@ -60,7 +66,10 @@ impl Names {
                 return Ok(self.lookup[at]);
             }
         }
-        let id = u32::try_from(self.refs.len()).ok().filter(|&id| id != EMPTY).ok_or("capacity")?;
+        let id = u32::try_from(self.refs.len())
+            .ok()
+            .filter(|&id| id != EMPTY)
+            .ok_or("capacity")?;
         if bytes.len() > SLAB {
             return Err("capacity");
         }
@@ -73,24 +82,40 @@ impl Names {
             }
             self.lookup = lookup;
         }
-        if id % GROUP_NAMES == 0 { self.groups.try_reserve(1).map_err(|_| "allocation")?; }
+        if id % GROUP_NAMES == 0 {
+            self.groups.try_reserve(1).map_err(|_| "allocation")?;
+        }
         self.refs.try_reserve(1).map_err(|_| "allocation")?;
-        if self.slabs.last().is_none_or(|slab| slab.len() + bytes.len() > SLAB) {
+        if self
+            .slabs
+            .last()
+            .is_none_or(|slab| slab.len() + bytes.len() > SLAB)
+        {
             self.slabs.try_reserve(1).map_err(|_| "allocation")?;
             let mut slab = Vec::new();
             slab.try_reserve_exact(SLAB).map_err(|_| "allocation")?;
             self.slabs.push(slab);
         }
         let slab = self.slabs.last().unwrap();
-        let off = (self.slabs.len() - 1).checked_mul(SLAB).and_then(|off| off.checked_add(slab.len()))
-            .and_then(|off| u32::try_from(off).ok()).ok_or("capacity")?;
+        let off = (self.slabs.len() - 1)
+            .checked_mul(SLAB)
+            .and_then(|off| off.checked_add(slab.len()))
+            .and_then(|off| u32::try_from(off).ok())
+            .ok_or("capacity")?;
         let at = slot(&self.lookup, hash, |_| false);
         let slab = self.slabs.last_mut().unwrap();
-        slab.try_reserve_exact(SLAB - slab.len()).map_err(|_| "allocation")?;
+        slab.try_reserve_exact(SLAB - slab.len())
+            .map_err(|_| "allocation")?;
         slab.extend_from_slice(bytes);
         let bits = super::searchbits::mask(bytes);
-        self.refs.push(Name { off, len: bytes.len() as u32, bits });
-        if id % GROUP_NAMES == 0 { self.groups.push(0); }
+        self.refs.push(Name {
+            off,
+            len: bytes.len() as u32,
+            bits,
+        });
+        if id % GROUP_NAMES == 0 {
+            self.groups.push(0);
+        }
         self.groups[(id / GROUP_NAMES) as usize] |= bits;
         self.lookup[at] = id;
         Ok(id)
@@ -112,9 +137,13 @@ impl Names {
             + count(self.groups.len(), self.groups.capacity()) * std::mem::size_of::<u64>()
     }
 
-    pub(crate) fn bits(&self, id: usize) -> u64 { self.refs[id].bits }
+    pub(crate) fn bits(&self, id: usize) -> u64 {
+        self.refs[id].bits
+    }
 
-    pub(crate) fn group_bits(&self, id: u32) -> u64 { self.groups[(id / GROUP_NAMES) as usize] }
+    pub(crate) fn group_bits(&self, id: u32) -> u64 {
+        self.groups[(id / GROUP_NAMES) as usize]
+    }
 
     pub(crate) fn len(&self) -> usize {
         self.refs.len()
@@ -131,7 +160,9 @@ mod tests {
         let mask = names.lookup.len() - 1;
         let mut total = 0;
         for (at, &id) in names.lookup.iter().enumerate() {
-            if id == EMPTY { continue; }
+            if id == EMPTY {
+                continue;
+            }
             let home = names.hash.hash_one(names.get(id)) as usize & mask;
             total += (at + names.lookup.len() - home) & mask;
         }
@@ -141,8 +172,12 @@ mod tests {
     #[test]
     fn search_names_hash_is_seeded_foldhash_per_table() {
         let (a, b): (Seeded, Seeded) = (Names::new().hash, Names::new().hash);
-        let differs = (0..64u32).any(|i| a.hash_one(i.to_le_bytes()) != b.hash_one(i.to_le_bytes()));
-        assert!(differs, "two tables share one key, so one crafted directory collides in every index");
+        let differs =
+            (0..64u32).any(|i| a.hash_one(i.to_le_bytes()) != b.hash_one(i.to_le_bytes()));
+        assert!(
+            differs,
+            "two tables share one key, so one crafted directory collides in every index"
+        );
     }
 
     #[test]
@@ -155,6 +190,9 @@ mod tests {
             names.intern(format!("d{i}").as_bytes()).unwrap();
         }
         let mean = mean_probe(&names);
-        assert!(mean < 2.0, "mean probe distance {mean} on sequential names: the low hash bits are weak");
+        assert!(
+            mean < 2.0,
+            "mean probe distance {mean} on sequential names: the low hash bits are weak"
+        );
     }
 }

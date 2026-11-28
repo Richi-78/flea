@@ -1,6 +1,6 @@
 // Fake compositors wait for a connection only until their test's hang guard expires.
-use super::wire::{self, poll_in, Conn};
 use super::protocol::REGISTRY_GLOBAL;
+use super::wire::{self, poll_in, Conn};
 use crate::backend::testdir::TestDir;
 use std::io::{self, ErrorKind};
 use std::os::fd::AsRawFd;
@@ -26,7 +26,10 @@ pub(crate) fn accept(listener: &UnixListener, watchdog: Duration) -> io::Result<
         }
         let remaining = watchdog.saturating_sub(started.elapsed());
         if remaining.is_zero() {
-            return Err(io::Error::new(ErrorKind::TimedOut, "the fake compositor received no connection within the test watchdog"));
+            return Err(io::Error::new(
+                ErrorKind::TimedOut,
+                "the fake compositor received no connection within the test watchdog",
+            ));
         }
         let timeout = remaining.as_millis().clamp(1, u32::MAX as u128) as u32;
         match poll_in(listener.as_raw_fd(), timeout) {

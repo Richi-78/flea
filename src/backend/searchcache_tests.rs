@@ -10,8 +10,11 @@ fn search_growth_while_building_cannot_narrow_a_partial_candidate_set() {
     let probes = Arc::new(WalkProbes::new());
     let (parked, release) = probes.test_hold_walk_in("held");
     let (events, _received) = crate::backend::events::channel();
-    let mut session = Session::open_async_with_probes(scope, scope, false, events, Arc::clone(&probes));
-    parked.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+    let mut session =
+        Session::open_async_with_probes(scope, scope, false, events, Arc::clone(&probes));
+    parked
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap();
     session.index.lock().unwrap().push("ab", false);
     assert_eq!(session.query(1, "a", 10).unwrap().total, 1);
     session.index.lock().unwrap().push("abc", false);
@@ -43,19 +46,35 @@ fn search_streams_completed_blocks_before_the_last_directory_lands() {
     let (parked, release) = probes.test_hold_walk_in("held");
     let (events, _received) = crate::backend::events::channel();
     let mut session = Session::open_async_with_probes(scope, scope, false, events, probes);
-    parked.recv_timeout(std::time::Duration::from_secs(30)).unwrap();
+    parked
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .unwrap();
     let answer = session.query(1, "a", 10).unwrap();
     assert!(answer.walking);
     session.index.lock().unwrap().push("another.txt", false);
     session.test_set_last_batch(Instant::now() - std::time::Duration::from_millis(101));
     let streamed = session.poll_walked();
-    assert!(streamed, "completed blocks must refresh the standing partial query before final readiness");
+    assert!(
+        streamed,
+        "completed blocks must refresh the standing partial query before final readiness"
+    );
     // No query waited under the cap, so the standing re-answer is the path that answers the streamed block.
-    assert!(session.answer_held().is_none(), "no held query stands, so the held path must answer nothing");
-    let refreshed = session.re_answer_standing().expect("the standing partial query is re-answered");
+    assert!(
+        session.answer_held().is_none(),
+        "no held query stands, so the held path must answer nothing"
+    );
+    let refreshed = session
+        .re_answer_standing()
+        .expect("the standing partial query is re-answered");
     assert_eq!(refreshed.gen, 1);
-    assert_eq!(refreshed.total, 2, "the re-answer counts the completed block's row");
-    assert!(refreshed.rows.iter().any(|row| row.0 == "another.txt"), "the re-answer names the streamed row");
+    assert_eq!(
+        refreshed.total, 2,
+        "the re-answer counts the completed block's row"
+    );
+    assert!(
+        refreshed.rows.iter().any(|row| row.0 == "another.txt"),
+        "the re-answer names the streamed row"
+    );
     release.send(()).unwrap();
     session.join_walk();
 }

@@ -158,7 +158,7 @@ fn gcomp_oem_delivery_scales_received_empty_locked_and_copy_surfaces() {
     };
     let fixture = Fixture::open(root.into()).unwrap();
     let home = fixture.path().join("home");
-    let font_file = home.join(".config/omarchy/shell.toml");
+    let font_file = home.join(".local/state/flea/theme/shell.toml");
     fixture.write(&font_file, "[font]\nbase-size=12\n");
     let (service, initial) = Service::start();
     let mut cx = crate::list::bench::real_cx();

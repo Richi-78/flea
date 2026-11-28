@@ -40,10 +40,16 @@ pub fn prune_dead_in(base: &Path, shell_ids: &[&str]) {
 
 // Every (link path, raw target) under a directory; a directory that cannot be read answers empty.
 fn read_link_dir(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
     entries
         .flatten()
-        .filter_map(|entry| std::fs::read_link(entry.path()).ok().map(|target| (entry.path(), target)))
+        .filter_map(|entry| {
+            std::fs::read_link(entry.path())
+                .ok()
+                .map(|target| (entry.path(), target))
+        })
         .collect()
 }
 
@@ -57,12 +63,20 @@ struct Dead {
 // A lock query that fails is read as alive, so a failure keeps the entry rather than deleting it.
 fn lock_dead(lock_path: &Path) -> bool {
     use std::os::fd::AsRawFd;
-    let Ok(file) = std::fs::File::open(lock_path) else { return false };
+    let Ok(file) = std::fs::File::open(lock_path) else {
+        return false;
+    };
     // An empty or missing lock is an instance still starting, which is never dead.
     if file.metadata().is_ok_and(|meta| meta.len() == 0) {
         return false;
     }
-    let mut lock = Flock { l_type: F_WRLCK as i16, l_whence: 0, l_start: 0, l_len: 0, l_pid: 0 };
+    let mut lock = Flock {
+        l_type: F_WRLCK as i16,
+        l_whence: 0,
+        l_start: 0,
+        l_len: 0,
+        l_pid: 0,
+    };
     if unsafe { fcntl(file.as_raw_fd(), F_GETLK, &mut lock as *mut Flock) } != 0 {
         return false;
     }
@@ -71,7 +85,9 @@ fn lock_dead(lock_path: &Path) -> bool {
 
 fn prune_shell(base: &Path, id: &str, by_pid: &[(PathBuf, PathBuf)], uid: u32) {
     let shell_dir = base.join("by-shell").join(id);
-    let Ok(entries) = std::fs::read_dir(&shell_dir) else { return };
+    let Ok(entries) = std::fs::read_dir(&shell_dir) else {
+        return;
+    };
     let mut dead = Vec::new();
     for entry in entries.flatten() {
         let link = entry.path();
@@ -94,14 +110,25 @@ fn prune_shell(base: &Path, id: &str, by_pid: &[(PathBuf, PathBuf)], uid: u32) {
             continue;
         }
         // Owned by someone else is not Flea's to delete.
-        if resolved.metadata().is_ok_and(|meta| !meta.is_dir() || meta.uid() != uid) {
+        if resolved
+            .metadata()
+            .is_ok_and(|meta| !meta.is_dir() || meta.uid() != uid)
+        {
             continue;
         }
         if !lock_dead(&resolved.join("instance.lock")) {
             continue;
         }
-        let log_mtime = resolved.join("log.qslog").metadata().and_then(|meta| meta.modified()).unwrap_or(std::time::UNIX_EPOCH);
-        dead.push(Dead { by_id, link, log_mtime });
+        let log_mtime = resolved
+            .join("log.qslog")
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
+        dead.push(Dead {
+            by_id,
+            link,
+            log_mtime,
+        });
     }
     // Newest first, so the truncation keeps the entries `qs log` can still reach.
     dead.sort_by_key(|a| std::cmp::Reverse(a.log_mtime));
@@ -152,42 +179,103 @@ mod tests {
         std::fs::create_dir_all(&target_dir).unwrap();
         std::fs::write(target_dir.join("instance.lock"), b"pid 104\n").unwrap();
         std::fs::write(target_dir.join("log.qslog"), "log").unwrap();
-        std::os::unix::fs::symlink(&target_dir, root.join("by-shell").join("flea").join("spoof")).unwrap();
+        std::os::unix::fs::symlink(
+            &target_dir,
+            root.join("by-shell").join("flea").join("spoof"),
+        )
+        .unwrap();
         // Oldest first with a sleep between, so the log mtimes stagger newest-last.
         for name in ["dead0", "dead1", "dead2", "dead3", "dead4", "dead5"] {
             make_entry(root, "flea", name, b"pid 100\n");
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         let live_dir = make_entry(root, "flea", "live", b"pid 101\n");
-        let live_file = std::fs::OpenOptions::new().read(true).write(true).open(live_dir.join("instance.lock")).unwrap();
-        let mut live_lock = Flock { l_type: F_WRLCK as i16, l_whence: 0, l_start: 0, l_len: 0, l_pid: 0 };
+        let live_file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(live_dir.join("instance.lock"))
+            .unwrap();
+        let mut live_lock = Flock {
+            l_type: F_WRLCK as i16,
+            l_whence: 0,
+            l_start: 0,
+            l_len: 0,
+            l_pid: 0,
+        };
         use std::os::fd::AsRawFd;
-        assert_eq!(unsafe { fcntl(live_file.as_raw_fd(), F_OFD_SETLK, &mut live_lock as *mut Flock) }, 0);
+        assert_eq!(
+            unsafe {
+                fcntl(
+                    live_file.as_raw_fd(),
+                    F_OFD_SETLK,
+                    &mut live_lock as *mut Flock,
+                )
+            },
+            0
+        );
         make_entry(root, "flea", "starting", b"");
         let other_dir = make_entry(root, "omarchy", "other", b"pid 102\n");
         let outside = root.join("outside");
         std::fs::create_dir_all(&outside).unwrap();
-        std::os::unix::fs::symlink(&outside, root.join("by-shell").join("flea").join("evil")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("by-shell").join("flea").join("evil"))
+            .unwrap();
         prune_dead_in(root, &["flea"]);
         for gone in ["dead0", "dead1", "dead2"] {
             assert!(!root.join("by-id").join(gone).exists(), "{gone} was pruned");
-            assert!(!root.join("by-shell").join("flea").join(gone).exists(), "{gone}'s shell link was pruned");
-            assert!(!root.join("by-pid").join(format!("9{gone}")).exists(), "{gone}'s pid link was pruned");
+            assert!(
+                !root.join("by-shell").join("flea").join(gone).exists(),
+                "{gone}'s shell link was pruned"
+            );
+            assert!(
+                !root.join("by-pid").join(format!("9{gone}")).exists(),
+                "{gone}'s pid link was pruned"
+            );
         }
         for kept in ["dead3", "dead4", "dead5", "live", "starting"] {
             assert!(root.join("by-id").join(kept).is_dir(), "{kept} remains");
-            assert!(root.join("by-shell").join("flea").join(kept).is_symlink(), "{kept}'s shell link remains");
-            assert!(root.join("by-pid").join(format!("9{kept}")).is_symlink(), "{kept}'s pid link remains");
+            assert!(
+                root.join("by-shell").join("flea").join(kept).is_symlink(),
+                "{kept}'s shell link remains"
+            );
+            assert!(
+                root.join("by-pid").join(format!("9{kept}")).is_symlink(),
+                "{kept}'s pid link remains"
+            );
         }
-        assert!(other_dir.is_dir(), "another shell's dead entry is untouched");
-        assert!(root.join("by-shell").join("omarchy").join("other").is_symlink(), "another shell's link is untouched");
-        assert!(root.join("by-shell").join("flea").join("evil").is_symlink(), "the outside link is untouched");
+        assert!(
+            other_dir.is_dir(),
+            "another shell's dead entry is untouched"
+        );
+        assert!(
+            root.join("by-shell")
+                .join("omarchy")
+                .join("other")
+                .is_symlink(),
+            "another shell's link is untouched"
+        );
+        assert!(
+            root.join("by-shell").join("flea").join("evil").is_symlink(),
+            "the outside link is untouched"
+        );
         assert!(outside.is_dir(), "the outside target is untouched");
         assert!(spoof_dir.is_dir(), "the divergent by-id dir is untouched");
-        assert!(target_dir.is_dir(), "the divergent link target is untouched");
-        assert_eq!(std::fs::read_link(root.join("by-shell").join("flea").join("spoof")).unwrap(), target_dir, "the divergent link is untouched");
+        assert!(
+            target_dir.is_dir(),
+            "the divergent link target is untouched"
+        );
+        assert_eq!(
+            std::fs::read_link(root.join("by-shell").join("flea").join("spoof")).unwrap(),
+            target_dir,
+            "the divergent link is untouched"
+        );
         prune_dead_in(root, &["flea"]);
-        assert_eq!(std::fs::read_dir(root.join("by-shell").join("flea")).unwrap().count(), 7, "a second call changes nothing");
+        assert_eq!(
+            std::fs::read_dir(root.join("by-shell").join("flea"))
+                .unwrap()
+                .count(),
+            7,
+            "a second call changes nothing"
+        );
         prune_dead_in(&root.join("no-such-base"), &["flea"]);
     }
 
@@ -199,12 +287,25 @@ mod tests {
         std::fs::create_dir_all(root.join("by-shell").join("flea")).unwrap();
         // Sample fixture: the link names its own missing by-id dir exactly.
         let missing = root.join("by-id").join("w73gone");
-        std::os::unix::fs::symlink(&missing, root.join("by-shell").join("flea").join("w73gone")).unwrap();
+        std::os::unix::fs::symlink(&missing, root.join("by-shell").join("flea").join("w73gone"))
+            .unwrap();
         prune_dead_in(root, &["flea"]);
-        assert!(std::fs::symlink_metadata(root.join("by-shell").join("flea").join("w73gone")).is_err(), "the stale link is gone");
-        assert!(std::fs::symlink_metadata(&missing).is_err(), "nothing is created to remove it");
+        assert!(
+            std::fs::symlink_metadata(root.join("by-shell").join("flea").join("w73gone")).is_err(),
+            "the stale link is gone"
+        );
+        assert!(
+            std::fs::symlink_metadata(&missing).is_err(),
+            "nothing is created to remove it"
+        );
         prune_dead_in(root, &["flea"]);
-        assert_eq!(std::fs::read_dir(root.join("by-shell").join("flea")).unwrap().count(), 0, "a second call changes nothing");
+        assert_eq!(
+            std::fs::read_dir(root.join("by-shell").join("flea"))
+                .unwrap()
+                .count(),
+            0,
+            "a second call changes nothing"
+        );
     }
 
     #[test]
@@ -215,25 +316,71 @@ mod tests {
         std::fs::create_dir_all(root.join("by-shell").join("flea")).unwrap();
         std::fs::create_dir_all(root.join("by-shell").join("omarchy")).unwrap();
         // Sample fixture: an absolute target that is not its own by-id path, also missing.
-        std::os::unix::fs::symlink(root.join("elsewhere-missing"), root.join("by-shell").join("flea").join("w73divergent")).unwrap();
+        std::os::unix::fs::symlink(
+            root.join("elsewhere-missing"),
+            root.join("by-shell").join("flea").join("w73divergent"),
+        )
+        .unwrap();
         // Sample fixture: a relative raw target never equals the absolute by-id path.
-        std::os::unix::fs::symlink(std::path::Path::new("w73relative"), root.join("by-shell").join("flea").join("w73relative")).unwrap();
+        std::os::unix::fs::symlink(
+            std::path::Path::new("w73relative"),
+            root.join("by-shell").join("flea").join("w73relative"),
+        )
+        .unwrap();
         // Sample fixture: another shell's own-path dangling link is not this prune's to delete.
-        std::os::unix::fs::symlink(root.join("by-id").join("w73foreign"), root.join("by-shell").join("omarchy").join("w73foreign")).unwrap();
+        std::os::unix::fs::symlink(
+            root.join("by-id").join("w73foreign"),
+            root.join("by-shell").join("omarchy").join("w73foreign"),
+        )
+        .unwrap();
         // Sample fixture: the by-id path itself exists as a dangling symlink, so it is not missing.
-        std::os::unix::fs::symlink(root.join("no-such-target"), root.join("by-id").join("w73phantom")).unwrap();
-        std::os::unix::fs::symlink(root.join("by-id").join("w73phantom"), root.join("by-shell").join("flea").join("w73phantom")).unwrap();
+        std::os::unix::fs::symlink(
+            root.join("no-such-target"),
+            root.join("by-id").join("w73phantom"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(
+            root.join("by-id").join("w73phantom"),
+            root.join("by-shell").join("flea").join("w73phantom"),
+        )
+        .unwrap();
         // Sample fixture: a directory wearing a shell entry name is never a link to remove.
         std::fs::create_dir_all(root.join("by-shell").join("flea").join("w73direntry")).unwrap();
         prune_dead_in(root, &["flea"]);
         for kept in ["w73divergent", "w73relative", "w73phantom"] {
-            assert!(root.join("by-shell").join("flea").join(kept).is_symlink(), "{kept} is kept");
+            assert!(
+                root.join("by-shell").join("flea").join(kept).is_symlink(),
+                "{kept} is kept"
+            );
         }
-        assert!(root.join("by-shell").join("omarchy").join("w73foreign").is_symlink(), "another shell is untouched");
-        assert!(std::fs::symlink_metadata(root.join("by-id").join("w73phantom")).is_ok(), "the phantom by-id link is untouched");
-        assert!(root.join("by-shell").join("flea").join("w73direntry").is_dir(), "the directory entry is untouched");
-        let count = std::fs::read_dir(root.join("by-shell").join("flea")).unwrap().count();
+        assert!(
+            root.join("by-shell")
+                .join("omarchy")
+                .join("w73foreign")
+                .is_symlink(),
+            "another shell is untouched"
+        );
+        assert!(
+            std::fs::symlink_metadata(root.join("by-id").join("w73phantom")).is_ok(),
+            "the phantom by-id link is untouched"
+        );
+        assert!(
+            root.join("by-shell")
+                .join("flea")
+                .join("w73direntry")
+                .is_dir(),
+            "the directory entry is untouched"
+        );
+        let count = std::fs::read_dir(root.join("by-shell").join("flea"))
+            .unwrap()
+            .count();
         prune_dead_in(root, &["flea"]);
-        assert_eq!(std::fs::read_dir(root.join("by-shell").join("flea")).unwrap().count(), count, "a second call changes nothing");
+        assert_eq!(
+            std::fs::read_dir(root.join("by-shell").join("flea"))
+                .unwrap()
+                .count(),
+            count,
+            "a second call changes nothing"
+        );
     }
 }

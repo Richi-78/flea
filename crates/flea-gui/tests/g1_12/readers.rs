@@ -25,7 +25,7 @@ pub struct OffsetHost {
 }
 
 impl Render for OffsetHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .child(
@@ -44,7 +44,7 @@ impl Render for OffsetHost {
                     .top(px(26.))
                     .w(px(400.))
                     .h(px(27.))
-                    .child(pane_strip(&self.path, 0, cx)),
+                    .child(pane_strip(&self.path, 0, window, cx)),
             )
             .child(
                 div()
@@ -53,7 +53,7 @@ impl Render for OffsetHost {
                     .top(px(26.))
                     .w(px(387.))
                     .h(px(27.))
-                    .child(pane_strip(&self.path, 1, cx)),
+                    .child(pane_strip(&self.path, 1, window, cx)),
             )
     }
 }

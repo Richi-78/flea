@@ -1,5 +1,4 @@
 //! Optional creation correlation leaves each original operation, journal and wire reply intact.
-use flea::bytename::ExactText as _;
 use super::{busy, land_mkdir, menu_sources, pending_busy_for, report_op, Ops, SlowClaim};
 use crate::backend::{
     iomount::{
@@ -10,12 +9,8 @@ use crate::backend::{
     undo::Step,
 };
 use crate::{error::FleaError, json::escape};
-use std::{
-    io::Write,
-    path::PathBuf,
-    thread,
-    time::Duration,
-};
+use flea::bytename::ExactText as _;
+use std::{io::Write, path::PathBuf, thread, time::Duration};
 
 pub(crate) fn wrap(request: usize, inner: OpMsg) -> OpMsg {
     if request == 0 {

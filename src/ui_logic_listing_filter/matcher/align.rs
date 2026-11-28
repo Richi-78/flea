@@ -1,5 +1,8 @@
 //! ui/js/Fuzzy.js matchFolded: the greedy subsequence alignment and its score, the close pass's first stage.
-use super::{is_separator, Matcher, BONUS_BASENAME, BONUS_BOUNDARY, BONUS_CONSECUTIVE, MAX_STARTS, PENALTY_GAP};
+use super::{
+    is_separator, Matcher, BONUS_BASENAME, BONUS_BOUNDARY, BONUS_CONSECUTIVE, MAX_STARTS,
+    PENALTY_GAP,
+};
 
 impl Matcher {
     fn starts_a_word(&self, at: usize) -> bool {
@@ -23,7 +26,11 @@ impl Matcher {
     // The winning score, its start and the basename's first position, with no positions recorded.
     pub(super) fn best(&self) -> Option<(i32, usize, usize)> {
         crate::ui_logic_listing_filter::pass();
-        let base = self.hay.iter().rposition(|c| c.lower == '/').map_or(0, |at| at + 1);
+        let base = self
+            .hay
+            .iter()
+            .rposition(|c| c.lower == '/')
+            .map_or(0, |at| at + 1);
         let mut best: Option<(i32, usize)> = None;
         let mut starts = 0;
         for i in 0..self.hay.len() {
@@ -31,7 +38,9 @@ impl Matcher {
                 continue;
             }
             // A start that cannot finish means no later start can either, the greedy scan's own guarantee.
-            let Some(score) = self.align_from(i, base, None) else { break };
+            let Some(score) = self.align_from(i, base, None) else {
+                break;
+            };
             if best.is_none_or(|(top, _)| score > top) {
                 best = Some((score, i));
             }
@@ -43,7 +52,12 @@ impl Matcher {
         best.map(|(score, start)| (score, start, base))
     }
 
-    fn align_from(&self, start: usize, base: usize, mut positions: Option<&mut Vec<usize>>) -> Option<i32> {
+    fn align_from(
+        &self,
+        start: usize,
+        base: usize,
+        mut positions: Option<&mut Vec<usize>>,
+    ) -> Option<i32> {
         let (mut total, mut at, mut previous) = (0, start, None::<usize>);
         for (k, want) in self.needle.iter().enumerate() {
             if k > 0 {

@@ -14,7 +14,8 @@ pub(crate) const EINVAL: i32 = 22;
 // GVFS answers a WebDAV rename with EIO instead of refusing it outright.
 const EIO: i32 = 5;
 // The error a copy-fallback rename answers when its folder would not confirm and the copy went back.
-pub const RENAME_UNCONFIRMED: &str = "the drive did not confirm the folder, so the rename was undone";
+pub const RENAME_UNCONFIRMED: &str =
+    "the drive did not confirm the folder, so the rename was undone";
 const EXDEV: i32 = 18;
 const EPERM: i32 = 1;
 const ENOSYS: i32 = 38;
@@ -88,7 +89,10 @@ fn noreplace_fallback(from: &Path, to: &Path) -> io::Result<()> {
     if to.symlink_metadata().is_ok() {
         return Err(io::Error::from_raw_os_error(EEXIST));
     }
-    let is_file = from.symlink_metadata().map(|m| m.is_file()).unwrap_or(false);
+    let is_file = from
+        .symlink_metadata()
+        .map(|m| m.is_file())
+        .unwrap_or(false);
     if is_file {
         match hard_link(from, to) {
             Ok(()) => return std::fs::remove_file(from),
@@ -163,7 +167,11 @@ fn rename_inner(from: &Path, to: &Path) -> Result<(), FleaError> {
 }
 
 // A job's staged result lands here, so its copy fallback stops on the job's own cancel, and a stage that will not go still publishes (issue 370).
-pub(crate) fn rename_cancellable(from: &Path, to: &Path, cancel: &AtomicBool) -> Result<(), FleaError> {
+pub(crate) fn rename_cancellable(
+    from: &Path,
+    to: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), FleaError> {
     rename_source(from, to, cancel, Source::Stage)
 }
 
@@ -208,7 +216,11 @@ pub(crate) fn case_twin_move(from: &Path, to: &Path) -> Result<(), FleaError> {
             if let Err(back) = move_back(&temp, from) {
                 return Err(kept_temp(&temp, from, back));
             }
-            return Err(FleaError { where_: "rename".to_string(), path: from.to_string_lossy().to_string(), msg: "an item with that name is already here".to_string() });
+            return Err(FleaError {
+                where_: "rename".to_string(),
+                path: from.to_string_lossy().to_string(),
+                msg: "an item with that name is already here".to_string(),
+            });
         }
         if let Err(error) = move_forward(&temp, to) {
             if let Err(back) = move_back(&temp, from) {
@@ -218,14 +230,22 @@ pub(crate) fn case_twin_move(from: &Path, to: &Path) -> Result<(), FleaError> {
         }
         return Ok(());
     }
-    Err(FleaError { where_: "rename".to_string(), path: from.to_string_lossy().to_string(), msg: "an item with that name is already here".to_string() })
+    Err(FleaError {
+        where_: "rename".to_string(),
+        path: from.to_string_lossy().to_string(),
+        msg: "an item with that name is already here".to_string(),
+    })
 }
 
 // The move-back a twin strands on, injectable in tests so a failed restore needs no sick filesystem.
 fn move_back(temp: &Path, from: &Path) -> Result<(), FleaError> {
     #[cfg(test)]
     if FAIL_TWIN_BACK.with(|flag| flag.replace(false)) {
-        return Err(from_io("rename", &from.to_string_lossy(), &std::io::Error::from_raw_os_error(EIO)));
+        return Err(from_io(
+            "rename",
+            &from.to_string_lossy(),
+            &std::io::Error::from_raw_os_error(EIO),
+        ));
     }
     rename_inner(temp, from)
 }
@@ -234,7 +254,11 @@ fn move_back(temp: &Path, from: &Path) -> Result<(), FleaError> {
 fn move_forward(temp: &Path, to: &Path) -> Result<(), FleaError> {
     #[cfg(test)]
     if FAIL_TWIN_FORWARD.with(|flag| flag.replace(false)) {
-        return Err(from_io("rename", &to.to_string_lossy(), &std::io::Error::from_raw_os_error(EIO)));
+        return Err(from_io(
+            "rename",
+            &to.to_string_lossy(),
+            &std::io::Error::from_raw_os_error(EIO),
+        ));
     }
     rename_inner(temp, to)
 }
@@ -253,7 +277,15 @@ fn test_fail_twin_forward() {
 
 // A stranded twin answers its own kind with the source path, so the rename request closes and msg names the temp leaf.
 fn kept_temp(temp: &Path, from: &Path, back: FleaError) -> FleaError {
-    FleaError { where_: STRANDED.to_string(), path: from.to_string_lossy().to_string(), msg: format!("the file was left as {} in this folder: {}", temp.file_name().unwrap_or_default().to_string_lossy(), back.msg) }
+    FleaError {
+        where_: STRANDED.to_string(),
+        path: from.to_string_lossy().to_string(),
+        msg: format!(
+            "the file was left as {} in this folder: {}",
+            temp.file_name().unwrap_or_default().to_string_lossy(),
+            back.msg
+        ),
+    }
 }
 
 // WebDAV is decided from the path and errno alone, so a FUSE check never reads mountinfo for it.
@@ -278,7 +310,9 @@ pub(crate) fn needs_copy_fallback(from: &Path, error: &io::Error) -> bool {
 // Sample input, from: "/run/user/1000/gvfs/dav:host=slot,ssl=true/notes.txt"
 fn needs_gvfs_webdav_fallback(from: &Path, error: &io::Error) -> bool {
     let text = from.to_string_lossy();
-    error.raw_os_error() == Some(EIO) && text.starts_with("/run/user/") && text.contains("/gvfs/dav:")
+    error.raw_os_error() == Some(EIO)
+        && text.starts_with("/run/user/")
+        && text.contains("/gvfs/dav:")
 }
 
 pub(crate) fn needs_fuse_fallback_in(from: &Path, error: &io::Error, mountinfo: &str) -> bool {
@@ -326,7 +360,10 @@ fn copy_then_remove_with(
                 return Err(FleaError {
                     where_: "rename".to_string(),
                     path: to.to_string_lossy().to_string(),
-                    msg: format!("{}; the partial copy could not be removed: {}", error.msg, cleanup.msg),
+                    msg: format!(
+                        "{}; the partial copy could not be removed: {}",
+                        error.msg, cleanup.msg
+                    ),
                 });
             }
         }
@@ -338,9 +375,17 @@ fn copy_then_remove_with(
         // corner: a take-back that fails leaves a whole or partial copy the rename wire cannot name, see AGENTS.md.
         let msg = match take_back(to) {
             Ok(()) => RENAME_UNCONFIRMED.to_string(),
-            Err(cleanup) => format!("{}; the new copy could not be removed: {}", crate::backend::durable::DIR_UNCONFIRMED, cleanup.msg),
+            Err(cleanup) => format!(
+                "{}; the new copy could not be removed: {}",
+                crate::backend::durable::DIR_UNCONFIRMED,
+                cleanup.msg
+            ),
         };
-        return Err(FleaError { where_: "rename".to_string(), path: to.to_string_lossy().to_string(), msg });
+        return Err(FleaError {
+            where_: "rename".to_string(),
+            path: to.to_string_lossy().to_string(),
+            msg,
+        });
     }
     remove_source(from, to, source)
 }
@@ -362,7 +407,11 @@ fn remove_source(from: &Path, to: &Path, source: Source) -> Result<(), FleaError
 }
 
 // A source still whole makes the copy a duplicate to take back; one gone in whole or in part leaves the copy the whole one.
-fn after_failed_removal(from: &Path, to: &Path, unremoved: crate::backend::copyfile::Unremoved) -> FleaError {
+fn after_failed_removal(
+    from: &Path,
+    to: &Path,
+    unremoved: crate::backend::copyfile::Unremoved,
+) -> FleaError {
     match unremoved {
         crate::backend::copyfile::Unremoved::Whole(error) => undo_the_copy(to, error),
         crate::backend::copyfile::Unremoved::Part(error) => kept_error(from, error),
@@ -373,14 +422,19 @@ fn after_failed_removal(from: &Path, to: &Path, unremoved: crate::backend::copyf
 fn take_back(to: &Path) -> Result<(), FleaError> {
     #[cfg(test)]
     if FAIL_TAKE_BACK.with(|fail| fail.replace(false)) {
-        return Err(FleaError { where_: "rename".to_string(), path: to.to_string_lossy().to_string(), msg: "test refused the take-back".to_string() });
+        return Err(FleaError {
+            where_: "rename".to_string(),
+            path: to.to_string_lossy().to_string(),
+            msg: "test refused the take-back".to_string(),
+        });
     }
     remove_copy(to)
 }
 
 // The copy is this operation's own, so a folder its copied modes shut is opened to take it back.
 fn remove_copy(to: &Path) -> Result<(), FleaError> {
-    crate::backend::copyfile::deep::remove_deep(to, true).map_err(|e| from_io("rename", &to.to_string_lossy(), &e))
+    crate::backend::copyfile::deep::remove_deep(to, true)
+        .map_err(|e| from_io("rename", &to.to_string_lossy(), &e))
 }
 
 // The source is not provably whole here, so the target may hold the only complete copy and stays under its own kind.
@@ -399,7 +453,10 @@ fn undo_the_copy(to: &Path, error: FleaError) -> FleaError {
         Err(cleanup) => FleaError {
             where_: "rename".to_string(),
             path: to.to_string_lossy().to_string(),
-            msg: format!("{}; the copy left behind could not be removed: {}", error.msg, cleanup.msg),
+            msg: format!(
+                "{}; the copy left behind could not be removed: {}",
+                error.msg, cleanup.msg
+            ),
         },
     }
 }
@@ -450,10 +507,22 @@ mod tests {
     fn only_a_gvfs_webdav_eio_uses_the_copy_fallback() {
         let eio = io::Error::from_raw_os_error(EIO);
         let denied = io::Error::from_raw_os_error(EACCES);
-        assert!(needs_gvfs_webdav_fallback(Path::new("/run/user/1000/gvfs/dav:host=slot,ssl=true/file"), &eio));
-        assert!(!needs_gvfs_webdav_fallback(Path::new("/run/user/1000/gvfs/sftp:host=slot/file"), &eio));
-        assert!(!needs_gvfs_webdav_fallback(Path::new("/tmp/gvfs/dav:host=fake/file"), &eio));
-        assert!(!needs_gvfs_webdav_fallback(Path::new("/run/user/1000/gvfs/dav:host=slot,ssl=true/file"), &denied));
+        assert!(needs_gvfs_webdav_fallback(
+            Path::new("/run/user/1000/gvfs/dav:host=slot,ssl=true/file"),
+            &eio
+        ));
+        assert!(!needs_gvfs_webdav_fallback(
+            Path::new("/run/user/1000/gvfs/sftp:host=slot/file"),
+            &eio
+        ));
+        assert!(!needs_gvfs_webdav_fallback(
+            Path::new("/tmp/gvfs/dav:host=fake/file"),
+            &eio
+        ));
+        assert!(!needs_gvfs_webdav_fallback(
+            Path::new("/run/user/1000/gvfs/dav:host=slot,ssl=true/file"),
+            &denied
+        ));
     }
     #[test]
     fn webdav_copy_fallback_refuses_to_remove_an_existing_destination() {
@@ -462,7 +531,8 @@ mod tests {
         let to = d.file("target.txt", "target body");
         d.assert_contains(&from);
         d.assert_contains(&to);
-        let error = copy_then_remove(&from, &to).expect_err("the fallback must refuse an existing destination");
+        let error = copy_then_remove(&from, &to)
+            .expect_err("the fallback must refuse an existing destination");
         assert_eq!(
             error.msg, "already exists",
             "the exclusive create's EEXIST is what tells this refusal from any other copy failure"
@@ -484,8 +554,14 @@ mod tests {
             error.msg, "already exists",
             "the directory create's EEXIST is what tells this refusal from any other copy failure"
         );
-        assert!(source.join("source.txt").is_file(), "the source tree stays complete");
-        assert!(target.is_dir(), "the directory that owned the target name stays in place");
+        assert!(
+            source.join("source.txt").is_file(),
+            "the source tree stays complete"
+        );
+        assert!(
+            target.is_dir(),
+            "the directory that owned the target name stays in place"
+        );
     }
     #[test]
     fn copied_directory_rename_moves_the_tree_and_the_same_path_reverses_it() {
@@ -499,13 +575,19 @@ mod tests {
         d.assert_contains(&target);
         copy_then_remove(&source, &target).expect("rename by exclusive copy");
         assert!(!source.exists());
-        assert_eq!(std::fs::read_to_string(target.join("nested/inside.txt")).unwrap(), "body");
+        assert_eq!(
+            std::fs::read_to_string(target.join("nested/inside.txt")).unwrap(),
+            "body"
+        );
 
         d.assert_contains(&source);
         d.assert_contains(&target);
         copy_then_remove(&target, &source).expect("undo by exclusive copy");
         assert!(!target.exists());
-        assert_eq!(std::fs::read_to_string(source.join("nested/inside.txt")).unwrap(), "body");
+        assert_eq!(
+            std::fs::read_to_string(source.join("nested/inside.txt")).unwrap(),
+            "body"
+        );
     }
     #[test]
     fn copied_directory_rename_removes_its_partial_target_after_copy_failure() {
@@ -519,9 +601,13 @@ mod tests {
         let target = d.join("target");
         d.assert_contains(&source);
         d.assert_contains(&target);
-        let error = copy_then_remove(&source, &target).expect_err("an unreadable child cannot be copied");
+        let error =
+            copy_then_remove(&source, &target).expect_err("an unreadable child cannot be copied");
         assert!(child.exists(), "the source remains after a failed copy");
-        assert!(!target.exists(), "the failed rename leaves no unjournaled partial target");
+        assert!(
+            !target.exists(),
+            "the failed rename leaves no unjournaled partial target"
+        );
         assert_eq!(
             error.path,
             child.to_string_lossy(),
@@ -540,9 +626,24 @@ mod tests {
         d.assert_contains(&source);
         d.assert_contains(&target);
         FAIL_TAKE_BACK.with(|fail| fail.set(true));
-        let error = { let copied = copy_then_remove(&source, &target); FAIL_TAKE_BACK.with(|fail| fail.set(false)); copied }.expect_err("an unreadable child cannot be copied");
-        assert!(error.msg.ends_with("; the partial copy could not be removed: test refused the take-back"), "{}", error.msg);
-        assert_eq!(error.path, target.to_string_lossy(), "the leftover is named by its own path");
+        let error = {
+            let copied = copy_then_remove(&source, &target);
+            FAIL_TAKE_BACK.with(|fail| fail.set(false));
+            copied
+        }
+        .expect_err("an unreadable child cannot be copied");
+        assert!(
+            error
+                .msg
+                .ends_with("; the partial copy could not be removed: test refused the take-back"),
+            "{}",
+            error.msg
+        );
+        assert_eq!(
+            error.path,
+            target.to_string_lossy(),
+            "the leftover is named by its own path"
+        );
     }
     // corner: runs as a plain user, where a directory without its write bit cannot remove its child.
     #[test]
@@ -563,9 +664,19 @@ mod tests {
         test_force_fallback(false);
         let error = renamed.expect_err("the source cannot be emptied");
         std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!((error.where_.as_str(), error.msg.as_str()), ("rename", "permission denied"), "refused before anything copied");
-        assert_eq!(std::fs::read_to_string(source.join("inside.txt")).unwrap(), "body");
-        assert!(!target.exists() && crate::backend::copyfile::test_take_buffers().is_empty(), "nothing was read, so no copy was made");
+        assert_eq!(
+            (error.where_.as_str(), error.msg.as_str()),
+            ("rename", "permission denied"),
+            "refused before anything copied"
+        );
+        assert_eq!(
+            std::fs::read_to_string(source.join("inside.txt")).unwrap(),
+            "body"
+        );
+        assert!(
+            !target.exists() && crate::backend::copyfile::test_take_buffers().is_empty(),
+            "nothing was read, so no copy was made"
+        );
     }
 
     // corner: runs as a plain user, where a directory with no write bit cannot lose the child it holds.
@@ -582,12 +693,26 @@ mod tests {
         d.assert_contains(&source);
         d.assert_contains(&target);
         crate::backend::copyfile::test_take_buffers();
-        let error = copy_then_remove(&source, &target).expect_err("the folder will not let the source go");
+        let error =
+            copy_then_remove(&source, &target).expect_err("the folder will not let the source go");
         std::fs::set_permissions(&hold, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!((error.where_.as_str(), error.msg.as_str()), ("rename", "permission denied"));
-        assert_eq!(std::fs::read_to_string(source.join("alpha.txt")).unwrap(), "alpha", "the source lost nothing");
-        assert_eq!(std::fs::read_to_string(source.join("beta.txt")).unwrap(), "beta");
-        assert!(!target.exists() && crate::backend::copyfile::test_take_buffers().is_empty(), "refused before a byte was read");
+        assert_eq!(
+            (error.where_.as_str(), error.msg.as_str()),
+            ("rename", "permission denied")
+        );
+        assert_eq!(
+            std::fs::read_to_string(source.join("alpha.txt")).unwrap(),
+            "alpha",
+            "the source lost nothing"
+        );
+        assert_eq!(
+            std::fs::read_to_string(source.join("beta.txt")).unwrap(),
+            "beta"
+        );
+        assert!(
+            !target.exists() && crate::backend::copyfile::test_take_buffers().is_empty(),
+            "refused before a byte was read"
+        );
     }
 
     // corner: runs as a plain user, where a directory without its write bit cannot remove its child.
@@ -603,13 +728,19 @@ mod tests {
         d.assert_contains(&target);
         let error = copy_then_remove(&source, &target).expect_err("source removal must fail");
         std::fs::set_permissions(&hold, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(error.where_, "rename", "remove_file is atomic, so the source is provably whole");
+        assert_eq!(
+            error.where_, "rename",
+            "remove_file is atomic, so the source is provably whole"
+        );
         assert_eq!(
             error.msg, "permission denied",
             "the removal's EACCES is what tells this arm from a copy failure, which answers rename too"
         );
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "body");
-        assert!(!target.exists(), "the copy is taken back rather than left as an unjournalled duplicate");
+        assert!(
+            !target.exists(),
+            "the copy is taken back rather than left as an unjournalled duplicate"
+        );
     }
 
     // corner: runs as a plain user, where a directory without its write bit cannot lose the child it holds.
@@ -626,13 +757,19 @@ mod tests {
         d.assert_contains(&target);
         let error = copy_then_remove(&source, &target).expect_err("source removal must fail");
         std::fs::set_permissions(&hold, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(error.where_, "rename", "one unlink removes a symlink too, so the source is provably whole");
+        assert_eq!(
+            error.where_, "rename",
+            "one unlink removes a symlink too, so the source is provably whole"
+        );
         assert_eq!(
             error.msg, "permission denied",
             "the removal's EACCES is what tells this arm from a copy failure, which answers rename too"
         );
         assert_eq!(std::fs::read_link(&source).unwrap(), payload);
-        assert!(target.symlink_metadata().is_err(), "the copy is taken back rather than left as an unjournalled duplicate");
+        assert!(
+            target.symlink_metadata().is_err(),
+            "the copy is taken back rather than left as an unjournalled duplicate"
+        );
     }
     #[test]
     fn a_dir_flush_failure_takes_the_landed_copy_back() {
@@ -645,13 +782,23 @@ mod tests {
         crate::backend::durable::test_reset();
         crate::backend::durable::test_mark_durable(d.path());
         crate::backend::durable::test_set_fail_dirs(true);
-        let error = copy_then_remove(&source, &target).expect_err("an unconfirmed folder takes its copy back");
+        let error = copy_then_remove(&source, &target)
+            .expect_err("an unconfirmed folder takes its copy back");
         crate::backend::durable::test_set_fail_dirs(false);
         crate::backend::durable::test_reset();
         assert_eq!(error.where_, "rename");
-        assert_eq!(error.msg, RENAME_UNCONFIRMED, "nothing stays copied, so the error never says copied");
-        assert!(source.join("inside.txt").is_file(), "the whole source stays");
-        assert!(!target.exists(), "the landed copy goes back so the tree is as before");
+        assert_eq!(
+            error.msg, RENAME_UNCONFIRMED,
+            "nothing stays copied, so the error never says copied"
+        );
+        assert!(
+            source.join("inside.txt").is_file(),
+            "the whole source stays"
+        );
+        assert!(
+            !target.exists(),
+            "the landed copy goes back so the tree is as before"
+        );
     }
     #[test]
     fn a_failed_take_back_keeps_the_source_whole_and_answers_rename() {
@@ -665,12 +812,28 @@ mod tests {
         crate::backend::durable::test_mark_durable(d.path());
         crate::backend::durable::test_set_fail_dirs(true);
         FAIL_TAKE_BACK.with(|fail| fail.set(true));
-        let error = copy_then_remove(&source, &target).expect_err("an unconfirmed folder whose copy will not go back");
+        let error = copy_then_remove(&source, &target)
+            .expect_err("an unconfirmed folder whose copy will not go back");
         crate::backend::durable::test_set_fail_dirs(false);
         crate::backend::durable::test_reset();
-        assert_eq!(error.where_, "rename", "the source is whole, so this is never rename-kept, whose sentence trusts the copy");
-        assert!(error.msg.starts_with(crate::backend::durable::DIR_UNCONFIRMED) && error.msg.ends_with("; the new copy could not be removed: test refused the take-back"), "{}", error.msg);
-        assert!(source.join("inside.txt").is_file(), "the source was never touched");
+        assert_eq!(
+            error.where_, "rename",
+            "the source is whole, so this is never rename-kept, whose sentence trusts the copy"
+        );
+        assert!(
+            error
+                .msg
+                .starts_with(crate::backend::durable::DIR_UNCONFIRMED)
+                && error
+                    .msg
+                    .ends_with("; the new copy could not be removed: test refused the take-back"),
+            "{}",
+            error.msg
+        );
+        assert!(
+            source.join("inside.txt").is_file(),
+            "the source was never touched"
+        );
     }
     // A source already gone when its removal runs leaves the copy as the only whole name.
     #[test]
@@ -678,10 +841,18 @@ mod tests {
         let d = TestDir::new("copyrenamevanished");
         let to = d.file("target.txt", "body");
         let from = d.join("source.txt");
-        let removal = crate::backend::copyfile::remove_moved(&from).expect_err("a source that is not there cannot be removed");
+        let removal = crate::backend::copyfile::remove_moved(&from)
+            .expect_err("a source that is not there cannot be removed");
         let error = after_failed_removal(&from, &to, removal);
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), "body", "the only complete copy stays on disk");
-        assert_eq!(error.where_, KEPT, "a source that proves nothing keeps the copy");
+        assert_eq!(
+            std::fs::read_to_string(&to).unwrap(),
+            "body",
+            "the only complete copy stays on disk"
+        );
+        assert_eq!(
+            error.where_, KEPT,
+            "a source that proves nothing keeps the copy"
+        );
     }
     // corner: runs as a plain user; a folder shut before the copy is refused up front, so this one shuts after its copy landed.
     #[test]
@@ -693,15 +864,27 @@ mod tests {
             std::fs::create_dir(root.join("shut")).unwrap();
             std::fs::write(root.join("shut/b.txt"), "b").unwrap();
         }
-        std::fs::set_permissions(source.join("shut"), std::fs::Permissions::from_mode(0o555)).unwrap();
-        let error = remove_source(&source, &target, Source::Item)
-            .expect_err("the shut folder keeps b.txt");
-        std::fs::set_permissions(source.join("shut"), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(error.where_, KEPT, "a source that lost part of itself keeps the copy under its own kind: {}", error.msg);
-        assert!(!error.msg.contains(&target.to_string_lossy().to_string()), "the target stays out of the message ui/js/Errors.js pattern matches for a collision");
+        std::fs::set_permissions(source.join("shut"), std::fs::Permissions::from_mode(0o555))
+            .unwrap();
+        let error =
+            remove_source(&source, &target, Source::Item).expect_err("the shut folder keeps b.txt");
+        std::fs::set_permissions(source.join("shut"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
+        assert_eq!(
+            error.where_, KEPT,
+            "a source that lost part of itself keeps the copy under its own kind: {}",
+            error.msg
+        );
+        assert!(
+            !error.msg.contains(&target.to_string_lossy().to_string()),
+            "the target stays out of the message ui/js/Errors.js pattern matches for a collision"
+        );
         assert!(!source.join("a.txt").exists(), "the removal had begun");
         assert_eq!(std::fs::read_to_string(target.join("a.txt")).unwrap(), "a");
-        assert_eq!(std::fs::read_to_string(target.join("shut/b.txt")).unwrap(), "b");
+        assert_eq!(
+            std::fs::read_to_string(target.join("shut/b.txt")).unwrap(),
+            "b"
+        );
     }
     // A copy the destination shows short goes back before the source is touched.
     #[test]
@@ -711,8 +894,15 @@ mod tests {
         let to = d.file("target.txt", "bo");
         let error = remove_source(&from, &to, Source::Item)
             .expect_err("a short copy never lets its source go");
-        assert_eq!((error.where_.as_str(), error.msg.as_str()), ("rename", crate::backend::copyfile::landed::FILE_UNCONFIRMED));
-        assert_eq!(std::fs::read_to_string(&from).unwrap(), "body", "the source stays");
+        assert_eq!(
+            (error.where_.as_str(), error.msg.as_str()),
+            ("rename", crate::backend::copyfile::landed::FILE_UNCONFIRMED)
+        );
+        assert_eq!(
+            std::fs::read_to_string(&from).unwrap(),
+            "body",
+            "the source stays"
+        );
         assert!(!to.exists(), "the short copy went back");
     }
     #[test]
@@ -742,8 +932,14 @@ mod tests {
         let error = rename_noreplace(&from, &to).expect_err("a raced destination stays EEXIST");
         test_force_fallback(false);
         assert_eq!(error.raw_os_error(), Some(EEXIST));
-        assert!(from.exists(), "the source stays when the link meets a taken name");
-        assert!(to.symlink_metadata().is_err(), "nothing is created under the taken name");
+        assert!(
+            from.exists(),
+            "the source stays when the link meets a taken name"
+        );
+        assert!(
+            to.symlink_metadata().is_err(),
+            "nothing is created under the taken name"
+        );
     }
     // Sample input: forced EINVAL on a copy-fallback mount answers EINVAL, so rename_path copies.
     #[test]
@@ -757,9 +953,19 @@ mod tests {
         let error = rename_noreplace(&from, &to).expect_err("a copy-fallback mount keeps EINVAL");
         test_force_copy_fallback(false);
         test_force_fallback(false);
-        assert_eq!(error.raw_os_error(), Some(EINVAL), "rclone and megafs stay on copy_then_remove");
-        assert!(from.join("inside.txt").is_file(), "the source stays until the copy path runs");
-        assert!(to.symlink_metadata().is_err(), "the fallback creates nothing on this path");
+        assert_eq!(
+            error.raw_os_error(),
+            Some(EINVAL),
+            "rclone and megafs stay on copy_then_remove"
+        );
+        assert!(
+            from.join("inside.txt").is_file(),
+            "the source stays until the copy path runs"
+        );
+        assert!(
+            to.symlink_metadata().is_err(),
+            "the fallback creates nothing on this path"
+        );
     }
     // Sample input: a.txt hardlinked to A.txt, so rename_path meets one inode under two names.
     #[test]
@@ -768,10 +974,19 @@ mod tests {
         let from = d.file("a.txt", "body");
         let twin = d.join("A.txt");
         std::fs::hard_link(&from, &twin).unwrap();
-        let error = rename_path(&from, &twin).expect_err("a second name is a collision, not a move");
+        let error =
+            rename_path(&from, &twin).expect_err("a second name is a collision, not a move");
         assert_eq!(error.msg, "an item with that name is already here");
-        assert_eq!(std::fs::read_to_string(&from).unwrap(), "body", "the source is moved back, not lost");
-        assert_eq!(std::fs::read_to_string(&twin).unwrap(), "body", "the twin name is never deleted");
+        assert_eq!(
+            std::fs::read_to_string(&from).unwrap(),
+            "body",
+            "the source is moved back, not lost"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&twin).unwrap(),
+            "body",
+            "the twin name is never deleted"
+        );
     }
     // Sample input: the same hardlink pair with the move-back forced to fail strands temp.
     #[test]
@@ -782,11 +997,35 @@ mod tests {
         std::fs::hard_link(&from, &twin).unwrap();
         test_fail_twin_back();
         let error = rename_path(&from, &twin).expect_err("a failed move-back strands the file");
-        assert_eq!(error.where_, STRANDED, "a stranded twin answers its own kind");
-        assert_eq!(error.path, from.to_string_lossy(), "the stranded error names the source");
-        assert!(error.msg.starts_with("the file was left as .flea-case-"), "msg names temp leaf: {}", error.msg);
-        assert!(error.msg.ends_with("the drive could not read or write the data"), "msg carries move-back cause: {}", error.msg);
-        let leaf = error.msg.split(" as ").nth(1).unwrap().split(" in ").next().unwrap();
+        assert_eq!(
+            error.where_, STRANDED,
+            "a stranded twin answers its own kind"
+        );
+        assert_eq!(
+            error.path,
+            from.to_string_lossy(),
+            "the stranded error names the source"
+        );
+        assert!(
+            error.msg.starts_with("the file was left as .flea-case-"),
+            "msg names temp leaf: {}",
+            error.msg
+        );
+        assert!(
+            error
+                .msg
+                .ends_with("the drive could not read or write the data"),
+            "msg carries move-back cause: {}",
+            error.msg
+        );
+        let leaf = error
+            .msg
+            .split(" as ")
+            .nth(1)
+            .unwrap()
+            .split(" in ")
+            .next()
+            .unwrap();
         assert!(d.path().join(leaf).is_file(), "the temp holds the file");
     }
     // Sample input: the source reached a second time as alias/a.txt through a directory symlink, so no twin survives the move to temp.
@@ -800,13 +1039,40 @@ mod tests {
         test_fail_twin_forward();
         test_fail_twin_back();
         let error = rename_path(&from, &to).expect_err("a failed forward step strands the file");
-        assert_eq!(error.where_, STRANDED, "a stranded twin answers its own kind");
-        assert_eq!(error.path, from.to_string_lossy(), "the stranded error names the source");
-        assert!(error.msg.starts_with("the file was left as .flea-case-"), "msg names temp leaf: {}", error.msg);
-        assert!(error.msg.ends_with("the drive could not read or write the data"), "msg carries move-back cause: {}", error.msg);
-        let leaf = error.msg.split(" as ").nth(1).unwrap().split(" in ").next().unwrap();
+        assert_eq!(
+            error.where_, STRANDED,
+            "a stranded twin answers its own kind"
+        );
+        assert_eq!(
+            error.path,
+            from.to_string_lossy(),
+            "the stranded error names the source"
+        );
+        assert!(
+            error.msg.starts_with("the file was left as .flea-case-"),
+            "msg names temp leaf: {}",
+            error.msg
+        );
+        assert!(
+            error
+                .msg
+                .ends_with("the drive could not read or write the data"),
+            "msg carries move-back cause: {}",
+            error.msg
+        );
+        let leaf = error
+            .msg
+            .split(" as ")
+            .nth(1)
+            .unwrap()
+            .split(" in ")
+            .next()
+            .unwrap();
         assert!(d.path().join(leaf).is_file(), "the temp holds the file");
-        assert!(to.symlink_metadata().is_err(), "the alias names nothing once the source moved, so the forward arm ran");
+        assert!(
+            to.symlink_metadata().is_err(),
+            "the alias names nothing once the source moved, so the forward arm ran"
+        );
     }
     // The FUSE arm reads the real mountinfo, so a unit test drives only the WebDAV arm; live mount batteries drive the other.
     #[test]
@@ -816,7 +1082,13 @@ mod tests {
             Path::new("/run/user/1000/gvfs/dav:host=x,ssl=true/f"),
             &io::Error::from_raw_os_error(EIO)
         ));
-        assert!(!needs_copy_fallback(d.path(), &io::Error::from_raw_os_error(EIO)));
-        assert!(!needs_copy_fallback(d.path(), &io::Error::from_raw_os_error(EEXIST)));
+        assert!(!needs_copy_fallback(
+            d.path(),
+            &io::Error::from_raw_os_error(EIO)
+        ));
+        assert!(!needs_copy_fallback(
+            d.path(),
+            &io::Error::from_raw_os_error(EEXIST)
+        ));
     }
 }

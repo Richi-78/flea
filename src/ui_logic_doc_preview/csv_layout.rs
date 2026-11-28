@@ -25,7 +25,11 @@ pub fn fit(widths: &[f64], heads: &[f64], rights: &[bool], gap: f64, avail: f64)
     let mut c = 0;
     while c < n && x < avail {
         let w = if c == 0 { first } else { widths[c] };
-        out.push(Slot { x, w: w.min(avail - x), right: rights[c] });
+        out.push(Slot {
+            x,
+            w: w.min(avail - x),
+            right: rights[c],
+        });
         x += w + gap;
         c += 1;
     }
@@ -38,7 +42,11 @@ pub fn grid(widths: &[f64], rights: &[bool], number_width: f64, pad: f64) -> Vec
     let mut x = number_width;
     for (c, width) in widths.iter().enumerate() {
         let w = width + 2.0 * pad;
-        out.push(Slot { x, w, right: rights[c] });
+        out.push(Slot {
+            x,
+            w,
+            right: rights[c],
+        });
         x += w;
     }
     out

@@ -108,7 +108,11 @@ fn fail_restore() -> bool {
 
 // Metadata::created carries birth time where the filesystem keeps one, and fails where it does not.
 pub(crate) fn born_of(meta: &Metadata) -> Option<(u64, u32)> {
-    meta.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok().map(|d| (d.as_secs(), d.subsec_nanos()))
+    meta.created()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| (d.as_secs(), d.subsec_nanos()))
 }
 
 #[cfg(test)]
@@ -148,23 +152,45 @@ fn check_shape(before: &Metadata) -> Result<(), &'static str> {
 
 // Sample input: items [("/a.txt", "600"), ("/b dir/c.txt", "644")]. One Entry holds every change for one undo.
 // Every path is an absolute file or folder, never a link; a short failure rolls back what changed, newest first.
-pub fn apply_many(items: &[(PathBuf, String)]) -> Result<Vec<crate::backend::undo::Step>, BatchError> {
+pub fn apply_many(
+    items: &[(PathBuf, String)],
+) -> Result<Vec<crate::backend::undo::Step>, BatchError> {
     if items.is_empty() {
-        return Err(BatchError { msg: "Permissions needs at least one selected item.".into(), applied: Vec::new() });
+        return Err(BatchError {
+            msg: "Permissions needs at least one selected item.".into(),
+            applied: Vec::new(),
+        });
     }
     let uid = unsafe { geteuid() };
     let mut checked: Vec<(PathBuf, Target)> = Vec::with_capacity(items.len());
     for (path, text) in items {
-        let requested = Target::parse(text).map_err(|e| BatchError { msg: e, applied: Vec::new() })?;
+        let requested = Target::parse(text).map_err(|e| BatchError {
+            msg: e,
+            applied: Vec::new(),
+        })?;
         if !path.is_absolute() {
-            return Err(BatchError { msg: "Permissions requires an absolute path and request identity.".into(), applied: Vec::new() });
+            return Err(BatchError {
+                msg: "Permissions requires an absolute path and request identity.".into(),
+                applied: Vec::new(),
+            });
         }
-        let before = path.symlink_metadata()
-            .map_err(|e| BatchError { msg: format!("Could not inspect permissions: {}.", crate::error::io_message(&e)), applied: Vec::new() })?;
-        check_shape(&before).map_err(|msg| BatchError { msg: msg.into(), applied: Vec::new() })?;
+        let before = path.symlink_metadata().map_err(|e| BatchError {
+            msg: format!(
+                "Could not inspect permissions: {}.",
+                crate::error::io_message(&e)
+            ),
+            applied: Vec::new(),
+        })?;
+        check_shape(&before).map_err(|msg| BatchError {
+            msg: msg.into(),
+            applied: Vec::new(),
+        })?;
         let why = reason(&before, uid);
         if !why.is_empty() {
-            return Err(BatchError { msg: why, applied: Vec::new() });
+            return Err(BatchError {
+                msg: why,
+                applied: Vec::new(),
+            });
         }
         checked.push((path.clone(), requested));
     }
@@ -172,36 +198,77 @@ pub fn apply_many(items: &[(PathBuf, String)]) -> Result<Vec<crate::backend::und
     for (index, (path, requested)) in checked.iter().enumerate() {
         let outcome: Result<crate::backend::undo::Step, String> = (|| {
             if fail_at(index) {
-                return Err(format!("Could not inspect permissions: {}.",
-                    crate::error::io_message(&std::io::Error::from(std::io::ErrorKind::NotFound))));
+                return Err(format!(
+                    "Could not inspect permissions: {}.",
+                    crate::error::io_message(&std::io::Error::from(std::io::ErrorKind::NotFound))
+                ));
             }
-            let before = path.symlink_metadata()
-                .map_err(|e| format!("Could not inspect permissions: {}.", crate::error::io_message(&e)))?;
+            let before = path.symlink_metadata().map_err(|e| {
+                format!(
+                    "Could not inspect permissions: {}.",
+                    crate::error::io_message(&e)
+                )
+            })?;
             check_shape(&before).map_err(str::to_string)?;
             let (dev, ino, before_bits) = (before.dev(), before.ino(), before.mode() & 0o777);
             let (born, generation) = (born_of(&before), super::filegen::of_path(path));
             let target = requested.resolve(before_bits);
             chmod_pinned(path, dev, ino, (born, generation), before_bits, target)
                 .map_err(|e| format!("Could not change mode: {}.", e))?;
-            Ok(crate::backend::undo::Step::Mode { path: path.clone(), before: before_bits, after: target, dev, ino, born, generation })
+            Ok(crate::backend::undo::Step::Mode {
+                path: path.clone(),
+                before: before_bits,
+                after: target,
+                dev,
+                ino,
+                born,
+                generation,
+            })
         })();
         match outcome {
             Ok(step) => steps.push(step),
             Err(failure) => {
                 let mut stuck = Vec::new();
                 for step in steps.iter().rev() {
-                    if let crate::backend::undo::Step::Mode { path, before, after, dev, ino, born, generation } = step {
-                        if fail_restore() || crate::backend::undo::restore_mode(path, *dev, *ino, (*born, *generation), *after, *before).is_err() {
+                    if let crate::backend::undo::Step::Mode {
+                        path,
+                        before,
+                        after,
+                        dev,
+                        ino,
+                        born,
+                        generation,
+                    } = step
+                    {
+                        if fail_restore()
+                            || crate::backend::undo::restore_mode(
+                                path,
+                                *dev,
+                                *ino,
+                                (*born, *generation),
+                                *after,
+                                *before,
+                            )
+                            .is_err()
+                        {
                             stuck.push(step.clone());
                         }
                     }
                 }
                 stuck.reverse();
                 if stuck.is_empty() {
-                    return Err(BatchError { msg: format!("{} No change was applied.", failure), applied: Vec::new() });
+                    return Err(BatchError {
+                        msg: format!("{} No change was applied.", failure),
+                        applied: Vec::new(),
+                    });
                 }
                 return Err(BatchError {
-                    msg: format!("{} {} of {} items were changed; undo restores them.", failure, stuck.len(), items.len()),
+                    msg: format!(
+                        "{} {} of {} items were changed; undo restores them.",
+                        failure,
+                        stuck.len(),
+                        items.len()
+                    ),
                     applied: stuck,
                 });
             }
@@ -212,7 +279,10 @@ pub fn apply_many(items: &[(PathBuf, String)]) -> Result<Vec<crate::backend::und
 
 // A fixed-mask filesystem answers success and keeps its mode; the held descriptor's mode is read so a swapped path is not.
 fn verify_applied_fd(file: &File, path: &Path, requested: u32) -> Result<(), String> {
-    let after = file.metadata().map(|m| m.mode() & 0o777).map_err(|e| crate::error::io_message(&e))?;
+    let after = file
+        .metadata()
+        .map(|m| m.mode() & 0o777)
+        .map_err(|e| crate::error::io_message(&e))?;
     if after == requested & 0o777 {
         return Ok(());
     }
@@ -221,7 +291,9 @@ fn verify_applied_fd(file: &File, path: &Path, requested: u32) -> Result<(), Str
 
 // The filesystem name comes from the path, which names the drive and never the verified object.
 fn refusal_for(path: &Path) -> String {
-    let fs = crate::backend::fsinfo::read(path).map(|info| info.name).unwrap_or_default();
+    let fs = crate::backend::fsinfo::read(path)
+        .map(|info| info.name)
+        .unwrap_or_default();
     if fs.is_empty() {
         return "This drive ignores permission changes, so nothing was changed.".into();
     }
@@ -229,17 +301,41 @@ fn refusal_for(path: &Path) -> String {
 }
 
 // The held O_PATH descriptor is identity-checked and changed by fchmodat2, never by pathname.
-pub(crate) fn chmod_pinned(path: &Path, dev: u64, ino: u64, birth: super::filegen::Birth, expected: u32, target: u32) -> Result<(), String> {
-    let current = path.symlink_metadata().map_err(|e| crate::error::io_message(&e))?;
+pub(crate) fn chmod_pinned(
+    path: &Path,
+    dev: u64,
+    ino: u64,
+    birth: super::filegen::Birth,
+    expected: u32,
+    target: u32,
+) -> Result<(), String> {
+    let current = path
+        .symlink_metadata()
+        .map_err(|e| crate::error::io_message(&e))?;
     if current.file_type().is_symlink() {
         return Err("Permissions takes one item, not a link.".into());
     }
-    same_identity(&current, super::filegen::of_path(path), (dev, ino), birth, expected)?;
+    same_identity(
+        &current,
+        super::filegen::of_path(path),
+        (dev, ino),
+        birth,
+        expected,
+    )?;
     swap_hook(path);
-    let file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_PATH)
-        .open(path).map_err(|e| crate::error::io_message(&e))?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(O_NOFOLLOW | O_PATH)
+        .open(path)
+        .map_err(|e| crate::error::io_message(&e))?;
     let meta = file.metadata().map_err(|e| crate::error::io_message(&e))?;
-    same_identity(&meta, super::filegen::of_fd(&file), (dev, ino), birth, expected)?;
+    same_identity(
+        &meta,
+        super::filegen::of_fd(&file),
+        (dev, ino),
+        birth,
+        expected,
+    )?;
     fchmod_fd(&file, target)?;
     // tests/fs-matrix.sh c_perms on vfat pins this readback with "refused mode stays put" after a successful no-op chmod.
     verify_applied_fd(&file, path, target)?;
@@ -247,7 +343,13 @@ pub(crate) fn chmod_pinned(path: &Path, dev: u64, ino: u64, birth: super::filege
 }
 
 // Same device, inode, mode, birth and inode generation (`now`, read from the same object as `meta`) the caller saw; a replaced file keeps its current mode.
-fn same_identity(meta: &Metadata, now: Option<u64>, (dev, ino): (u64, u64), (born, generation): super::filegen::Birth, expected: u32) -> Result<(), String> {
+fn same_identity(
+    meta: &Metadata,
+    now: Option<u64>,
+    (dev, ino): (u64, u64),
+    (born, generation): super::filegen::Birth,
+    expected: u32,
+) -> Result<(), String> {
     if meta.dev() != dev || meta.ino() != ino {
         return Err("the item was replaced, so its mode was left in place.".into());
     }
@@ -264,7 +366,16 @@ fn same_identity(meta: &Metadata, now: Option<u64>, (dev, ino): (u64, u64), (bor
 
 // One empty-path fchmodat2 through a held O_PATH fd, so the mode lands on the reviewed object.
 fn fchmod_fd(file: &File, target: u32) -> Result<(), String> {
-    if unsafe { syscall(SYS_FCHMODAT2, file.as_raw_fd(), c"".as_ptr(), target, AT_EMPTY_PATH) } != 0 {
+    if unsafe {
+        syscall(
+            SYS_FCHMODAT2,
+            file.as_raw_fd(),
+            c"".as_ptr(),
+            target,
+            AT_EMPTY_PATH,
+        )
+    } != 0
+    {
         return Err(crate::error::io_message(&std::io::Error::last_os_error()));
     }
     Ok(())
@@ -276,11 +387,19 @@ impl Permissions {
         let id = field_usize(line, "id").unwrap_or(0);
         let op = field_str(line, "op").unwrap_or_default();
         let result = match op.as_str() {
-            "inspect" => self.inspect(id, &flea::bytename::view(&field_str(line, "path").unwrap_or_default())),
-            "apply" => self.apply(id, &field_str(line, "mode").unwrap_or_default()).map(|(reply, step)| {
-                journal.push(crate::backend::undo::Entry { op: "permissions".to_string(), steps: vec![step] });
-                reply
-            }),
+            "inspect" => self.inspect(
+                id,
+                &flea::bytename::view(&field_str(line, "path").unwrap_or_default()),
+            ),
+            "apply" => self
+                .apply(id, &field_str(line, "mode").unwrap_or_default())
+                .map(|(reply, step)| {
+                    journal.push(crate::backend::undo::Entry {
+                        op: "permissions".to_string(),
+                        steps: vec![step],
+                    });
+                    reply
+                }),
             "close" => {
                 if self.held.as_ref().map(|h| h.id) == Some(id) {
                     self.held = None;
@@ -307,9 +426,12 @@ impl Permissions {
         if id == 0 || !path.is_absolute() {
             return Err("Permissions requires an absolute path and request identity.".into());
         }
-        let before = path
-            .symlink_metadata()
-            .map_err(|e| format!("Could not inspect permissions: {}.", crate::error::io_message(&e)))?;
+        let before = path.symlink_metadata().map_err(|e| {
+            format!(
+                "Could not inspect permissions: {}.",
+                crate::error::io_message(&e)
+            )
+        })?;
         if !(before.is_file() || before.is_dir()) {
             return Err("Permissions takes one item, not a link.".into());
         }
@@ -317,7 +439,12 @@ impl Permissions {
             .read(true)
             .custom_flags(O_NOFOLLOW | O_PATH)
             .open(path)
-            .map_err(|e| format!("Could not open selected item for permissions: {}.", crate::error::io_message(&e)))?;
+            .map_err(|e| {
+                format!(
+                    "Could not open selected item for permissions: {}.",
+                    crate::error::io_message(&e)
+                )
+            })?;
         let meta = file.metadata().map_err(|e| crate::error::io_message(&e))?;
         if meta.dev() != before.dev() || meta.ino() != before.ino() {
             return Err("Selected item changed; reopen Permissions.".into());
@@ -352,7 +479,10 @@ impl Permissions {
             .as_ref()
             .filter(|h| h.id == id)
             .ok_or("Selected item changed; reopen Permissions.")?;
-        let meta = held.file.metadata().map_err(|e| crate::error::io_message(&e))?;
+        let meta = held
+            .file
+            .metadata()
+            .map_err(|e| crate::error::io_message(&e))?;
         let current = held
             .path
             .symlink_metadata()
@@ -378,30 +508,58 @@ impl Permissions {
             .map_err(|e| format!("Could not change mode: {e}. No change was applied."))?;
         // The syscall answers success on a fixed-mask filesystem too, so a mismatch refuses here.
         if let Err(refusal) = verify_applied_fd(&held.file, &held.path, requested) {
-            return Err(format!("Could not change mode: {refusal} No change was applied."));
+            return Err(format!(
+                "Could not change mode: {refusal} No change was applied."
+            ));
         }
-        let step = crate::backend::undo::Step::Mode { path: held.path.clone(), before: meta.mode() & 0o777, after: requested, dev: held.dev, ino: held.ino,
-            born: born_of(&meta), generation: super::filegen::of_fd(&held.file) };
-        Ok((format!(r#"{{"t":"permissions","id":{},"op":"apply","ok":true,"mode":"{:04o}"}}"#, id, requested), step))
+        let step = crate::backend::undo::Step::Mode {
+            path: held.path.clone(),
+            before: meta.mode() & 0o777,
+            after: requested,
+            dev: held.dev,
+            ino: held.ino,
+            born: born_of(&meta),
+            generation: super::filegen::of_fd(&held.file),
+        };
+        Ok((
+            format!(
+                r#"{{"t":"permissions","id":{},"op":"apply","ok":true,"mode":"{:04o}"}}"#,
+                id, requested
+            ),
+            step,
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::backend::testdir::TestDir;
     use std::fs::Permissions as Mode;
     use std::os::unix::fs::PermissionsExt;
-    use crate::backend::testdir::TestDir;
     #[test]
     fn a_mode_the_filesystem_ignored_is_refused_with_the_filesystem_named() {
         let d = TestDir::new("permissions-verify");
         let path = d.file("item", "a");
         std::fs::set_permissions(&path, Mode::from_mode(0o644)).unwrap();
-        let file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_PATH).open(&path).unwrap();
-        assert!(verify_applied_fd(&file, &path, 0o644).is_ok(), "a mode that landed verifies");
-        let err = verify_applied_fd(&file, &path, 0o600).expect_err("a mode that never landed must refuse");
-        assert!(err.contains("ignores permission changes"), "the refusal names the cause: {err}");
-        let fs = crate::backend::fsinfo::read(&path).map(|i| i.name).unwrap_or_default();
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW | O_PATH)
+            .open(&path)
+            .unwrap();
+        assert!(
+            verify_applied_fd(&file, &path, 0o644).is_ok(),
+            "a mode that landed verifies"
+        );
+        let err = verify_applied_fd(&file, &path, 0o600)
+            .expect_err("a mode that never landed must refuse");
+        assert!(
+            err.contains("ignores permission changes"),
+            "the refusal names the cause: {err}"
+        );
+        let fs = crate::backend::fsinfo::read(&path)
+            .map(|i| i.name)
+            .unwrap_or_default();
         assert!(!fs.is_empty(), "the fixture sits on a named filesystem");
         assert!(err.contains(&fs), "the refusal names the filesystem: {err}");
     }
@@ -413,27 +571,50 @@ mod tests {
         let other = d.file("other", "b");
         std::fs::set_permissions(&held_path, Mode::from_mode(0o600)).unwrap();
         std::fs::set_permissions(&other, Mode::from_mode(0o644)).unwrap();
-        let file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_PATH).open(&held_path).unwrap();
-        assert!(verify_applied_fd(&file, &other, 0o600).is_ok(), "the descriptor's mode verifies against another path's name");
-        let other_file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_PATH).open(&other).unwrap();
-        assert!(verify_applied_fd(&other_file, &other, 0o600).is_err(), "the other file's own descriptor sees its mode and refuses");
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW | O_PATH)
+            .open(&held_path)
+            .unwrap();
+        assert!(
+            verify_applied_fd(&file, &other, 0o600).is_ok(),
+            "the descriptor's mode verifies against another path's name"
+        );
+        let other_file = OpenOptions::new()
+            .read(true)
+            .custom_flags(O_NOFOLLOW | O_PATH)
+            .open(&other)
+            .unwrap();
+        assert!(
+            verify_applied_fd(&other_file, &other, 0o600).is_err(),
+            "the other file's own descriptor sees its mode and refuses"
+        );
     }
     #[test]
     fn inspect_failures_report_plain_causes() {
         let d = TestDir::new("permissions-plain-error");
         let mut permissions = Permissions::default();
-        let missing = permissions.handle(&format!(
-            r#"{{"c":"permissions","op":"inspect","id":1,"path":"{}"}}"#,
-            escape(&d.join("missing").to_string_lossy())
-        ), &mut crate::backend::undo::Journal::new());
-        assert_eq!(field_str(&missing, "error").unwrap(), "Could not inspect permissions: item not found.");
+        let missing = permissions.handle(
+            &format!(
+                r#"{{"c":"permissions","op":"inspect","id":1,"path":"{}"}}"#,
+                escape(&d.join("missing").to_string_lossy())
+            ),
+            &mut crate::backend::undo::Journal::new(),
+        );
+        assert_eq!(
+            field_str(&missing, "error").unwrap(),
+            "Could not inspect permissions: item not found."
+        );
         let parent = d.dir("locked");
         let path = d.file("locked/file", "retained contents");
         d.assert_contains(&parent);
         std::fs::set_permissions(&parent, Mode::from_mode(0o0)).unwrap();
         let refused = permissions.inspect(2, &path);
         std::fs::set_permissions(&parent, Mode::from_mode(0o700)).unwrap();
-        assert_eq!(refused.unwrap_err(), "Could not inspect permissions: permission denied.");
+        assert_eq!(
+            refused.unwrap_err(),
+            "Could not inspect permissions: permission denied."
+        );
         assert_eq!(std::fs::read(path).unwrap(), b"retained contents");
         assert!(permissions.held.is_none());
     }
@@ -518,13 +699,27 @@ mod tests {
         std::fs::remove_file(&item).unwrap();
         std::os::unix::fs::symlink(&victim, &item).unwrap();
         let refused = chmod_pinned(&item, dev, ino, (born, None), 0o644, 0o600);
-        assert!(refused.is_err(), "a path swapped for a link is refused, got {:?}", refused);
-        assert!(item.symlink_metadata().unwrap().file_type().is_symlink(), "the swap is still a link");
-        assert_eq!(victim.metadata().unwrap().mode() & 0o777, 0o640, "the swap target keeps its mode");
+        assert!(
+            refused.is_err(),
+            "a path swapped for a link is refused, got {:?}",
+            refused
+        );
+        assert!(
+            item.symlink_metadata().unwrap().file_type().is_symlink(),
+            "the swap is still a link"
+        );
+        assert_eq!(
+            victim.metadata().unwrap().mode() & 0o777,
+            0o640,
+            "the swap target keeps its mode"
+        );
     }
     // The seam swaps the path after the lstat checks, so the open and its rechecks face the new file.
     fn swap_to_same_mode_file(path: &Path) {
-        let bits = path.symlink_metadata().map(|m| m.mode() & 0o777).unwrap_or(0o644);
+        let bits = path
+            .symlink_metadata()
+            .map(|m| m.mode() & 0o777)
+            .unwrap_or(0o644);
         std::fs::remove_file(path).unwrap();
         std::fs::write(path, "replacement").unwrap();
         std::fs::set_permissions(path, Mode::from_mode(bits)).unwrap();
@@ -549,8 +744,16 @@ mod tests {
         let refused = chmod_pinned(&item, dev, ino, (born, None), 0o644, 0o600);
         test_swap_hook(None);
         drop(held);
-        assert!(refused.is_err(), "a file swapped after the checks is refused, got {:?}", refused);
-        assert_eq!(item.metadata().unwrap().mode() & 0o777, 0o644, "the replacement keeps its mode");
+        assert!(
+            refused.is_err(),
+            "a file swapped after the checks is refused, got {:?}",
+            refused
+        );
+        assert_eq!(
+            item.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the replacement keeps its mode"
+        );
     }
     #[test]
     fn a_symlink_swapped_after_the_checks_is_refused_at_open() {
@@ -568,9 +771,20 @@ mod tests {
         let refused = chmod_pinned(&item, dev, ino, (born, None), 0o644, 0o600);
         test_swap_hook(None);
         drop(held);
-        assert!(refused.is_err(), "a link swapped after the checks is refused, got {:?}", refused);
-        assert!(item.symlink_metadata().unwrap().file_type().is_symlink(), "the swap is still a link");
-        assert_eq!(victim.metadata().unwrap().mode() & 0o777, 0o644, "the swap target keeps its mode");
+        assert!(
+            refused.is_err(),
+            "a link swapped after the checks is refused, got {:?}",
+            refused
+        );
+        assert!(
+            item.symlink_metadata().unwrap().file_type().is_symlink(),
+            "the swap is still a link"
+        );
+        assert_eq!(
+            victim.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the swap target keeps its mode"
+        );
     }
     #[test]
     fn a_different_birth_time_is_refused() {
@@ -578,11 +792,29 @@ mod tests {
         let a = d.file("a.txt", "a");
         std::fs::set_permissions(&a, Mode::from_mode(0o644)).unwrap();
         let before = a.symlink_metadata().unwrap();
-        let born = match born_of(&before) { Some(b) => b, None => return };
+        let born = match born_of(&before) {
+            Some(b) => b,
+            None => return,
+        };
         let wrong = (born.0.wrapping_add(1), born.1);
-        let refused = chmod_pinned(&a, before.dev(), before.ino(), (Some(wrong), None), 0o644, 0o600);
-        assert!(refused.is_err(), "a file with another birth time is refused, got {:?}", refused);
-        assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o644, "the mode stays until the identity matches");
+        let refused = chmod_pinned(
+            &a,
+            before.dev(),
+            before.ino(),
+            (Some(wrong), None),
+            0o644,
+            0o600,
+        );
+        assert!(
+            refused.is_err(),
+            "a file with another birth time is refused, got {:?}",
+            refused
+        );
+        assert_eq!(
+            a.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the mode stays until the identity matches"
+        );
     }
     #[test]
     fn apply_many_changes_every_file_and_undoes_once() {
@@ -593,14 +825,25 @@ mod tests {
         for p in [&a, &b, &c] {
             std::fs::set_permissions(p, Mode::from_mode(0o644)).unwrap();
         }
-        let steps = apply_many(&[(a.clone(), "600".to_string()), (b.clone(), "600".to_string()), (c.clone(), "600".to_string())]).expect("three ordinary files");
+        let steps = apply_many(&[
+            (a.clone(), "600".to_string()),
+            (b.clone(), "600".to_string()),
+            (c.clone(), "600".to_string()),
+        ])
+        .expect("three ordinary files");
         assert_eq!(steps.len(), 3);
         for p in [&a, &b, &c] {
             assert_eq!(p.metadata().unwrap().mode() & 0o777, 0o600);
         }
         let mut journal = crate::backend::undo::Journal::new();
-        journal.push(crate::backend::undo::Entry { op: "permissions".to_string(), steps });
-        assert_eq!(journal.undo().expect("one undo restores all three"), "permissions");
+        journal.push(crate::backend::undo::Entry {
+            op: "permissions".to_string(),
+            steps,
+        });
+        assert_eq!(
+            journal.undo().expect("one undo restores all three"),
+            "permissions"
+        );
         for p in [&a, &b, &c] {
             assert_eq!(p.metadata().unwrap().mode() & 0o777, 0o644);
         }
@@ -614,13 +857,31 @@ mod tests {
             std::fs::set_permissions(p, Mode::from_mode(0o644)).unwrap();
         }
         test_fail_at(Some(1));
-        let result = apply_many(&[(a.clone(), "600".to_string()), (b.clone(), "600".to_string())]);
+        let result = apply_many(&[
+            (a.clone(), "600".to_string()),
+            (b.clone(), "600".to_string()),
+        ]);
         test_fail_at(None);
         let err = result.unwrap_err();
-        assert!(err.msg.contains("No change was applied"), "unexpected message: {}", err.msg);
-        assert!(err.applied.is_empty(), "a batch that rolled back whole journals nothing");
-        assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o644, "the first change was rolled back");
-        assert_eq!(b.metadata().unwrap().mode() & 0o777, 0o644, "the failed item was never changed");
+        assert!(
+            err.msg.contains("No change was applied"),
+            "unexpected message: {}",
+            err.msg
+        );
+        assert!(
+            err.applied.is_empty(),
+            "a batch that rolled back whole journals nothing"
+        );
+        assert_eq!(
+            a.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the first change was rolled back"
+        );
+        assert_eq!(
+            b.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the failed item was never changed"
+        );
     }
     #[test]
     fn a_failed_rollback_journals_what_stayed_applied() {
@@ -632,16 +893,39 @@ mod tests {
         }
         test_fail_at(Some(1));
         test_fail_restore(true);
-        let result = apply_many(&[(a.clone(), "600".to_string()), (b.clone(), "600".to_string())]);
+        let result = apply_many(&[
+            (a.clone(), "600".to_string()),
+            (b.clone(), "600".to_string()),
+        ]);
         test_fail_at(None);
         test_fail_restore(false);
         let err = result.unwrap_err();
-        assert!(err.msg.contains("1 of 2 items were changed"), "unexpected message: {}", err.msg);
-        assert_eq!(err.applied.len(), 1, "the step that would not go back stays journalled");
-        assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o600, "the stuck change is still applied");
+        assert!(
+            err.msg.contains("1 of 2 items were changed"),
+            "unexpected message: {}",
+            err.msg
+        );
+        assert_eq!(
+            err.applied.len(),
+            1,
+            "the step that would not go back stays journalled"
+        );
+        assert_eq!(
+            a.metadata().unwrap().mode() & 0o777,
+            0o600,
+            "the stuck change is still applied"
+        );
         let mut journal = crate::backend::undo::Journal::new();
-        journal.push(crate::backend::undo::Entry { op: "permissions".to_string(), steps: err.applied });
-        assert_eq!(journal.undo().expect("one undo restores what stayed applied"), "permissions");
+        journal.push(crate::backend::undo::Entry {
+            op: "permissions".to_string(),
+            steps: err.applied,
+        });
+        assert_eq!(
+            journal
+                .undo()
+                .expect("one undo restores what stayed applied"),
+            "permissions"
+        );
         assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o644);
     }
     #[test]
@@ -655,11 +939,19 @@ mod tests {
         d.replace_file(&a, "new secret");
         std::fs::set_permissions(&a, Mode::from_mode(0o600)).unwrap();
         let mut journal = crate::backend::undo::Journal::new();
-        journal.push(crate::backend::undo::Entry { op: "permissions".to_string(), steps });
-        let err = journal.undo().expect_err("a replaced file keeps nothing to restore to");
+        journal.push(crate::backend::undo::Entry {
+            op: "permissions".to_string(),
+            steps,
+        });
+        let err = journal
+            .undo()
+            .expect_err("a replaced file keeps nothing to restore to");
         assert!(err.msg.contains("left in place"), "{}", err.msg);
-        assert_eq!(std::fs::metadata(&a).unwrap().mode() & 0o777, 0o600,
-            "undo widened a file it never changed");
+        assert_eq!(
+            std::fs::metadata(&a).unwrap().mode() & 0o777,
+            0o600,
+            "undo widened a file it never changed"
+        );
     }
     #[test]
     fn undo_refuses_a_mode_with_special_bits_added_since() {
@@ -670,10 +962,19 @@ mod tests {
         assert_eq!(a.metadata().unwrap().mode() & 0o777, 0o600);
         std::fs::set_permissions(&a, Mode::from_mode(0o4600)).unwrap();
         let mut journal = crate::backend::undo::Journal::new();
-        journal.push(crate::backend::undo::Entry { op: "permissions".to_string(), steps });
-        let err = journal.undo().expect_err("a setuid added since keeps nothing to restore to");
+        journal.push(crate::backend::undo::Entry {
+            op: "permissions".to_string(),
+            steps,
+        });
+        let err = journal
+            .undo()
+            .expect_err("a setuid added since keeps nothing to restore to");
         assert!(err.msg.contains("left in place"), "{}", err.msg);
-        assert_eq!(std::fs::metadata(&a).unwrap().mode() & 0o7777, 0o4600, "undo cleared a setuid it never set");
+        assert_eq!(
+            std::fs::metadata(&a).unwrap().mode() & 0o7777,
+            0o4600,
+            "undo cleared a setuid it never set"
+        );
     }
     #[test]
     fn undo_restores_the_rest_when_one_of_several_was_replaced() {
@@ -683,17 +984,33 @@ mod tests {
         for p in [&a, &b] {
             std::fs::set_permissions(p, Mode::from_mode(0o644)).unwrap();
         }
-        let steps = apply_many(&[(a.clone(), "600".to_string()), (b.clone(), "600".to_string())])
-            .expect("two ordinary files");
+        let steps = apply_many(&[
+            (a.clone(), "600".to_string()),
+            (b.clone(), "600".to_string()),
+        ])
+        .expect("two ordinary files");
         // The old file stays open across the swap, so the replacement takes another inode on any filesystem.
         d.replace_file(&a, "replacement");
         std::fs::set_permissions(&a, Mode::from_mode(0o600)).unwrap();
         let mut journal = crate::backend::undo::Journal::new();
-        journal.push(crate::backend::undo::Entry { op: "permissions".to_string(), steps });
-        let err = journal.undo().expect_err("one replaced path is skipped with a note");
+        journal.push(crate::backend::undo::Entry {
+            op: "permissions".to_string(),
+            steps,
+        });
+        let err = journal
+            .undo()
+            .expect_err("one replaced path is skipped with a note");
         assert!(err.msg.contains("left in place"), "{}", err.msg);
-        assert_eq!(std::fs::metadata(&a).unwrap().mode() & 0o777, 0o600, "the replacement keeps its mode");
-        assert_eq!(b.metadata().unwrap().mode() & 0o777, 0o644, "the untouched file still restores");
+        assert_eq!(
+            std::fs::metadata(&a).unwrap().mode() & 0o777,
+            0o600,
+            "the replacement keeps its mode"
+        );
+        assert_eq!(
+            b.metadata().unwrap().mode() & 0o777,
+            0o644,
+            "the untouched file still restores"
+        );
     }
 }
 

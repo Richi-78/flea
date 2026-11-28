@@ -31,7 +31,10 @@ pub struct Refusal {
 // A refusal no caller reads by kind is the generic one.
 impl From<String> for Refusal {
     fn from(text: String) -> Refusal {
-        Refusal { text, status: REFUSED }
+        Refusal {
+            text,
+            status: REFUSED,
+        }
     }
 }
 
@@ -58,9 +61,17 @@ pub fn release() -> i32 {
 }
 
 // Each half stands on its own, so a failure in one still leaves the others' lines on screen.
-fn report(mime: Result<String, Refusal>, reveal: Result<String, String>, keys: Result<String, String>) -> i32 {
+fn report(
+    mime: Result<String, Refusal>,
+    reveal: Result<String, String>,
+    keys: Result<String, String>,
+) -> i32 {
     let mut status = 0;
-    for half in [mime, reveal.map_err(Refusal::from), keys.map_err(Refusal::from)] {
+    for half in [
+        mime,
+        reveal.map_err(Refusal::from),
+        keys.map_err(Refusal::from),
+    ] {
         match half {
             Ok(line) => println!("{}", line),
             Err(refusal) => {
@@ -105,16 +116,32 @@ fn release_mime() -> Result<String, Refusal> {
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(format!("{}: nothing to undo, {} does not exist", MIME, path.display()));
+            return Ok(format!(
+                "{}: nothing to undo, {} does not exist",
+                MIME,
+                path.display()
+            ));
         }
-        Err(e) => return Err(format!("{} could not be read: {}", path.display(), io_message(&e)).into()),
+        Err(e) => {
+            return Err(format!("{} could not be read: {}", path.display(), io_message(&e)).into())
+        }
     };
     let Some(without) = drop_default(&text, MIME, DESKTOP_ID) else {
-        return Ok(format!("{}: nothing to undo, {} does not name {}", MIME, path.display(), DESKTOP_ID));
+        return Ok(format!(
+            "{}: nothing to undo, {} does not name {}",
+            MIME,
+            path.display(),
+            DESKTOP_ID
+        ));
     };
     replace_file(&path, &without)?;
     let now = query_default()?;
-    Ok(format!("{}: now {}, Flea's line removed from {}", MIME, handler_name(&now), path.display()))
+    Ok(format!(
+        "{}: now {}, Flea's line removed from {}",
+        MIME,
+        handler_name(&now),
+        path.display()
+    ))
 }
 
 // D-Bus keeps the FIRST registration for a name it reads, and it reads the data home before every
@@ -123,7 +150,10 @@ fn claim_service() -> Result<String, String> {
     let path = service_path()?;
     // No packaged registration is nothing to put in front, the picker step's shape of precondition rather than a failure.
     let Some(packaged) = data_file(PACKAGED_SERVICE) else {
-        return Ok(format!("{}: skipped, {} is not installed in any data folder", BUS_NAME, PACKAGED_SERVICE));
+        return Ok(format!(
+            "{}: skipped, {} is not installed in any data folder",
+            BUS_NAME, PACKAGED_SERVICE
+        ));
     };
     let want = service_text(&packaged_exec(&packaged)?);
     match fs::read_to_string(&path) {
@@ -156,30 +186,69 @@ fn release_service() -> Result<String, String> {
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(format!("{}: nothing to undo, {} does not exist", BUS_NAME, path.display()));
+            return Ok(format!(
+                "{}: nothing to undo, {} does not exist",
+                BUS_NAME,
+                path.display()
+            ));
         }
-        Err(e) => return Err(format!("{} could not be read: {}", path.display(), io_message(&e))),
+        Err(e) => {
+            return Err(format!(
+                "{} could not be read: {}",
+                path.display(),
+                io_message(&e)
+            ))
+        }
     };
     if !text.starts_with(MARK) {
-        return Ok(format!("{}: nothing to undo, Flea did not write {}", BUS_NAME, path.display()));
+        return Ok(format!(
+            "{}: nothing to undo, Flea did not write {}",
+            BUS_NAME,
+            path.display()
+        ));
     }
-    fs::remove_file(&path).map_err(|e| format!("{} could not be removed: {}", path.display(), io_message(&e)))?;
+    fs::remove_file(&path).map_err(|e| {
+        format!(
+            "{} could not be removed: {}",
+            path.display(),
+            io_message(&e)
+        )
+    })?;
     // Only the two directories the claim itself may have created: remove_dir refuses a directory
     // that still holds anything, so another application's service file keeps both of them.
     let dir = service_dir()?;
-    let pruned = fs::remove_dir(&dir).is_ok() && dir.parent().is_some_and(|up| fs::remove_dir(up).is_ok());
+    let pruned =
+        fs::remove_dir(&dir).is_ok() && dir.parent().is_some_and(|up| fs::remove_dir(up).is_ok());
     if pruned {
-        return Ok(format!("{}: Flea's registration and the folders it created removed from {}", BUS_NAME, path.display()));
+        return Ok(format!(
+            "{}: Flea's registration and the folders it created removed from {}",
+            BUS_NAME,
+            path.display()
+        ));
     }
-    Ok(format!("{}: Flea's registration removed from {}", BUS_NAME, path.display()))
+    Ok(format!(
+        "{}: Flea's registration removed from {}",
+        BUS_NAME,
+        path.display()
+    ))
 }
 
 // Whatever the installed registration names, never a path written down here.
 fn packaged_exec(packaged: &Path) -> Result<String, String> {
-    let text = fs::read_to_string(packaged).map_err(|e| format!("{} could not be read: {}", packaged.display(), io_message(&e)))?;
-    exec_line(&text)
-        .map(str::to_string)
-        .ok_or_else(|| format!("{} names no Exec, so there is nothing for {} to run", packaged.display(), BUS_NAME))
+    let text = fs::read_to_string(packaged).map_err(|e| {
+        format!(
+            "{} could not be read: {}",
+            packaged.display(),
+            io_message(&e)
+        )
+    })?;
+    exec_line(&text).map(str::to_string).ok_or_else(|| {
+        format!(
+            "{} names no Exec, so there is nothing for {} to run",
+            packaged.display(),
+            BUS_NAME
+        )
+    })
 }
 
 // The packaged registration, of which only the Exec is copied:
@@ -196,7 +265,10 @@ fn exec_line(text: &str) -> Option<&str> {
 // dbus-broker 37 and dbus-daemon 1.16.2 both take a comment here, measured on this box, and today's
 // bug was a user-level service file nobody could trace, so the first line says who wrote it.
 fn service_text(exec: &str) -> String {
-    format!("{}\n[D-BUS Service]\nName={}\nExec={}\n", MARK, BUS_NAME, exec)
+    format!(
+        "{}\n[D-BUS Service]\nName={}\nExec={}\n",
+        MARK, BUS_NAME, exec
+    )
 }
 
 fn service_dir() -> Result<PathBuf, String> {
@@ -239,12 +311,22 @@ fn xdg_mime(args: &[&str]) -> Result<String, Refusal> {
 }
 
 fn missing_xdg_mime() -> Refusal {
-    Refusal { text: "xdg-mime is not installed. Install xdg-utils.".to_string(), status: EXIT_XDG_MIME }
+    Refusal {
+        text: "xdg-mime is not installed. Install xdg-utils.".to_string(),
+        status: EXIT_XDG_MIME,
+    }
 }
 
 // A signal leaves no status, which reads as -1.
 fn exited(args: &[&str], code: Option<i32>) -> Refusal {
-    Refusal { text: format!("xdg-mime {} could not finish (exit status {})", args.join(" "), code.unwrap_or(-1)), status: EXIT_XDG_MIME }
+    Refusal {
+        text: format!(
+            "xdg-mime {} could not finish (exit status {})",
+            args.join(" "),
+            code.unwrap_or(-1)
+        ),
+        status: EXIT_XDG_MIME,
+    }
 }
 
 fn mimeapps_path() -> Result<PathBuf, String> {
@@ -271,7 +353,10 @@ pub fn drop_default(text: &str, mime: &str, id: &str) -> Option<String> {
         if body.starts_with('[') {
             in_defaults = body == "[Default Applications]";
         } else if in_defaults {
-            if let Some(value) = body.strip_prefix(mime).and_then(|rest| rest.strip_prefix('=')) {
+            if let Some(value) = body
+                .strip_prefix(mime)
+                .and_then(|rest| rest.strip_prefix('='))
+            {
                 // A value is a semicolon list: gio writes a trailing semicolon and xdg-mime writes none.
                 let all: Vec<&str> = value.split(';').filter(|v| !v.is_empty()).collect();
                 let kept: Vec<&str> = all.iter().copied().filter(|v| *v != id).collect();
@@ -308,7 +393,10 @@ mod tests {
     #[test]
     fn a_build_with_no_desktop_entry_exits_with_its_own_status() {
         assert_eq!(claim_from(None), EXIT_UNINSTALLED);
-        assert!(![0, REFUSED, 2, EXIT_XDG_MIME].contains(&EXIT_UNINSTALLED), "usage is 2 and any other refusal is 1");
+        assert!(
+            ![0, REFUSED, 2, EXIT_XDG_MIME].contains(&EXIT_UNINSTALLED),
+            "usage is 2 and any other refusal is 1"
+        );
     }
 
     #[test]
@@ -317,31 +405,60 @@ mod tests {
         assert_eq!(finished.text, "xdg-mime default com.thisisgm.flea.desktop inode/directory could not finish (exit status 3)");
         assert_eq!(finished.status, EXIT_XDG_MIME);
         let missing = missing_xdg_mime();
-        assert_eq!(missing.text, "xdg-mime is not installed. Install xdg-utils.");
+        assert_eq!(
+            missing.text,
+            "xdg-mime is not installed. Install xdg-utils."
+        );
         assert_eq!(missing.status, EXIT_XDG_MIME);
         assert_ne!(EXIT_XDG_MIME, EXIT_UNINSTALLED);
     }
 
     #[test]
     fn the_first_refusal_picks_the_exit_status_and_a_clean_run_exits_zero() {
-        let xdg = || Refusal { text: "xdg-mime".to_string(), status: EXIT_XDG_MIME };
-        assert_eq!(report(Err(xdg()), Ok("a".to_string()), Err("keys".to_string())), EXIT_XDG_MIME);
-        assert_eq!(report(Ok("a".to_string()), Err("reveal".to_string()), Err("keys".to_string())), REFUSED);
-        assert_eq!(report(Ok("a".to_string()), Ok("b".to_string()), Ok("c".to_string())), 0);
+        let xdg = || Refusal {
+            text: "xdg-mime".to_string(),
+            status: EXIT_XDG_MIME,
+        };
+        assert_eq!(
+            report(Err(xdg()), Ok("a".to_string()), Err("keys".to_string())),
+            EXIT_XDG_MIME
+        );
+        assert_eq!(
+            report(
+                Ok("a".to_string()),
+                Err("reveal".to_string()),
+                Err("keys".to_string())
+            ),
+            REFUSED
+        );
+        assert_eq!(
+            report(
+                Ok("a".to_string()),
+                Ok("b".to_string()),
+                Ok("c".to_string())
+            ),
+            0
+        );
     }
 
     #[test]
     fn a_registration_that_cannot_be_read_says_why_in_words() {
         let dir = crate::backend::testdir::TestDir::new("defaultsunreadable");
         let folder = dir.dir("registration.service");
-        assert_eq!(packaged_exec(&folder).unwrap_err(), format!("{} could not be read: item is a folder", folder.display()));
+        assert_eq!(
+            packaged_exec(&folder).unwrap_err(),
+            format!("{} could not be read: item is a folder", folder.display())
+        );
     }
 
     #[test]
     fn the_exec_is_copied_from_the_packaged_registration_and_never_written_down_here() {
         assert_eq!(exec_line(PACKAGED), Some("/usr/lib/flea/flea-filemanager1"));
         // A registration this cannot read an Exec out of is refused rather than guessed at.
-        assert_eq!(exec_line("[D-BUS Service]\nName=org.freedesktop.FileManager1\n"), None);
+        assert_eq!(
+            exec_line("[D-BUS Service]\nName=org.freedesktop.FileManager1\n"),
+            None
+        );
         assert_eq!(exec_line("[D-BUS Service]\nExec=\n"), None);
         assert_eq!(exec_line(""), None);
     }
@@ -366,15 +483,36 @@ mod tests {
 
     #[test]
     fn drop_default_leaves_a_file_that_does_not_name_flea_alone() {
-        assert_eq!(drop_default("[Default Applications]\ninode/directory=thunar.desktop\n", MIME, DESKTOP_ID), None);
-        assert_eq!(drop_default("inode/directory=com.thisisgm.flea.desktop\n", MIME, DESKTOP_ID), None);
+        assert_eq!(
+            drop_default(
+                "[Default Applications]\ninode/directory=thunar.desktop\n",
+                MIME,
+                DESKTOP_ID
+            ),
+            None
+        );
+        assert_eq!(
+            drop_default(
+                "inode/directory=com.thisisgm.flea.desktop\n",
+                MIME,
+                DESKTOP_ID
+            ),
+            None
+        );
         assert_eq!(drop_default("", MIME, DESKTOP_ID), None);
     }
 
     #[test]
     fn drop_default_keeps_the_rest_of_a_list_value() {
         // gio writes a trailing semicolon where xdg-mime writes none; both are one claim.
-        assert_eq!(drop_default("[Default Applications]\ninode/directory=com.thisisgm.flea.desktop;\n", MIME, DESKTOP_ID), Some("[Default Applications]\n".to_string()));
+        assert_eq!(
+            drop_default(
+                "[Default Applications]\ninode/directory=com.thisisgm.flea.desktop;\n",
+                MIME,
+                DESKTOP_ID
+            ),
+            Some("[Default Applications]\n".to_string())
+        );
         assert_eq!(
             drop_default("[Default Applications]\ninode/directory=com.thisisgm.flea.desktop;thunar.desktop;\n", MIME, DESKTOP_ID),
             Some("[Default Applications]\ninode/directory=thunar.desktop\n".to_string())
@@ -384,6 +522,9 @@ mod tests {
     #[test]
     fn drop_default_keeps_a_last_line_with_no_newline_intact() {
         let out = drop_default("[Default Applications]\ninode/directory=com.thisisgm.flea.desktop\nimage/png=imv.desktop", MIME, DESKTOP_ID);
-        assert_eq!(out, Some("[Default Applications]\nimage/png=imv.desktop".to_string()));
+        assert_eq!(
+            out,
+            Some("[Default Applications]\nimage/png=imv.desktop".to_string())
+        );
     }
 }

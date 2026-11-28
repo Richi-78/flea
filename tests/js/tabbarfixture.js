@@ -80,7 +80,8 @@ function pair(path) {
 
 // The shipped exit and stream-finished hooks run as written; skip names one hook to leave out for a control.
 function geometry(skip) {
-    var root = { token: "", queryToken: "", queryDrained: true, rect: null, strip: null }
+    // The hooks belong to the Hyprland geometry path; the fixture runs that path without a session.
+    var root = { token: "", queryToken: "", queryDrained: true, rect: null, strip: null, available: true }
     var query = { running: false }
     var queued = []
     var later = { callLater: function (fn) { queued.push(fn) } }

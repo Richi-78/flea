@@ -1,25 +1,25 @@
 // Archive and conversion request dispatch, response builders, and focused protocol tests.
-use crate::backend::archive::Formats;
-use crate::backend::archiveops;
-use flea::bytename::ExactText as _;
-#[cfg(test)]
-use crate::backend::archiveops::{compress, convert_one, extract};
-use crate::backend::convert;
-use crate::backend::opsreq::{op_err, transferprogress_line};
-#[cfg(test)]
-use crate::backend::opsreq::OpMsg;
-use crate::error::io_message;
-use crate::json::escape;
-use std::path::PathBuf;
-use crate::backend::opsdispatch::Ops;
-use crate::backend::proto::error_line;
-use std::io::Write;
-use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
-use std::thread;
 use super::menu_actions::{validate_sources, Selected};
 use super::opsdispatch::menu_sources;
 use super::opsdispatch::pending_busy_for;
+use crate::backend::archive::Formats;
+use crate::backend::archiveops;
+#[cfg(test)]
+use crate::backend::archiveops::{compress, convert_one, extract};
+use crate::backend::convert;
+use crate::backend::opsdispatch::Ops;
+#[cfg(test)]
+use crate::backend::opsreq::OpMsg;
+use crate::backend::opsreq::{op_err, transferprogress_line};
+use crate::backend::proto::error_line;
+use crate::error::io_message;
+use crate::json::escape;
+use flea::bytename::ExactText as _;
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+use std::thread;
 
 #[path = "archiveexec.rs"]
 mod execution;
@@ -34,42 +34,94 @@ pub fn archivestarted_line(id: usize) -> String {
 // verified is false only when an extract could not read the archive's own index, so it could not
 // confirm the tool produced what the index named. The operator is told which kind of success it was.
 pub fn archivedone_line(id: usize, ok: bool, verified: bool, err: &str) -> String {
-    format!(r#"{{"t":"archivedone","id":{},"ok":{},"verified":{},"err":"{}"}}"#, id, ok, verified, escape(err))
-}
-
-pub fn convertstarted_line(id: usize, request_id: usize, source: &str) -> String {
-    format!(r#"{{"t":"convertstarted","id":{},"requestId":{},"source":"{}"}}"#, id, request_id, escape(source))
-}
-
-pub fn convertdone_line(id: usize, request_id: usize, source: &str, ok: bool, path: &str, err: &str, collision: bool) -> String {
     format!(
-        r#"{{"t":"convertdone","id":{},"requestId":{},"source":"{}","ok":{},"path":"{}","err":"{}","collision":{}}}"#,
-        id, request_id, escape(source), ok, escape(path), escape(err), collision
+        r#"{{"t":"archivedone","id":{},"ok":{},"verified":{},"err":"{}"}}"#,
+        id,
+        ok,
+        verified,
+        escape(err)
     )
 }
 
-fn check_convert(input: &std::path::Path, dest: &std::path::Path, selection: Option<&[Selected]>) -> Result<bool, String> {
+pub fn convertstarted_line(id: usize, request_id: usize, source: &str) -> String {
+    format!(
+        r#"{{"t":"convertstarted","id":{},"requestId":{},"source":"{}"}}"#,
+        id,
+        request_id,
+        escape(source)
+    )
+}
+
+pub fn convertdone_line(
+    id: usize,
+    request_id: usize,
+    source: &str,
+    ok: bool,
+    path: &str,
+    err: &str,
+    collision: bool,
+) -> String {
+    format!(
+        r#"{{"t":"convertdone","id":{},"requestId":{},"source":"{}","ok":{},"path":"{}","err":"{}","collision":{}}}"#,
+        id,
+        request_id,
+        escape(source),
+        ok,
+        escape(path),
+        escape(err),
+        collision
+    )
+}
+
+fn check_convert(
+    input: &std::path::Path,
+    dest: &std::path::Path,
+    selection: Option<&[Selected]>,
+) -> Result<bool, String> {
     if !input.is_absolute() || !dest.is_absolute() || dest.file_name().is_none() {
         return Err("Conversion requires absolute source and output paths.".into());
     }
     validate_sources(selection, std::slice::from_ref(&input.to_path_buf()))?;
-    input.symlink_metadata().map_err(|error| format!("Could not inspect {}: {}.", input.display(), io_message(&error)))?;
+    input.symlink_metadata().map_err(|error| {
+        format!(
+            "Could not inspect {}: {}.",
+            input.display(),
+            io_message(&error)
+        )
+    })?;
     match dest.symlink_metadata() {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(format!("Could not inspect output {}: {}.", dest.display(), io_message(&error))),
+        Err(error) => Err(format!(
+            "Could not inspect output {}: {}.",
+            dest.display(),
+            io_message(&error)
+        )),
     }
 }
 
 fn collision_message(dest: &std::path::Path) -> String {
-    format!("{} already exists", dest.file_name().unwrap_or_default().to_string_lossy())
+    format!(
+        "{} already exists",
+        dest.file_name().unwrap_or_default().to_string_lossy()
+    )
 }
 
 // Sample output: {"t":"formats","archive":["zip","tar","tar.zst"],"convert":true,"extract":{"archive":true,"sevenZip":false,"zip":true}}
 pub fn formats_line(formats: &Formats, can_convert: bool) -> String {
-    let names: Vec<String> = formats.names().iter().map(|n| format!(r#""{}""#, escape(n))).collect();
-    format!(r#"{{"t":"formats","archive":[{}],"convert":{},"extract":{{"archive":{},"sevenZip":{},"zip":{}}}}}"#,
-        names.join(","), can_convert, formats.offers("tar"), formats.offers("7z"), formats.zip_readable())
+    let names: Vec<String> = formats
+        .names()
+        .iter()
+        .map(|n| format!(r#""{}""#, escape(n)))
+        .collect();
+    format!(
+        r#"{{"t":"formats","archive":[{}],"convert":{},"extract":{{"archive":{},"sevenZip":{},"zip":{}}}}}"#,
+        names.join(","),
+        can_convert,
+        formats.offers("tar"),
+        formats.offers("7z"),
+        formats.zip_readable()
+    )
 }
 
 // The extract gets its own start type so an older client never owns a card it cannot finish.
@@ -87,29 +139,53 @@ pub fn start_archive(
     menu_id: usize,
 ) {
     // The op string decides compressing below, after it is refused by name, as it did before the request was grouped.
-    let ArchiveRequest { paths, format, archive, dest, password, encrypt_names, .. } = request;
+    let ArchiveRequest {
+        paths,
+        format,
+        archive,
+        dest,
+        password,
+        encrypt_names,
+        ..
+    } = request;
     // An op that names neither would otherwise fall through to extract, so it is refused by name.
     if op != "compress" && op != "extract" {
-        writeln!(out, "{}", error_line(&op_err("archive", op, "op must be compress or extract"))).ok();
+        writeln!(
+            out,
+            "{}",
+            error_line(&op_err("archive", op, "op must be compress or extract"))
+        )
+        .ok();
         out.flush().ok();
         return;
     }
     let sources = if op == "extract" && menu_id != 0 {
-        ops.menuactions.as_ref()
+        ops.menuactions
+            .as_ref()
             .ok_or_else(|| super::menu_actions::SELECTION_CHANGED.to_string())
-            .and_then(|menu| menu.extract_selection(menu_id, &archive)).map(Some)
+            .and_then(|menu| menu.extract_selection(menu_id, &archive))
+            .map(Some)
     } else {
         menu_sources(ops, menu_id)
     };
     let selection = match sources {
         Ok(selection) => selection,
-        Err(message) => { writeln!(out, "{}", error_line(&op_err("archive", "", &message))).ok(); out.flush().ok(); return; }
+        Err(message) => {
+            writeln!(out, "{}", error_line(&op_err("archive", "", &message))).ok();
+            out.flush().ok();
+            return;
+        }
     };
     let compressing = op == "compress";
     // A disk image lists and never extracts, so it is refused before any slot or start line.
     if !compressing && Formats::is_list_only(&archive) {
         let id = ops.claim_id();
-        writeln!(out, "{}", archivedone_line(id, false, true, archiveops::DISK_IMAGE_REFUSAL)).ok();
+        writeln!(
+            out,
+            "{}",
+            archivedone_line(id, false, true, archiveops::DISK_IMAGE_REFUSAL)
+        )
+        .ok();
         out.flush().ok();
         return;
     }
@@ -128,7 +204,10 @@ pub fn start_archive(
     let id = ops.claim_id();
     writeln!(out, "{}", archivestarted_line(id)).ok();
     if !compressing {
-        let name = archive.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let name = archive
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
         writeln!(out, "{}", extractstarted_line(id)).ok();
         writeln!(out, "{}", transferprogress_line(id, 0, &name, 0, 0, 0)).ok();
     }
@@ -166,8 +245,19 @@ pub(crate) struct ConvertRequest {
     pub request_id: usize,
 }
 
-pub fn start_convert(out: &mut impl Write, ops: &mut Ops, request: ConvertRequest, menu_id: usize, check: bool) {
-    let ConvertRequest { input, dest, strip, request_id } = request;
+pub fn start_convert(
+    out: &mut impl Write,
+    ops: &mut Ops,
+    request: ConvertRequest,
+    menu_id: usize,
+    check: bool,
+) {
+    let ConvertRequest {
+        input,
+        dest,
+        strip,
+        request_id,
+    } = request;
     let selection = menu_sources(ops, menu_id);
     // A source or target on a pending mount waits; a check only probes and never waits.
     if !check {
@@ -183,10 +273,20 @@ pub fn start_convert(out: &mut impl Write, ops: &mut Ops, request: ConvertReques
     let result = match &selection {
         Ok(items) => check_convert(&input, &dest, items.as_deref()),
         Err(error) => Err(error.clone()),
-    }.and_then(|collision| if collision || convert::available() { Ok(collision) }
-        else { Err("ImageMagick is not installed. Install it to convert images.".into()) });
+    }
+    .and_then(|collision| {
+        if collision || convert::available() {
+            Ok(collision)
+        } else {
+            Err("ImageMagick is not installed. Install it to convert images.".into())
+        }
+    });
     let collision = matches!(result, Ok(true));
-    let error = if collision { collision_message(&dest) } else { result.as_ref().err().cloned().unwrap_or_default() };
+    let error = if collision {
+        collision_message(&dest)
+    } else {
+        result.as_ref().err().cloned().unwrap_or_default()
+    };
     if check {
         writeln!(out, r#"{{"t":"convertchecked","requestId":{},"source":"{}","path":"{}","ok":{},"collision":{},"error":"{}"}}"#,
             request_id, escape(&input.exact_text()), escape(&dest.exact_text()), result.is_ok(), collision, escape(&error)).ok();
@@ -195,7 +295,20 @@ pub fn start_convert(out: &mut impl Write, ops: &mut Ops, request: ConvertReques
     }
     let id = ops.claim_id();
     if result.is_err() || collision {
-        writeln!(out, "{}", convertdone_line(id, request_id, &input.exact_text(), false, &dest.exact_text(), &error, collision)).ok();
+        writeln!(
+            out,
+            "{}",
+            convertdone_line(
+                id,
+                request_id,
+                &input.exact_text(),
+                false,
+                &dest.exact_text(),
+                &error,
+                collision
+            )
+        )
+        .ok();
         out.flush().ok();
         return;
     }
@@ -213,7 +326,12 @@ pub fn start_convert(out: &mut impl Write, ops: &mut Ops, request: ConvertReques
     thread::spawn(move || {
         run_convert(
             id,
-            ConvertRequest { request_id, input, dest, strip },
+            ConvertRequest {
+                request_id,
+                input,
+                dest,
+                strip,
+            },
             tx,
             selection.unwrap(),
             cancel,
@@ -229,15 +347,29 @@ mod tests {
     #[test]
     fn every_line_matches_the_shape_the_operations_design_names() {
         assert_eq!(archivestarted_line(13), r#"{"t":"archivestarted","id":13}"#);
-        assert_eq!(archivedone_line(13, true, true, ""),
-                   r#"{"t":"archivedone","id":13,"ok":true,"verified":true,"err":""}"#);
-        assert_eq!(archivedone_line(13, true, false, ""),
-                   r#"{"t":"archivedone","id":13,"ok":true,"verified":false,"err":""}"#);
-        assert_eq!(extractstarted_line(13), r#"{"t":"extractstarted","id":13}"#);
-        assert_eq!(convertstarted_line(15, 7, "/home/gm/photo.png"),
-            r#"{"t":"convertstarted","id":15,"requestId":7,"source":"/home/gm/photo.png"}"#);
         assert_eq!(
-            convertdone_line(15, 7, "/home/gm/photo.png", true, "/home/gm/photo.jpg", "", false),
+            archivedone_line(13, true, true, ""),
+            r#"{"t":"archivedone","id":13,"ok":true,"verified":true,"err":""}"#
+        );
+        assert_eq!(
+            archivedone_line(13, true, false, ""),
+            r#"{"t":"archivedone","id":13,"ok":true,"verified":false,"err":""}"#
+        );
+        assert_eq!(extractstarted_line(13), r#"{"t":"extractstarted","id":13}"#);
+        assert_eq!(
+            convertstarted_line(15, 7, "/home/gm/photo.png"),
+            r#"{"t":"convertstarted","id":15,"requestId":7,"source":"/home/gm/photo.png"}"#
+        );
+        assert_eq!(
+            convertdone_line(
+                15,
+                7,
+                "/home/gm/photo.png",
+                true,
+                "/home/gm/photo.jpg",
+                "",
+                false
+            ),
             r#"{"t":"convertdone","id":15,"requestId":7,"source":"/home/gm/photo.png","ok":true,"path":"/home/gm/photo.jpg","err":"","collision":false}"#
         );
         let f = Formats::from_tools(true, false);
@@ -260,7 +392,16 @@ mod tests {
     fn a_format_no_tool_offers_is_a_named_error_rather_than_a_silent_failure() {
         let d = TestDir::new("archnotool");
         let none = Formats::from_tools(false, false);
-        let e = compress(&none, d.path(), &["a.txt".to_string()], "zip", &d.join("out.zip"), &AtomicBool::new(false), None).unwrap_err();
+        let e = compress(
+            &none,
+            d.path(),
+            &["a.txt".to_string()],
+            "zip",
+            &d.join("out.zip"),
+            &AtomicBool::new(false),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(e.msg, "no installed tool can create that format");
     }
 
@@ -278,13 +419,20 @@ mod tests {
         let d = TestDir::new("convert-inspection-errors");
         let missing = d.join("missing.png");
         let output = d.join("output.jpg");
-        assert_eq!(check_convert(&missing, &output, None).unwrap_err(),
-            format!("Could not inspect {}: item not found.", missing.display()));
+        assert_eq!(
+            check_convert(&missing, &output, None).unwrap_err(),
+            format!("Could not inspect {}: item not found.", missing.display())
+        );
         let source = d.file("photo.png", "source");
         let blocked = d.file("not-a-folder", "keep");
         let invalid_output = blocked.join("output.jpg");
-        assert_eq!(check_convert(&source, &invalid_output, None).unwrap_err(),
-            format!("Could not inspect output {}: part of the path is not a folder.", invalid_output.display()));
+        assert_eq!(
+            check_convert(&source, &invalid_output, None).unwrap_err(),
+            format!(
+                "Could not inspect output {}: part of the path is not a folder.",
+                invalid_output.display()
+            )
+        );
         assert!(!output.exists());
         assert_eq!(std::fs::read_to_string(source).unwrap(), "source");
         assert_eq!(std::fs::read_to_string(blocked).unwrap(), "keep");
@@ -301,22 +449,48 @@ mod tests {
         let (tx, _) = std::sync::mpsc::channel();
         let mut ops = Ops::new(tx);
         let mut output = Vec::new();
-        start_convert(&mut output, &mut ops, ConvertRequest { input: source.clone(), dest: destination.clone(), strip: false, request_id: 73 }, 0, false);
+        start_convert(
+            &mut output,
+            &mut ops,
+            ConvertRequest {
+                input: source.clone(),
+                dest: destination.clone(),
+                strip: false,
+                request_id: 73,
+            },
+            0,
+            false,
+        );
         let reply = String::from_utf8(output).unwrap();
-        assert_eq!(crate::json::field_str(&reply, "t").as_deref(), Some("convertdone"));
+        assert_eq!(
+            crate::json::field_str(&reply, "t").as_deref(),
+            Some("convertdone")
+        );
         assert_eq!(crate::json::field_usize(&reply, "requestId"), Some(73));
-        assert_eq!(crate::json::field_str(&reply, "source").as_deref(), source.to_str());
-        assert_eq!(crate::json::field_str(&reply, "path").as_deref(), destination.to_str());
+        assert_eq!(
+            crate::json::field_str(&reply, "source").as_deref(),
+            source.to_str()
+        );
+        assert_eq!(
+            crate::json::field_str(&reply, "path").as_deref(),
+            destination.to_str()
+        );
         assert!(crate::json::field_bool(&reply, "collision"));
         assert!(!crate::json::field_bool(&reply, "ok"));
         assert_eq!(std::fs::read_to_string(&destination).unwrap(), "collision");
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "source");
         assert!(check_convert(std::path::Path::new("relative.png"), &destination, None).is_err());
         assert!(check_convert(&source, std::path::Path::new("relative.jpg"), None).is_err());
-        assert!(source.is_absolute() && source.starts_with(d.path()) && d.path().join(".flea-test-sandbox").is_file());
+        assert!(
+            source.is_absolute()
+                && source.starts_with(d.path())
+                && d.path().join(".flea-test-sandbox").is_file()
+        );
         std::fs::rename(&source, d.join("original.png")).unwrap();
         d.file("photo.png", "replacement");
-        assert!(check_convert(&source, &destination, Some(&selected)).unwrap_err().contains("changed"));
+        assert!(check_convert(&source, &destination, Some(&selected))
+            .unwrap_err()
+            .contains("changed"));
     }
 
     #[test]
@@ -328,11 +502,28 @@ mod tests {
         let mut ops = Ops::new(tx);
         for check in [true, false] {
             let mut output = Vec::new();
-            start_convert(&mut output, &mut ops, ConvertRequest { input: source.clone(), dest: destination.clone(), strip: true, request_id: 74 }, 9, check);
+            start_convert(
+                &mut output,
+                &mut ops,
+                ConvertRequest {
+                    input: source.clone(),
+                    dest: destination.clone(),
+                    strip: true,
+                    request_id: 74,
+                },
+                9,
+                check,
+            );
             let reply = String::from_utf8(output).unwrap();
             assert_eq!(crate::json::field_usize(&reply, "requestId"), Some(74));
-            assert_eq!(crate::json::field_str(&reply, "source").as_deref(), source.to_str());
-            assert_eq!(crate::json::field_str(&reply, "path").as_deref(), destination.to_str());
+            assert_eq!(
+                crate::json::field_str(&reply, "source").as_deref(),
+                source.to_str()
+            );
+            assert_eq!(
+                crate::json::field_str(&reply, "path").as_deref(),
+                destination.to_str()
+            );
             assert!(!crate::json::field_bool(&reply, "ok"));
             assert!(reply.contains(crate::backend::menu_actions::SELECTION_CHANGED));
             assert!(!destination.exists());
@@ -345,8 +536,15 @@ mod tests {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "backend::archivereq::tests::missing_converter_keeps_check_and_activation_request_identity"])
                 .env("PATH", "").env("FLEA_CONVERT_MISSING_CHILD", "1").output().unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"), "the isolated missing-helper check did not run");
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"),
+                "the isolated missing-helper check did not run"
+            );
             return;
         }
         let d = TestDir::new("convert-missing-helper");
@@ -356,11 +554,28 @@ mod tests {
         let mut ops = Ops::new(tx);
         for check in [true, false] {
             let mut output = Vec::new();
-            start_convert(&mut output, &mut ops, ConvertRequest { input: source.clone(), dest: destination.clone(), strip: false, request_id: 75 }, 0, check);
+            start_convert(
+                &mut output,
+                &mut ops,
+                ConvertRequest {
+                    input: source.clone(),
+                    dest: destination.clone(),
+                    strip: false,
+                    request_id: 75,
+                },
+                0,
+                check,
+            );
             let reply = String::from_utf8(output).unwrap();
             assert_eq!(crate::json::field_usize(&reply, "requestId"), Some(75));
-            assert_eq!(crate::json::field_str(&reply, "source").as_deref(), source.to_str());
-            assert_eq!(crate::json::field_str(&reply, "path").as_deref(), destination.to_str());
+            assert_eq!(
+                crate::json::field_str(&reply, "source").as_deref(),
+                source.to_str()
+            );
+            assert_eq!(
+                crate::json::field_str(&reply, "path").as_deref(),
+                destination.to_str()
+            );
             assert!(!crate::json::field_bool(&reply, "ok"));
             assert!(reply.contains("ImageMagick is not installed. Install it to convert images."));
             assert!(!destination.exists());

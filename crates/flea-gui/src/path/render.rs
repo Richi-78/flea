@@ -22,66 +22,11 @@ impl Render for PathView {
                 .borrow_mut()
                 .set_typeface(crate::list::Typeface::for_window(window, cx));
         }
+        if self.entry.editing && self.editing_slot == 0 {
+            return self.edit_surface(0, window, cx).into_any_element();
+        }
         let probe = self.probe.clone();
         let root = div().size_full().relative();
-        if self.entry.editing {
-            let field = div()
-                .size_full()
-                .track_focus(&self.focus)
-                .on_key_down(cx.listener(Self::key_down))
-                .on_mouse_down(MouseButton::Left, cx.listener(Self::field_press))
-                .on_mouse_down(MouseButton::Right, cx.listener(Self::field_menu))
-                .on_mouse_move(cx.listener(Self::field_drag))
-                .child(FieldElement::new(view.clone()))
-                .children(self.text_menu.overlay(
-                    &view,
-                    px(crate::compositor::corner(cx)),
-                    Self::text_menu_answer,
-                ));
-            let root = root.child(field);
-            if !self.jump.shown() {
-                self.paint.borrow_mut().drawn = 0;
-                return super::probe::wrap(root, view, 0, probe);
-            }
-            if self.pointer.settling {
-                cx.on_next_frame(window, |view, _, _| view.pointer.settling = false);
-            }
-            let rows = self.jump.entries.len();
-            let width = self
-                .paint
-                .borrow()
-                .area
-                .map_or(0., |area| f32::from(area.size.width));
-            let scale = self.paint.borrow().scale();
-            let popup = Popup::measure(
-                scale,
-                f32::from(window.viewport_size().height),
-                0.,
-                width,
-                rows,
-            );
-            let menu = div()
-                .absolute()
-                .left(px(0.))
-                .top(px(popup.y))
-                .w(px(popup.width))
-                .h(px(popup.height))
-                .occlude()
-                .on_mouse_down(MouseButton::Left, cx.listener(Self::menu_press))
-                .on_mouse_up(MouseButton::Left, cx.listener(Self::menu_release))
-                .on_mouse_up_out(
-                    MouseButton::Left,
-                    cx.listener(|view, _, _, _| view.pressed_row = None),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(|_, _: &MouseDownEvent, window, _| window.prevent_default()),
-                )
-                .on_mouse_move(cx.listener(Self::menu_move))
-                .on_scroll_wheel(cx.listener(Self::menu_wheel))
-                .child(MenuElement::new(view.clone()));
-            return super::probe::wrap(root.child(deferred(menu).with_priority(1)), view, 0, probe);
-        }
         self.paint.borrow_mut().drawn = 0;
         if self.inputs.dual {
             return super::probe::wrap(
@@ -89,7 +34,8 @@ impl Render for PathView {
                 view,
                 0,
                 probe,
-            );
+            )
+            .into_any_element();
         }
         super::probe::wrap(
             root.child(strip(view.clone(), Place::Chrome, cx)),
@@ -97,16 +43,94 @@ impl Render for PathView {
             0,
             probe,
         )
+        .into_any_element()
+    }
+}
+
+impl PathView {
+    fn edit_surface(
+        &mut self,
+        slot: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let view = cx.entity();
+        let probe = self.probe.clone();
+        let root = div().size_full().relative();
+        let field = div()
+            .size_full()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key_down))
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::field_press))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::field_menu))
+            .on_mouse_move(cx.listener(Self::field_drag))
+            .child(FieldElement::new(view.clone()))
+            .children(self.text_menu.overlay(
+                &view,
+                px(crate::compositor::corner(cx)),
+                Self::text_menu_answer,
+            ));
+        let root = root.child(field);
+        if !self.jump.shown() {
+            self.paint.borrow_mut().drawn = 0;
+            return super::probe::wrap(root, view, slot, probe);
+        }
+        if self.pointer.settling {
+            cx.on_next_frame(window, |view, _, _| view.pointer.settling = false);
+        }
+        let rows = self.jump.entries.len();
+        let (width, strip_y) = self.paint.borrow().area.map_or((0., 0.), |area| {
+            (f32::from(area.size.width), f32::from(area.origin.y))
+        });
+        let scale = self.paint.borrow().scale();
+        let room = (f32::from(window.viewport_size().height) - strip_y).max(0.);
+        let popup = Popup::measure(scale, room, 0., width, rows);
+        let menu = div()
+            .absolute()
+            .left(px(0.))
+            .top(px(popup.y))
+            .w(px(popup.width))
+            .h(px(popup.height))
+            .occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(Self::menu_press))
+            .on_mouse_up(MouseButton::Left, cx.listener(Self::menu_release))
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|view, _, _, _| view.pressed_row = None),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|_, _: &MouseDownEvent, window, _| window.prevent_default()),
+            )
+            .on_mouse_move(cx.listener(Self::menu_move))
+            .on_scroll_wheel(cx.listener(Self::menu_wheel))
+            .child(MenuElement::new(view.clone()));
+        super::probe::wrap(
+            root.child(deferred(menu).with_priority(1)),
+            view,
+            slot,
+            probe,
+        )
     }
 }
 
 /// A dual pane's own strip, for the pane's 27 px band; empty and unbuilt while the view is single.
-pub fn pane_strip(view: &Entity<PathView>, side: usize, cx: &mut gpui::App) -> AnyElement {
+pub fn pane_strip(
+    view: &Entity<PathView>,
+    side: usize,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> AnyElement {
     if !view.read(cx).inputs.dual {
         return div().into_any_element();
     }
-    view.update(cx, |_, cx| {
-        strip(view.clone(), Place::Pane(side), cx).into_any_element()
+    view.update(cx, |path, cx| {
+        let slot = 1 + side.min(1);
+        if path.entry.editing && path.editing_slot == slot {
+            path.edit_surface(slot, window, cx).into_any_element()
+        } else {
+            strip(view.clone(), Place::Pane(side), cx).into_any_element()
+        }
     })
 }
 

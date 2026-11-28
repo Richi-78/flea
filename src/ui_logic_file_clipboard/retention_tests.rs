@@ -11,13 +11,25 @@ fn r4_copy_cycles_without_captures_do_not_keep_answered_history() {
         session.set(7, vec!["/src/B".into()], false);
         entries.push(session.current_entry.weak());
         session.on_set(&en, 7, true, &format!("token{cycle}"), "");
-        assert_eq!(entries.iter().filter(|entry| entry.strong_count() > 0).count(), 1);
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.strong_count() > 0)
+                .count(),
+            1
+        );
     }
     session.foreign("none", Vec::new(), String::new());
     assert_eq!(session.pending_sets(), 0);
     assert!(!session.available());
-    assert_eq!(entries.iter().filter(|entry| entry.strong_count() > 0).count(), 0,
-        "no captures or pending replies can refer to any answered entry");
+    assert_eq!(
+        entries
+            .iter()
+            .filter(|entry| entry.strong_count() > 0)
+            .count(),
+        0,
+        "no captures or pending replies can refer to any answered entry"
+    );
 
     session.set(7, vec!["/src/B".into()], true);
     let clip = session.current().clone();
@@ -28,12 +40,25 @@ fn r4_copy_cycles_without_captures_do_not_keep_answered_history() {
     session.foreign("none", Vec::new(), String::new());
     assert_eq!(held.strong_count(), 2);
     let out = session.spent(&clip, &first, true);
-    assert_eq!(out, vec![super::Out::Send(r#"{"c":"clipClear","token":"captured"}"#.into())]);
+    assert_eq!(
+        out,
+        vec![super::Out::Send(
+            r#"{"c":"clipClear","token":"captured"}"#.into()
+        )]
+    );
     drop(first);
-    assert_eq!(held.strong_count(), 1, "the other capture still needs the answered token");
+    assert_eq!(
+        held.strong_count(),
+        1,
+        "the other capture still needs the answered token"
+    );
     assert_eq!(second.token(), "captured");
     drop(second);
-    assert_eq!(held.strong_count(), 0, "cancelling the last capture releases the entry");
+    assert_eq!(
+        held.strong_count(),
+        0,
+        "cancelling the last capture releases the entry"
+    );
 
     for answer_first in [false, true] {
         session.set(7, vec!["/src/B".into()], false);
@@ -48,6 +73,10 @@ fn r4_copy_cycles_without_captures_do_not_keep_answered_history() {
         if !answer_first {
             session.on_set(&en, 7, true, "cancelled", "");
         }
-        assert_eq!(held.strong_count(), 0, "a late answer retains no abandoned copy history");
+        assert_eq!(
+            held.strong_count(),
+            0,
+            "a late answer retains no abandoned copy history"
+        );
     }
 }

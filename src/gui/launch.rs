@@ -100,7 +100,9 @@ fn binary_usable(binary: &Path) -> std::io::Result<()> {
 }
 
 fn exec_window(start: Option<&str>, select: Option<&str>, special: Option<(&str, &str)>) -> i32 {
-    if reject_legacy_frontend() { return 2; }
+    if reject_legacy_frontend() {
+        return 2;
+    }
     if let Err(error) = crate::gui::ensure_theme_state() {
         eprintln!("flea: could not initialize theme state: {error}");
     }
@@ -207,7 +209,9 @@ fn gpui_pick_argv(binary: &Path, reply: &str) -> Command {
 
 // flea --pick under the GPUI frontend: FLEA_PICKER rides the environment, the reply path the argument.
 pub(super) fn exec_gpui_pick(reply: &str) -> i32 {
-    if reject_legacy_frontend() { return 2; }
+    if reject_legacy_frontend() {
+        return 2;
+    }
     if let Err(error) = crate::gui::ensure_theme_state() {
         eprintln!("flea: could not initialize theme state: {error}");
     }
@@ -221,7 +225,10 @@ pub(super) fn exec_gpui_pick(reply: &str) -> i32 {
     configure_gpui(&mut cmd);
     thp::disable();
     let error = cmd.exec();
-    eprintln!("flea: the file chooser could not start: {}: {error}", binary.display());
+    eprintln!(
+        "flea: the file chooser could not start: {}: {error}",
+        binary.display()
+    );
     1
 }
 
@@ -259,7 +266,10 @@ mod tests {
 
     #[test]
     fn a_gpui_pick_hands_the_reply_path_as_its_one_argument() {
-        let cmd = gpui_pick_argv(Path::new("/usr/bin/flea-gui"), "/run/user/1/flea-picker-x/reply.json");
+        let cmd = gpui_pick_argv(
+            Path::new("/usr/bin/flea-gui"),
+            "/run/user/1/flea-picker-x/reply.json",
+        );
         assert_eq!(cmd.get_program(), "/usr/bin/flea-gui");
         let args: Vec<_> = cmd.get_args().collect();
         assert_eq!(args, ["--pick", "/run/user/1/flea-picker-x/reply.json"]);

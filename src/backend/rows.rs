@@ -71,7 +71,11 @@ pub fn rows_line(
     services: Services<'_>,
 ) -> String {
     // A gvfs path names its own class and reads no mount table; every other base reads it once, here.
-    let body = if gvfs_class(base).is_some() { String::new() } else { mountinfo::read_body() };
+    let body = if gvfs_class(base).is_some() {
+        String::new()
+    } else {
+        mountinfo::read_body()
+    };
     rows_line_in(base, &body, l, metas, window, services)
 }
 
@@ -88,20 +92,38 @@ fn rows_line_in(
 }
 
 pub(crate) fn rows_line_cached(
-    base: &Path, body: &str, l: &Listing, metas: &[Meta], window: Window, services: Services<'_>,
+    base: &Path,
+    body: &str,
+    l: &Listing,
+    metas: &[Meta],
+    window: Window,
+    services: Services<'_>,
     cache: &mut super::searchrowcache::Cache,
 ) -> String {
     rows_line_body(base, body, l, metas, window, services, Some(cache))
 }
 
 fn rows_line_body(
-    base: &Path, body: &str, l: &Listing, metas: &[Meta], window: Window, services: Services<'_>,
+    base: &Path,
+    body: &str,
+    l: &Listing,
+    metas: &[Meta],
+    window: Window,
+    services: Services<'_>,
     mut cache: Option<&mut super::searchrowcache::Cache>,
 ) -> String {
     let Window { start, ms } = window;
-    let Services { mime, icons, aliases, thumbs, kinds } = services;
+    let Services {
+        mime,
+        icons,
+        aliases,
+        thumbs,
+        kinds,
+    } = services;
     let kind_revision = kinds.refresh();
-    if let Some(cache) = cache.as_deref_mut() { cache.kind_revision(kind_revision); }
+    if let Some(cache) = cache.as_deref_mut() {
+        cache.kind_revision(kind_revision);
+    }
     // Field names stay one character: a window serialises on every scroll.
     let mut s = String::with_capacity(metas.len() * ROW_BYTES_ESTIMATE);
     s.push_str(&format!(r#"{{"t":"rows","start":{},"rows":["#, start));
@@ -194,9 +216,17 @@ fn rows_line_body(
         // Only a directory carries its filesystem id, because only a directory can be a drop
         // destination: canDrop requires d true, so a file row's device would never be read. On the
         // 100k scale fixture, which holds no directories at all, this adds nothing whatsoever.
-        let dev = if is_dir { format!(r#","v":{}"#, m.dev) } else { String::new() };
+        let dev = if is_dir {
+            format!(r#","v":{}"#, m.dev)
+        } else {
+            String::new()
+        };
         // Only a symlink carries a target, the same conditional shape v uses, and never both: a symlink's d is false.
-        let link = if m.target.is_empty() { String::new() } else { format!(r#","l":"{}""#, escape(&m.target)) };
+        let link = if m.target.is_empty() {
+            String::new()
+        } else {
+            format!(r#","l":"{}""#, escape(&m.target))
+        };
         // Only a tagged row carries tg, its names in stored order and canonical case, the same conditional shape v and l use.
         let tg = if tag_ok {
             let names = tags::read(&path).unwrap_or_default();
@@ -211,7 +241,13 @@ fn rows_line_body(
             if seen.is_empty() {
                 String::new()
             } else {
-                format!(r#","tg":[{}]"#, seen.iter().map(|t| format!(r#""{}""#, escape(t))).collect::<Vec<_>>().join(","))
+                format!(
+                    r#","tg":[{}]"#,
+                    seen.iter()
+                        .map(|t| format!(r#""{}""#, escape(t)))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                )
             }
         } else {
             String::new()
@@ -219,8 +255,16 @@ fn rows_line_body(
         // The icon is escaped like every other field: the escape is the contract, not an optimisation.
         let row_at = s.len();
         let outline = super::outline::row_fields(l, start + i);
-        let born = m.birth.map_or_else(|| "null".to_string(), |time| time.to_string());
-        let source = m.ino.map_or_else(String::new, |ino| format!(r#","source":"{}:{ino}:{}""#, m.dev, m.mode & super::meta::S_IFMT));
+        let born = m
+            .birth
+            .map_or_else(|| "null".to_string(), |time| time.to_string());
+        let source = m.ino.map_or_else(String::new, |ino| {
+            format!(
+                r#","source":"{}:{ino}:{}""#,
+                m.dev,
+                m.mode & super::meta::S_IFMT
+            )
+        });
         s.push_str(&format!(
             r#"{{"n":"{}","d":{},"s":{},"m":{},"b":{},"p":{},"i":"{}","t":{},"k":{}{}{}{}{}{}{}{}}}"#,
             escape(name),
@@ -244,7 +288,11 @@ fn rows_line_body(
             cache.remember(&path, &s[row_at..], &kind);
         }
     }
-    let kinds_json: String = kind_list.iter().map(|k| format!(r#""{}""#, escape(k))).collect::<Vec<_>>().join(",");
+    let kinds_json: String = kind_list
+        .iter()
+        .map(|k| format!(r#""{}""#, escape(k)))
+        .collect::<Vec<_>>()
+        .join(",");
     s.push_str(&format!(r#"],"kinds":[{}],"ms":{:.3}}}"#, kinds_json, ms));
     s
 }
@@ -255,12 +303,20 @@ fn rows_line_body(
 // string and the Kind column is a human description. Data is the canvas's own word for it.
 pub const UNKNOWN_KIND: &str = "Data";
 
-fn kind_for(folder_icon: bool, mime_name: Option<&str>, _icon: &str, aliases: &Aliases, kinds: &mut Kinds) -> String {
+fn kind_for(
+    folder_icon: bool,
+    mime_name: Option<&str>,
+    _icon: &str,
+    aliases: &Aliases,
+    kinds: &mut Kinds,
+) -> String {
     if folder_icon {
         return "Folder".to_string();
     }
     match mime_name {
-        Some(m) => kinds.comment(aliases.canonical(m)).unwrap_or_else(|| UNKNOWN_KIND.to_string()),
+        Some(m) => kinds
+            .comment(aliases.canonical(m))
+            .unwrap_or_else(|| UNKNOWN_KIND.to_string()),
         None => UNKNOWN_KIND.to_string(),
     }
 }

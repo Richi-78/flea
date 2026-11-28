@@ -1,11 +1,11 @@
 // One live search session: the scope's snapshot index plus the standing query and its generation.
-use crate::backend::searchmatch::Matcher;
 use crate::backend::searchindex::{self, select_head, Index};
+use crate::backend::searchmatch::Matcher;
 use crate::backend::searchreq::Answer;
 use crate::backend::searchwalk::WalkProbes;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 // The first window when a query names none, the list's own first-window default.
@@ -114,7 +114,11 @@ impl Session {
     // The standing query for the landing re-run; None unless it was answered while walking.
     #[cfg(test)]
     pub(crate) fn landing(&self) -> Option<(usize, String, usize)> {
-        if self.standing_while_walking { self.standing.clone() } else { None }
+        if self.standing_while_walking {
+            self.standing.clone()
+        } else {
+            None
+        }
     }
 
     #[cfg(test)]
@@ -157,7 +161,9 @@ impl Session {
         self.last_matches = std::mem::take(&mut answer.all);
         self.last_typos = answer.typos;
         #[cfg(test)]
-        { self.counters.phases.last_matches = store_started.elapsed(); }
+        {
+            self.counters.phases.last_matches = store_started.elapsed();
+        }
         self.last_answered_gen = gen;
         self.standing = Some((gen, query.to_string(), count));
         self.standing_while_walking = answer.walking;
@@ -194,7 +200,9 @@ impl Session {
         self.last_matches.clear();
         let mut answer = self.answer(&query, count);
         answer.gen = gen;
-        if !answer.walking { answer.ms = self.walk_ms; }
+        if !answer.walking {
+            answer.ms = self.walk_ms;
+        }
         // A tagged query whose names are still being read stands for one more re-run.
         self.standing_while_walking = answer.walking;
         self.last_query = query;
@@ -243,7 +251,11 @@ impl Session {
     }
 
     // Ranks and materializes the next chunk past the adopted prefix; None when nothing is held.
-    pub(crate) fn take_rest_chunk(&mut self, end: usize, adopted: usize) -> Option<Vec<(String, bool)>> {
+    pub(crate) fn take_rest_chunk(
+        &mut self,
+        end: usize,
+        adopted: usize,
+    ) -> Option<Vec<(String, bool)>> {
         let held = self.pending_rest.as_ref()?.len();
         if held == 0 {
             self.pending_rest = None;
@@ -275,14 +287,24 @@ impl Session {
 
     // Patches one directory's entries when the open folder's watch reports it; false when its mount does not answer.
     pub(crate) fn patch_open_dir(&mut self, path: &Path) -> bool {
-        if self.unmounted { return false; }
-        let Ok(rel) = path.strip_prefix(&self.scope) else { return false };
+        if self.unmounted {
+            return false;
+        }
+        let Ok(rel) = path.strip_prefix(&self.scope) else {
+            return false;
+        };
         let probe = path.to_path_buf();
-        let Ok(is_dir) = crate::backend::iomount::call(path, &self.body, "search", move || probe.is_dir()) else {
+        let Ok(is_dir) =
+            crate::backend::iomount::call(path, &self.body, "search", move || probe.is_dir())
+        else {
             return false;
         };
         // A reported file patches its own directory; a reported directory patches itself.
-        self.patch(if is_dir { rel } else { rel.parent().unwrap_or(Path::new("")) })
+        self.patch(if is_dir {
+            rel
+        } else {
+            rel.parent().unwrap_or(Path::new(""))
+        })
     }
 
     // True when the last batch is old enough for an update push while the walk grows.

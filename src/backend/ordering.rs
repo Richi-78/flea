@@ -16,10 +16,19 @@ pub fn request(
     mime: &Db,
     line: &str,
 ) -> Result<(f64, f64, Vec<Option<DirSize>>), &'static str> {
-    if !l.outline_open.is_empty() { return super::outline::ordered(l, base, mime, line); }
+    if !l.outline_open.is_empty() {
+        return super::outline::ordered(l, base, mime, line);
+    }
     let value = crate::jsondoc::parse(line).map_err(|_| "invalid ordering request")?;
-    let default_by = if value.get("c").and_then(|v| v.as_str()) == Some("sort") { "" } else { "name" };
-    let by = value.get("by").and_then(|v| v.as_str()).unwrap_or(default_by);
+    let default_by = if value.get("c").and_then(|v| v.as_str()) == Some("sort") {
+        ""
+    } else {
+        "name"
+    };
+    let by = value
+        .get("by")
+        .and_then(|v| v.as_str())
+        .unwrap_or(default_by);
     let desc = value.get("desc").and_then(|v| v.as_bool()).unwrap_or(false);
     let folders = value
         .get("foldersFirst")
@@ -37,7 +46,15 @@ pub fn request(
     if by == "size" && value.get("foldersByName").and_then(|v| v.as_bool()) == Some(true) {
         return Ok(super::tuifolders::sort(l, base, desc, hidden_last));
     }
-    ordered(l, base, mime, SortKey { by, desc }, folders, groups, hidden_last)
+    ordered(
+        l,
+        base,
+        mime,
+        SortKey { by, desc },
+        folders,
+        groups,
+        hidden_last,
+    )
 }
 
 // The default retains the shipped fast path; explicit grouping needs only filename MIME lookup.
@@ -71,7 +88,13 @@ pub fn ordered(
     // One shared deadline bounds the whole folder pass, so a size sort costs about one slow row.
     let walked: Vec<Option<DirSize>> = if by == "size" {
         let t = Instant::now();
-        let walked = sort_walk(base, classify(base), l, stats.as_ref().unwrap(), t + Duration::from_millis(SORT_BUDGET_MS));
+        let walked = sort_walk(
+            base,
+            classify(base),
+            l,
+            stats.as_ref().unwrap(),
+            t + Duration::from_millis(SORT_BUDGET_MS),
+        );
         pass_ms += t.elapsed().as_secs_f64() * 1000.0;
         walked
     } else {
@@ -95,7 +118,10 @@ pub fn ordered(
     indices.sort_by(|&a, &b| {
         // Hidden entries follow every visible one in both directions, outside every other grouping, and no partition here reverses.
         if hidden_last {
-            match (super::sort::is_hidden(l.name(a)), super::sort::is_hidden(l.name(b))) {
+            match (
+                super::sort::is_hidden(l.name(a)),
+                super::sort::is_hidden(l.name(b)),
+            ) {
                 (true, false) => return Ordering::Greater,
                 (false, true) => return Ordering::Less,
                 _ => {}
@@ -116,8 +142,16 @@ pub fn ordered(
             "size" => {
                 let stats = stats.as_ref().unwrap();
                 // A folder orders by its walked recursive size, the same number dirsized reports.
-                let sa = if l.is_dir(a) { walked_bytes(&walked, a) } else { stats[a].size };
-                let sb = if l.is_dir(b) { walked_bytes(&walked, b) } else { stats[b].size };
+                let sa = if l.is_dir(a) {
+                    walked_bytes(&walked, a)
+                } else {
+                    stats[a].size
+                };
+                let sb = if l.is_dir(b) {
+                    walked_bytes(&walked, b)
+                } else {
+                    stats[b].size
+                };
                 sa.cmp(&sb)
             }
             "mtime" => {
@@ -126,14 +160,16 @@ pub fn ordered(
             }
             _ => Ordering::Equal,
         };
-        let order = key.then_with(|| {
-            // Directories keep name order so folders are unaffected; files break a kind tie by extension first.
-            if by == "kind" && !l.is_dir(a) && !l.is_dir(b) {
-                cmp_extension(l.name(a), l.name(b))
-            } else {
-                Ordering::Equal
-            }
-        }).then_with(|| name_order(l.name(a).as_bytes(), l.name(b).as_bytes()));
+        let order = key
+            .then_with(|| {
+                // Directories keep name order so folders are unaffected; files break a kind tie by extension first.
+                if by == "kind" && !l.is_dir(a) && !l.is_dir(b) {
+                    cmp_extension(l.name(a), l.name(b))
+                } else {
+                    Ordering::Equal
+                }
+            })
+            .then_with(|| name_order(l.name(a).as_bytes(), l.name(b).as_bytes()));
         if desc {
             order.reverse()
         } else {
@@ -181,10 +217,16 @@ mod tests {
             r#"{"c":"sort","by":"mode","foldersFirst":false}"#,
             r#"{"c":"sort","by":"mode","groupByKind":true}"#,
         ] {
-            assert_eq!(request(&mut listing, d.path(), &db, line).unwrap_err(),
-                "no such sort key; send name, size, mtime or kind");
-            assert_eq!((listing.name(0), listing.name(1)), ("z.txt", "a.txt"),
-                "a refused sort leaves the existing order intact: {}", line);
+            assert_eq!(
+                request(&mut listing, d.path(), &db, line).unwrap_err(),
+                "no such sort key; send name, size, mtime or kind"
+            );
+            assert_eq!(
+                (listing.name(0), listing.name(1)),
+                ("z.txt", "a.txt"),
+                "a refused sort leaves the existing order intact: {}",
+                line
+            );
         }
         request(&mut listing, d.path(), &db, r#"{"c":"list"}"#).unwrap();
         assert_eq!((listing.name(0), listing.name(1)), ("a.txt", "z.txt"));
@@ -201,14 +243,62 @@ mod tests {
         l.push("b.txt", false);
         l.push("c.jpg", false);
         let db = Db::from_str("50:image/jpeg:*.jpg\n50:text/plain:*.txt\n");
-        ordered(&mut l, d.path(), &db, SortKey { by: "name", desc: false }, false, false, false).unwrap();
+        ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            false,
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(l.name(0), "b.txt");
-        ordered(&mut l, d.path(), &db, SortKey { by: "name", desc: false }, true, true, false).unwrap();
+        ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            true,
+            true,
+            false,
+        )
+        .unwrap();
         assert_eq!(l.name(0), "z-folder");
         assert_eq!(l.name(1), "c.jpg");
-        ordered(&mut l, d.path(), &db, SortKey { by: "kind", desc: false }, false, false, false).unwrap();
+        ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "kind",
+                desc: false,
+            },
+            false,
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(l.name(0), "c.jpg");
-        assert!(ordered(&mut l, d.path(), &db, SortKey { by: "bad", desc: false }, false, false, false).is_err());
+        assert!(ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "bad",
+                desc: false
+            },
+            false,
+            false,
+            false
+        )
+        .is_err());
     }
 
     #[test]
@@ -219,56 +309,206 @@ mod tests {
         d.file("c.jpg", "x");
         d.dir("z-folder");
         // Distinct mtimes with no clock dependence: touch -d is coreutils, always on a Linux box.
-        for (name, date) in [("b.txt", "2020-01-01"), ("a.txt", "2020-01-02"), ("c.jpg", "2020-01-03"), ("z-folder", "2020-01-04")] {
-            let status = std::process::Command::new("touch").args(["-d".to_string(), date.to_string(), d.join(name).to_string_lossy().into_owned()]).status().expect("touch sets the fixture mtime");
+        for (name, date) in [
+            ("b.txt", "2020-01-01"),
+            ("a.txt", "2020-01-02"),
+            ("c.jpg", "2020-01-03"),
+            ("z-folder", "2020-01-04"),
+        ] {
+            let status = std::process::Command::new("touch")
+                .args([
+                    "-d".to_string(),
+                    date.to_string(),
+                    d.join(name).to_string_lossy().into_owned(),
+                ])
+                .status()
+                .expect("touch sets the fixture mtime");
             assert!(status.success(), "touch -d {date} on {name}");
         }
         let db = Db::from_str("50:image/jpeg:*.jpg\n50:text/plain:*.txt\n");
         let pushed = || {
             let mut l = Listing::new();
-            for (name, dir) in [("b.txt", false), ("a.txt", false), ("c.jpg", false), ("z-folder", true)] {
+            for (name, dir) in [
+                ("b.txt", false),
+                ("a.txt", false),
+                ("c.jpg", false),
+                ("z-folder", true),
+            ] {
                 l.push(name, dir);
             }
             l
         };
         // The sort arm's own composition: order first, then locate the anchor in the new order.
-        let index_of = |l: &Listing, anchor: &str| l.index_of(d.path(), &d.path().join(anchor)).map(|index| index as isize).unwrap_or(-1);
+        let index_of = |l: &Listing, anchor: &str| {
+            l.index_of(d.path(), &d.path().join(anchor))
+                .map(|index| index as isize)
+                .unwrap_or(-1)
+        };
         // (by, desc, folders, groups, anchor, want, and the order want is read off)
         for (by, desc, folders, groups, anchor, want, order) in [
-            ("name", false, true, false, "a.txt", 1, "[z-folder, a.txt, b.txt, c.jpg]"),
-            ("name", true, true, false, "a.txt", 3, "[z-folder, c.jpg, b.txt, a.txt]"),
-            ("name", false, false, false, "a.txt", 0, "[a.txt, b.txt, c.jpg, z-folder]"),
-            ("name", true, false, false, "z-folder", 0, "[z-folder, c.jpg, b.txt, a.txt]"),
-            ("name", false, false, true, "a.txt", 2, "[z-folder, c.jpg, a.txt, b.txt]"),
-            ("kind", false, true, false, "c.jpg", 1, "[z-folder, c.jpg, a.txt, b.txt]"),
-            ("size", false, true, false, "b.txt", 2, "[z-folder, c.jpg, b.txt, a.txt]"),
-            ("size", true, true, false, "a.txt", 1, "[z-folder, a.txt, b.txt, c.jpg]"),
-            ("mtime", false, true, false, "a.txt", 2, "[z-folder, b.txt, a.txt, c.jpg]"),
-            ("mtime", false, false, false, "a.txt", 1, "[b.txt, a.txt, c.jpg, z-folder]"),
+            (
+                "name",
+                false,
+                true,
+                false,
+                "a.txt",
+                1,
+                "[z-folder, a.txt, b.txt, c.jpg]",
+            ),
+            (
+                "name",
+                true,
+                true,
+                false,
+                "a.txt",
+                3,
+                "[z-folder, c.jpg, b.txt, a.txt]",
+            ),
+            (
+                "name",
+                false,
+                false,
+                false,
+                "a.txt",
+                0,
+                "[a.txt, b.txt, c.jpg, z-folder]",
+            ),
+            (
+                "name",
+                true,
+                false,
+                false,
+                "z-folder",
+                0,
+                "[z-folder, c.jpg, b.txt, a.txt]",
+            ),
+            (
+                "name",
+                false,
+                false,
+                true,
+                "a.txt",
+                2,
+                "[z-folder, c.jpg, a.txt, b.txt]",
+            ),
+            (
+                "kind",
+                false,
+                true,
+                false,
+                "c.jpg",
+                1,
+                "[z-folder, c.jpg, a.txt, b.txt]",
+            ),
+            (
+                "size",
+                false,
+                true,
+                false,
+                "b.txt",
+                2,
+                "[z-folder, c.jpg, b.txt, a.txt]",
+            ),
+            (
+                "size",
+                true,
+                true,
+                false,
+                "a.txt",
+                1,
+                "[z-folder, a.txt, b.txt, c.jpg]",
+            ),
+            (
+                "mtime",
+                false,
+                true,
+                false,
+                "a.txt",
+                2,
+                "[z-folder, b.txt, a.txt, c.jpg]",
+            ),
+            (
+                "mtime",
+                false,
+                false,
+                false,
+                "a.txt",
+                1,
+                "[b.txt, a.txt, c.jpg, z-folder]",
+            ),
         ] {
             let mut l = pushed();
-            ordered(&mut l, d.path(), &db, SortKey { by, desc }, folders, groups, false).unwrap();
-            assert_eq!(index_of(&l, anchor), want, "{by} desc={desc} folders={folders} groups={groups} should order {order}");
+            ordered(
+                &mut l,
+                d.path(),
+                &db,
+                SortKey { by, desc },
+                folders,
+                groups,
+                false,
+            )
+            .unwrap();
+            assert_eq!(
+                index_of(&l, anchor),
+                want,
+                "{by} desc={desc} folders={folders} groups={groups} should order {order}"
+            );
         }
         // Files alone by walked bytes, no folder to place: [c.jpg(1), b.txt(2), a.txt(4)].
         let mut l = Listing::new();
         for (name, dir) in [("b.txt", false), ("a.txt", false), ("c.jpg", false)] {
             l.push(name, dir);
         }
-        ordered(&mut l, d.path(), &db, SortKey { by: "size", desc: false }, false, false, false).unwrap();
-        assert_eq!((l.name(0), l.name(1), l.name(2)), ("c.jpg", "b.txt", "a.txt"));
+        ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "size",
+                desc: false,
+            },
+            false,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            (l.name(0), l.name(1), l.name(2)),
+            ("c.jpg", "b.txt", "a.txt")
+        );
         assert_eq!(index_of(&l, "b.txt"), 1);
         // Gone or foreign anchors answer -1, never a row.
         let mut l = pushed();
-        ordered(&mut l, d.path(), &db, SortKey { by: "name", desc: false }, true, false, false).unwrap();
+        ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            true,
+            false,
+            false,
+        )
+        .unwrap();
         assert_eq!(index_of(&l, "gone.txt"), -1);
-        assert!(l.index_of(d.path(), std::path::Path::new("/elsewhere/a.txt")).is_none());
-        assert!(l.index_of(d.path(), std::path::Path::new("relative/a.txt")).is_none());
+        assert!(l
+            .index_of(d.path(), std::path::Path::new("/elsewhere/a.txt"))
+            .is_none());
+        assert!(l
+            .index_of(d.path(), std::path::Path::new("relative/a.txt"))
+            .is_none());
         // A refused key stays refused with an anchor on it, and the order stands.
         let before = l.name(0).to_string();
-        let line = format!(r#"{{"c":"sort","by":"mode","anchor":"{}"}}"#, d.join("a.txt").display());
-        assert_eq!(request(&mut l, d.path(), &db, &line).unwrap_err(),
-            "no such sort key; send name, size, mtime or kind");
+        let line = format!(
+            r#"{{"c":"sort","by":"mode","anchor":"{}"}}"#,
+            d.join("a.txt").display()
+        );
+        assert_eq!(
+            request(&mut l, d.path(), &db, &line).unwrap_err(),
+            "no such sort key; send name, size, mtime or kind"
+        );
         assert_eq!(l.name(0), before);
     }
 
@@ -285,13 +525,34 @@ mod tests {
         l.push("mid", true);
         l.push("small.bin", false);
         let db = Db::from_str("50:application/octet-stream:*.bin\n");
-        let (_, _, seed) = ordered(&mut l, d.path(), &db, SortKey { by: "size", desc: false }, false, false, false).unwrap();
+        let (_, _, seed) = ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "size",
+                desc: false,
+            },
+            false,
+            false,
+            false,
+        )
+        .unwrap();
         // A build still keying folders at 0 answers mid first; walked it sits between the files.
-        assert_eq!((l.name(0), l.name(1), l.name(2)), ("small.bin", "mid", "big.bin"));
+        assert_eq!(
+            (l.name(0), l.name(1), l.name(2)),
+            ("small.bin", "mid", "big.bin")
+        );
         assert_eq!(seed.len(), 3, "the seed arrives in final row order");
-        assert!(seed[0].is_none() && seed[2].is_none(), "file rows seed nothing");
+        assert!(
+            seed[0].is_none() && seed[2].is_none(),
+            "file rows seed nothing"
+        );
         let mid = seed[1].expect("the folder row carries its walked size");
-        assert!(!mid.partial && mid.bytes > 100, "the seed is the whole walk, not a floor");
+        assert!(
+            !mid.partial && mid.bytes > 100,
+            "the seed is the whole walk, not a floor"
+        );
     }
 
     // Hidden files last (issue 70): a dotfile follows every visible entry for each key in both directions.
@@ -305,24 +566,49 @@ mod tests {
         d.file("photo.jpg", &"x".repeat(8));
         d.file(".shot.jpg", &"x".repeat(1024));
         // Distinct mtimes keep the mtime order from tying into name order.
-        for (name, date) in [("notes.md", "2020-01-01"), ("Work", "2020-01-02"),
-                             (".bashrc", "2020-01-03"), (".cache", "2020-01-04"),
-                             ("photo.jpg", "2020-01-05"), (".shot.jpg", "2020-01-06")] {
-            let status = std::process::Command::new("touch").args(["-d".to_string(), date.to_string(), d.join(name).to_string_lossy().into_owned()]).status().expect("touch sets the fixture mtime");
+        for (name, date) in [
+            ("notes.md", "2020-01-01"),
+            ("Work", "2020-01-02"),
+            (".bashrc", "2020-01-03"),
+            (".cache", "2020-01-04"),
+            ("photo.jpg", "2020-01-05"),
+            (".shot.jpg", "2020-01-06"),
+        ] {
+            let status = std::process::Command::new("touch")
+                .args([
+                    "-d".to_string(),
+                    date.to_string(),
+                    d.join(name).to_string_lossy().into_owned(),
+                ])
+                .status()
+                .expect("touch sets the fixture mtime");
             assert!(status.success(), "touch -d {date} on {name}");
         }
         let db = Db::from_str("50:image/jpeg:*.jpg\n50:text/plain:*.md\n");
         let pushed = || {
             let mut l = Listing::new();
-            for (name, dir) in [("notes.md", false), (".bashrc", false), ("Work", true),
-                                (".cache", true), ("photo.jpg", false), (".shot.jpg", false)] {
+            for (name, dir) in [
+                ("notes.md", false),
+                (".bashrc", false),
+                ("Work", true),
+                (".cache", true),
+                ("photo.jpg", false),
+                (".shot.jpg", false),
+            ] {
                 l.push(name, dir);
             }
             l
         };
-        let names = |l: &Listing| (0..l.len()).map(|i| l.name(i).to_string()).collect::<Vec<_>>();
+        let names = |l: &Listing| {
+            (0..l.len())
+                .map(|i| l.name(i).to_string())
+                .collect::<Vec<_>>()
+        };
         let partitioned = |got: &[String]| {
-            let first_hidden = got.iter().position(|n| n.starts_with('.')).expect("the fixture holds dotfiles");
+            let first_hidden = got
+                .iter()
+                .position(|n| n.starts_with('.'))
+                .expect("the fixture holds dotfiles");
             got[..first_hidden].iter().all(|n| !n.starts_with('.'))
                 && got[first_hidden..].iter().all(|n| n.starts_with('.'))
         };
@@ -332,19 +618,40 @@ mod tests {
                     // groups=true walks the group_rank arm, so the partition is pinned there too.
                     for groups in [false, true] {
                         let mut l = pushed();
-                        ordered(&mut l, d.path(), &db, SortKey { by, desc }, folders, groups, true).unwrap();
+                        ordered(
+                            &mut l,
+                            d.path(),
+                            &db,
+                            SortKey { by, desc },
+                            folders,
+                            groups,
+                            true,
+                        )
+                        .unwrap();
                         let got = names(&l);
                         assert!(partitioned(&got),
                             "{by} desc={desc} folders={folders} groups={groups} keeps every dotfile last: {got:?}");
                         let mut off = pushed();
-                        ordered(&mut off, d.path(), &db, SortKey { by, desc }, folders, groups, false).unwrap();
+                        ordered(
+                            &mut off,
+                            d.path(),
+                            &db,
+                            SortKey { by, desc },
+                            folders,
+                            groups,
+                            false,
+                        )
+                        .unwrap();
                         let old = names(&off);
                         // Only descending name without folders or groups already reads hidden-last, so only that arm asserts equality.
                         if by == "name" && desc && !folders && !groups {
                             assert_eq!(old, got,
                                 "{by} desc={desc} folders={folders} groups={groups} is symmetric, so off already reads hidden-last: {old:?}");
                         } else {
-                            let first_hidden = old.iter().position(|n| n.starts_with('.')).expect("dotfiles");
+                            let first_hidden = old
+                                .iter()
+                                .position(|n| n.starts_with('.'))
+                                .expect("dotfiles");
                             assert!(old[first_hidden..].iter().any(|n| !n.starts_with('.')),
                                 "{by} desc={desc} folders={folders} groups={groups} off leaves a visible entry behind a dotfile: {old:?}");
                         }
@@ -354,24 +661,134 @@ mod tests {
         }
         // Folders first orders each block: visible folders, visible files, hidden folders, hidden files.
         let mut l = pushed();
-        ordered(&mut l, d.path(), &db, SortKey { by: "name", desc: false }, true, false, true).unwrap();
-        assert_eq!(names(&l), ["Work", "notes.md", "photo.jpg", ".cache", ".bashrc", ".shot.jpg"]);
+        ordered(
+            &mut l,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            true,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&l),
+            [
+                "Work",
+                "notes.md",
+                "photo.jpg",
+                ".cache",
+                ".bashrc",
+                ".shot.jpg"
+            ]
+        );
         // Both directions keep the partition; descending reverses only inside each block.
         let mut down = pushed();
-        ordered(&mut down, d.path(), &db, SortKey { by: "name", desc: true }, true, false, true).unwrap();
-        assert_eq!(names(&down), ["Work", "photo.jpg", "notes.md", ".cache", ".shot.jpg", ".bashrc"]);
+        ordered(
+            &mut down,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: true,
+            },
+            true,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&down),
+            [
+                "Work",
+                "photo.jpg",
+                "notes.md",
+                ".cache",
+                ".shot.jpg",
+                ".bashrc"
+            ]
+        );
         // Without folders first the blocks still hold, ordered by name alone inside each.
         let mut flat = pushed();
-        ordered(&mut flat, d.path(), &db, SortKey { by: "name", desc: false }, false, false, true).unwrap();
-        assert_eq!(names(&flat), ["notes.md", "photo.jpg", "Work", ".bashrc", ".cache", ".shot.jpg"]);
+        ordered(
+            &mut flat,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            false,
+            false,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&flat),
+            [
+                "notes.md",
+                "photo.jpg",
+                "Work",
+                ".bashrc",
+                ".cache",
+                ".shot.jpg"
+            ]
+        );
         // Off keeps today's order, where a leading dot sorts first.
         let mut today = pushed();
-        ordered(&mut today, d.path(), &db, SortKey { by: "name", desc: false }, true, false, false).unwrap();
-        assert_eq!(names(&today), [".cache", "Work", ".bashrc", ".shot.jpg", "notes.md", "photo.jpg"]);
+        ordered(
+            &mut today,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            true,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&today),
+            [
+                ".cache",
+                "Work",
+                ".bashrc",
+                ".shot.jpg",
+                "notes.md",
+                "photo.jpg"
+            ]
+        );
         // Grouped keeps the partition first, then the group rank, then the name inside each.
         let mut grouped = pushed();
-        ordered(&mut grouped, d.path(), &db, SortKey { by: "name", desc: false }, false, true, true).unwrap();
-        assert_eq!(names(&grouped), ["Work", "photo.jpg", "notes.md", ".cache", ".shot.jpg", ".bashrc"]);
+        ordered(
+            &mut grouped,
+            d.path(),
+            &db,
+            SortKey {
+                by: "name",
+                desc: false,
+            },
+            false,
+            true,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            names(&grouped),
+            [
+                "Work",
+                "photo.jpg",
+                "notes.md",
+                ".cache",
+                ".shot.jpg",
+                ".bashrc"
+            ]
+        );
     }
 
     #[test]
@@ -389,12 +806,21 @@ mod tests {
         off.push("b.txt", false);
         off.push(".a.txt", false);
         request(&mut off, d.path(), &db, r#"{"c":"list"}"#).unwrap();
-        assert_eq!((off.name(0), off.name(1)), (".a.txt", "b.txt"),
-            "an older client that never names the flag keeps today's order");
+        assert_eq!(
+            (off.name(0), off.name(1)),
+            (".a.txt", "b.txt"),
+            "an older client that never names the flag keeps today's order"
+        );
         let mut sort = Listing::new();
         sort.push("b.txt", false);
         sort.push(".a.txt", false);
-        request(&mut sort, d.path(), &db, r#"{"c":"sort","by":"name","hiddenLast":true}"#).unwrap();
+        request(
+            &mut sort,
+            d.path(),
+            &db,
+            r#"{"c":"sort","by":"name","hiddenLast":true}"#,
+        )
+        .unwrap();
         assert_eq!((sort.name(0), sort.name(1)), ("b.txt", ".a.txt"));
     }
 }

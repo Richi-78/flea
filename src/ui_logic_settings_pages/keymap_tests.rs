@@ -32,7 +32,15 @@ fn key_in(
 }
 
 fn key(preset: &str, name: &str, text: &str, mods: u8, expected: &str) {
-    key_in(preset, name, text, mods, expected, Context::Listing, Frontend::Gui);
+    key_in(
+        preset,
+        name,
+        text,
+        mods,
+        expected,
+        Context::Listing,
+        Frontend::Gui,
+    );
 }
 
 // The Mac preset binds its command chords to Super; every other preset uses Control.
@@ -55,7 +63,15 @@ fn preview_paging_letters_are_shift_keys() {
         key(preset, "F", "F", SHIFT, "previewPageForward");
         key(preset, "B", "B", SHIFT, "previewPageBack");
         key(preset, "F", "f", NONE, "search");
-        key_in(preset, "F", "f", NONE, "copydirpath", Context::Menu, Frontend::Gui);
+        key_in(
+            preset,
+            "F",
+            "f",
+            NONE,
+            "copydirpath",
+            Context::Menu,
+            Frontend::Gui,
+        );
         for (context, forward, back) in [
             (Context::Preview, "previewPageForward", "previewPageBack"),
             (Context::Pdf, "previewPageForward", "previewPageBack"),
@@ -101,12 +117,52 @@ fn brace_and_bracket_step_tabs() {
 fn brackets_turn_sheets_in_the_quick_look_contexts() {
     for preset in PRESETS {
         for context in [Context::Preview, Context::Pdf] {
-            key_in(preset, "BracketLeft", "[", NONE, "previousSheet", context, Frontend::Gui);
-            key_in(preset, "BracketRight", "]", NONE, "nextSheet", context, Frontend::Gui);
+            key_in(
+                preset,
+                "BracketLeft",
+                "[",
+                NONE,
+                "previousSheet",
+                context,
+                Frontend::Gui,
+            );
+            key_in(
+                preset,
+                "BracketRight",
+                "]",
+                NONE,
+                "nextSheet",
+                context,
+                Frontend::Gui,
+            );
         }
-        key_in(preset, "BracketLeft", "[", NONE, "tabPrevious", Context::Listing, Frontend::Gui);
-        key_in(preset, "BracketRight", "]", NONE, "tabNext", Context::Listing, Frontend::Gui);
-        key_in(preset, "BracketRight", "]", NONE, "", Context::Media, Frontend::Gui);
+        key_in(
+            preset,
+            "BracketLeft",
+            "[",
+            NONE,
+            "tabPrevious",
+            Context::Listing,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "BracketRight",
+            "]",
+            NONE,
+            "tabNext",
+            Context::Listing,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "BracketRight",
+            "]",
+            NONE,
+            "",
+            Context::Media,
+            Frontend::Gui,
+        );
     }
 }
 
@@ -138,9 +194,33 @@ fn open_tab_sort_filter_and_sheet_keys() {
 #[test]
 fn insert_and_listing_digits_by_frontend() {
     for preset in PRESETS {
-        key_in(preset, "Insert", "", CTRL, "copy", Context::Listing, Frontend::Tui);
-        key_in(preset, "Insert", "", SHIFT, "paste", Context::Listing, Frontend::Tui);
-        key_in(preset, "Insert", "", CTRL, "", Context::Listing, Frontend::Gui);
+        key_in(
+            preset,
+            "Insert",
+            "",
+            CTRL,
+            "copy",
+            Context::Listing,
+            Frontend::Tui,
+        );
+        key_in(
+            preset,
+            "Insert",
+            "",
+            SHIFT,
+            "paste",
+            Context::Listing,
+            Frontend::Tui,
+        );
+        key_in(
+            preset,
+            "Insert",
+            "",
+            CTRL,
+            "",
+            Context::Listing,
+            Frontend::Gui,
+        );
         for frontend in [Frontend::Tui, Frontend::Gui] {
             key_in(preset, "1", "1", NONE, "tab1", Context::Listing, frontend);
             key_in(preset, "9", "9", NONE, "tab9", Context::Listing, frontend);
@@ -170,7 +250,15 @@ fn bare_digits_name_tags_in_menus_and_nothing_in_fields() {
 fn new_window_and_view_chords() {
     for preset in PRESETS {
         key(preset, "N", "", command_chord(preset), "windowNew");
-        key_in(preset, "N", "", command_chord(preset), "", Context::Listing, Frontend::Tui);
+        key_in(
+            preset,
+            "N",
+            "",
+            command_chord(preset),
+            "",
+            Context::Listing,
+            Frontend::Tui,
+        );
         key(preset, "1", "", view_chord(preset), "viewList");
         key(preset, "2", "", view_chord(preset), "viewColumns");
         key(preset, "3", "", view_chord(preset), "viewGrid");
@@ -222,7 +310,15 @@ fn enter_escape_space_and_chords_per_context() {
         ] {
             key_in(preset, "Return", "", NONE, "open", context, Frontend::Gui);
             key_in(preset, "Enter", "", NONE, "open", context, Frontend::Gui);
-            key_in(preset, "Space", " ", NONE, "preview", context, Frontend::Gui);
+            key_in(
+                preset,
+                "Space",
+                " ",
+                NONE,
+                "preview",
+                context,
+                Frontend::Gui,
+            );
             key_in(preset, "Escape", "", NONE, "escape", context, Frontend::Gui);
             key_in(preset, "D", "d", NONE, "", context, Frontend::Gui);
             key_in(preset, "X", "", CTRL, "", context, Frontend::Gui);
@@ -234,27 +330,131 @@ fn enter_escape_space_and_chords_per_context() {
 #[test]
 fn menu_navigation_keys() {
     for preset in PRESETS {
-        key_in(preset, "Right", "", NONE, "menuRight", Context::Menu, Frontend::Gui);
-        key_in(preset, "Left", "", NONE, "parent", Context::Menu, Frontend::Gui);
-        key_in(preset, "J", "j", NONE, "cursorDown", Context::Menu, Frontend::Gui);
-        key_in(preset, "K", "k", NONE, "cursorUp", Context::Menu, Frontend::Gui);
+        key_in(
+            preset,
+            "Right",
+            "",
+            NONE,
+            "menuRight",
+            Context::Menu,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Left",
+            "",
+            NONE,
+            "parent",
+            Context::Menu,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "J",
+            "j",
+            NONE,
+            "cursorDown",
+            Context::Menu,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "K",
+            "k",
+            NONE,
+            "cursorUp",
+            Context::Menu,
+            Frontend::Gui,
+        );
     }
 }
 
 #[test]
 fn pdf_and_editor_keys() {
     for preset in PRESETS {
-        key_in(preset, "Minus", "-", NONE, "zoomOut", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Plus", "+", SHIFT, "zoomIn", Context::Pdf, Frontend::Gui);
-        key_in(preset, "E", "e", NONE, "expand", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Tab", "", SHIFT, "focusPrevious", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Tab", "", CTRL, "focusPreview", Context::Preview, Frontend::Gui);
+        key_in(
+            preset,
+            "Minus",
+            "-",
+            NONE,
+            "zoomOut",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Plus",
+            "+",
+            SHIFT,
+            "zoomIn",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "E",
+            "e",
+            NONE,
+            "expand",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Tab",
+            "",
+            SHIFT,
+            "focusPrevious",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Tab",
+            "",
+            CTRL,
+            "focusPreview",
+            Context::Preview,
+            Frontend::Gui,
+        );
         key_in(preset, "J", "j", NONE, "", Context::Pdf, Frontend::Gui);
         key_in(preset, "K", "k", NONE, "", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Up", "", NONE, "cursorUp", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Down", "", NONE, "cursorDown", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Return", "", NONE, "open", Context::Pdf, Frontend::Gui);
-        key_in(preset, "Return", "", NONE, "", Context::Editor, Frontend::Gui);
+        key_in(
+            preset,
+            "Up",
+            "",
+            NONE,
+            "cursorUp",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Down",
+            "",
+            NONE,
+            "cursorDown",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Return",
+            "",
+            NONE,
+            "open",
+            Context::Pdf,
+            Frontend::Gui,
+        );
+        key_in(
+            preset,
+            "Return",
+            "",
+            NONE,
+            "",
+            Context::Editor,
+            Frontend::Gui,
+        );
     }
 }
 

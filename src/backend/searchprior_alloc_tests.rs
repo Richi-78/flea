@@ -10,7 +10,9 @@ struct Counting;
 
 fn allocated() {
     let _ = ALLOCATIONS.try_with(|count| {
-        if let Some(value) = count.get() { count.set(Some(value + 1)); }
+        if let Some(value) = count.get() {
+            count.set(Some(value + 1));
+        }
     });
 }
 
@@ -41,16 +43,28 @@ static ALLOCATOR: Counting = Counting;
 #[test]
 fn searchprior_fix1_no_per_match_path_allocations() {
     let mut index = Index::new();
-    for row in 0..100_000 { assert!(index.push(format!("near/report{row:06}.rs"), false)); }
+    for row in 0..100_000 {
+        assert!(index.push(format!("near/report{row:06}.rs"), false));
+    }
     let mut hits: Vec<_> = (0..index.len()).map(|row| (3_500_000, row)).collect();
     let prior = Priors::new(vec![b"/work/near/unrelated.txt".to_vec()], Vec::new());
     ALLOCATIONS.with(|count| count.set(Some(0)));
-    prior.apply(Path::new("/work"), Path::new("/work/near"), &index, &mut hits);
+    prior.apply(
+        Path::new("/work"),
+        Path::new("/work/near"),
+        &index,
+        &mut hits,
+    );
     let count = ALLOCATIONS.with(|count| count.replace(None).unwrap());
     println!("FB3_FIX1 matches={} allocations={count}", hits.len());
-    assert!(count <= 16, "100k matches may grow reusable scratch, never allocate a path for each match: {count}");
+    assert!(
+        count <= 16,
+        "100k matches may grow reusable scratch, never allocate a path for each match: {count}"
+    );
     assert_eq!(hits.len(), 100_000);
-    assert!(hits.iter().all(|(score, _)| *score == 3_500_000 * SCALE + 23));
+    assert!(hits
+        .iter()
+        .all(|(score, _)| *score == 3_500_000 * SCALE + 23));
 }
 
 // Counts the calling thread only, so unrelated workers cannot move an allocation gate.

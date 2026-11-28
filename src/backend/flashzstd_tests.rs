@@ -36,14 +36,38 @@ fn size_of(dir: &TestDir, name: &str, bytes: &[u8]) -> (u64, bool) {
 #[test]
 fn the_frame_header_names_its_content_size_or_nothing() {
     // Descriptor 0x60: two-byte size, single segment; 49744 + 256 answers 50000.
-    assert_eq!(parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0x60, 0x50, 0xC2]).map(|h| h.content), Some(Some(50000)));
+    assert_eq!(
+        parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0x60, 0x50, 0xC2]).map(|h| h.content),
+        Some(Some(50000))
+    );
     // Descriptor 0xA0: four-byte size, single segment, answers 100000.
-    assert_eq!(parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0xA0, 0xA0, 0x86, 0x01, 0x00]).map(|h| h.content), Some(Some(100000)));
+    assert_eq!(
+        parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0xA0, 0xA0, 0x86, 0x01, 0x00]).map(|h| h.content),
+        Some(Some(100000))
+    );
     // Descriptor 0x20: one-byte size, single segment with no dictionary, answers 100.
-    assert_eq!(parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x64]), Some(Header { len: 6, content: Some(100), checksum: false }));
+    assert_eq!(
+        parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0x20, 0x64]),
+        Some(Header {
+            len: 6,
+            content: Some(100),
+            checksum: false
+        })
+    );
     // Descriptor 0x00: no size recorded without single segment, so unknown, never zero.
-    assert_eq!(parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x00]), Some(Header { len: 6, content: None, checksum: false }));
-    assert_eq!(parse_header(&[0x28, 0xB5]), None, "a short head is unknown, not a size");
+    assert_eq!(
+        parse_header(&[0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x00]),
+        Some(Header {
+            len: 6,
+            content: None,
+            checksum: false
+        })
+    );
+    assert_eq!(
+        parse_header(&[0x28, 0xB5]),
+        None,
+        "a short head is unknown, not a size"
+    );
     assert_eq!(parse_header(b"not a frame at all"), None);
 }
 
@@ -61,8 +85,16 @@ fn b6_a_truncated_second_frame_is_unknown() {
     let mut both = frame(PLAIN, &[1u8; 10]);
     let whole = both.len();
     both.extend(frame(PLAIN, &[2u8; 7]));
-    assert_eq!(size_of(&d, "cut.zst", &both[..whole + 10]), (0, false), "the second frame's block runs past the file");
-    assert_eq!(size_of(&d, "half.zst", &both[..whole + 3]), (0, false), "the second frame's header is cut");
+    assert_eq!(
+        size_of(&d, "cut.zst", &both[..whole + 10]),
+        (0, false),
+        "the second frame's block runs past the file"
+    );
+    assert_eq!(
+        size_of(&d, "half.zst", &both[..whole + 3]),
+        (0, false),
+        "the second frame's header is cut"
+    );
 }
 
 #[test]
@@ -105,7 +137,11 @@ fn a_reserved_block_type_and_an_overflowing_sum_are_unknown() {
     };
     let mut twice = huge(1 << 63);
     twice.extend(huge(1 << 63));
-    assert_eq!(size_of(&d, "overflow.zst", &twice), (0, false), "two frames of 2^63 overflow u64");
+    assert_eq!(
+        size_of(&d, "overflow.zst", &twice),
+        (0, false),
+        "two frames of 2^63 overflow u64"
+    );
     assert_eq!(size_of(&d, "one.zst", &huge(1 << 62)), (1 << 62, true));
 }
 

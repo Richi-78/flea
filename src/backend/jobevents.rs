@@ -312,7 +312,12 @@ pub(crate) fn request(out: &mut impl Write, ops: &mut Ops, line: &str) -> super:
                     ops.jobs.next_order += 1;
                     job.order = ops.jobs.next_order;
                     ops.detached.insert(id, &job.cancel);
-                    if let Some(target) = job.work.as_ref().filter(|_| !job.prepared).and_then(|w| w.target()) {
+                    if let Some(target) = job
+                        .work
+                        .as_ref()
+                        .filter(|_| !job.prepared)
+                        .and_then(|w| w.target())
+                    {
                         job.reason = "checking target".into();
                         super::jobstart::check_target(id, target, &ops.tx);
                     }

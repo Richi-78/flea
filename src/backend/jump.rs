@@ -1,7 +1,7 @@
 // The path bar's folder jump, answered once per open of the bar; see docs/protocol.md "jump".
+use crate::backend::mountinfo::{enclosing, mounts_in};
 use crate::backend::opsreq::OpMsg;
 use crate::json::escape;
-use crate::backend::mountinfo::{enclosing, mounts_in};
 use flea::bytename::ExactText as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read;
@@ -53,28 +53,57 @@ struct Candidate {
 }
 
 // Answered on its own thread: zoxide is a subprocess and a stat can block, so the loop never waits.
-pub fn request(id: usize, ranking: usize, favourites: Vec<String>, recent: Vec<String>, replies: Sender<OpMsg>) {
+pub fn request(
+    id: usize,
+    ranking: usize,
+    favourites: Vec<String>,
+    recent: Vec<String>,
+    replies: Sender<OpMsg>,
+) {
     // Meta's variant carries any finished line; it exists for the same reason, a subprocess the loop must not wait on.
     std::thread::spawn(move || {
-        let _ = replies.send(OpMsg::Meta { line: answer("zoxide", id, ranking, &favourites, &recent) });
+        let _ = replies.send(OpMsg::Meta {
+            line: answer("zoxide", id, ranking, &favourites, &recent),
+        });
     });
 }
 
 // Production entry: the recent files go through recent_folder on the same budget as every other check.
-fn answer(program: &str, id: usize, ranking: usize, favourites: &[String], recent: &[String]) -> String {
-    answer_checked(program, id, ranking, favourites, recent, CHECK_LIMIT, recent_folder)
+fn answer(
+    program: &str,
+    id: usize,
+    ranking: usize,
+    favourites: &[String],
+    recent: &[String],
+) -> String {
+    answer_checked(
+        program,
+        id,
+        ranking,
+        favourites,
+        recent,
+        CHECK_LIMIT,
+        recent_folder,
+    )
 }
 
 // recent_check is a parameter so tests can stand a wedged stat in for the real one.
 fn answer_checked(
-    program: &str, id: usize, ranking: usize, favourites: &[String], recent: &[String],
-    limit: Duration, recent_check: fn(&Candidate) -> Option<String>,
+    program: &str,
+    id: usize,
+    ranking: usize,
+    favourites: &[String],
+    recent: &[String],
+    limit: Duration,
+    recent_check: fn(&Candidate) -> Option<String>,
 ) -> String {
     let started = Instant::now();
     let ranked = kept_ranking(ranking).unwrap_or_else(|| {
         let fresh = zoxide(program, ZOXIDE_LIMIT);
         if let Some(rows) = &fresh {
-            *KEPT_RANKING.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((id, rows.clone()));
+            *KEPT_RANKING
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((id, rows.clone()));
         }
         fresh.unwrap_or_else(last_ranking)
     });
@@ -83,18 +112,31 @@ fn answer_checked(
     let mut found = existing(candidates(favourites, &paths), limit, is_dir_path, &mounts);
     let (parents, files) = recent_parents(recent);
     let resolved = resolve_parents(parents, limit, &mounts);
-    let recent_candidates: Vec<Candidate> = files.into_iter()
+    let recent_candidates: Vec<Candidate> = files
+        .into_iter()
         .filter(|(_, parent)| resolved.contains(parent))
-        .map(|(file, _)| Candidate { source: Source::Recent, path: file })
+        .map(|(file, _)| Candidate {
+            source: Source::Recent,
+            path: file,
+        })
         .collect();
     found.extend(existing(recent_candidates, limit, recent_check, &mounts));
-    jumped_line(id, &found, &ranked, started.elapsed().as_secs_f64() * 1000.0)
+    jumped_line(
+        id,
+        &found,
+        &ranked,
+        started.elapsed().as_secs_f64() * 1000.0,
+    )
 }
 
 // The whole ask of an open names the provisional ask before it (0 names none), and that ask's ranking answers it.
 fn kept_ranking(ranking: usize) -> Option<Vec<(String, f64)>> {
-    let kept = KEPT_RANKING.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    kept.as_ref().filter(|(id, _)| ranking != 0 && *id == ranking).map(|(_, rows)| rows.clone())
+    let kept = KEPT_RANKING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    kept.as_ref()
+        .filter(|(id, _)| ranking != 0 && *id == ranking)
+        .map(|(_, rows)| rows.clone())
 }
 
 // --all keeps zoxide from pruning its database on a query Flea made, --score is the frecency the client ranks by, and None means no run of its own answered (one in flight, or past its limit).
@@ -124,7 +166,10 @@ fn zoxide(program: &str, limit: Duration) -> Option<Vec<(String, f64)>> {
         }
         let _ = tx.send(text);
     });
-    let text = rx.recv_timeout(limit).map(|text| (true, text)).unwrap_or((false, Vec::new()));
+    let text = rx
+        .recv_timeout(limit)
+        .map(|text| (true, text))
+        .unwrap_or((false, Vec::new()));
     // Short of the cap means the pipe closed; at the cap, or past the limit with nothing, zoxide may still be running.
     let whole = !text.1.is_empty() && (text.1.len() as u64) < ZOXIDE_BYTES;
     if !whole {
@@ -145,7 +190,9 @@ fn zoxide(program: &str, limit: Duration) -> Option<Vec<(String, f64)>> {
         return None;
     }
     let ranked = ranked_paths(&String::from_utf8_lossy(&text.1), whole);
-    *LAST_ZOXIDE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = ranked.clone();
+    *LAST_ZOXIDE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = ranked.clone();
     Some(ranked)
 }
 
@@ -167,7 +214,10 @@ fn reaped_within(child: &mut std::process::Child, grace: Duration) -> bool {
 
 // The ranking kept from the last run that answered before its limit, empty on a first-ever open.
 fn last_ranking() -> Vec<(String, f64)> {
-    LAST_ZOXIDE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    LAST_ZOXIDE
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
 }
 
 // Sample input: "  80.0 /home/gm/My Documents", a right-aligned score, one space, then the path, which may hold spaces.
@@ -184,7 +234,9 @@ fn ranked_paths(text: &str, whole: bool) -> Vec<(String, f64)> {
             None => continue,
         };
         match score.parse::<f64>() {
-            Ok(score) if score.is_finite() && path.starts_with('/') => out.push((path.to_string(), score)),
+            Ok(score) if score.is_finite() && path.starts_with('/') => {
+                out.push((path.to_string(), score))
+            }
             _ => continue,
         }
         if out.len() == ZOXIDE_ROWS {
@@ -198,10 +250,16 @@ fn ranked_paths(text: &str, whole: bool) -> Vec<(String, f64)> {
 fn candidates(favourites: &[String], ranked: &[String]) -> Vec<Candidate> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
-    for (source, paths) in [Source::Favourite, Source::Zoxide].into_iter().zip([favourites, ranked]) {
+    for (source, paths) in [Source::Favourite, Source::Zoxide]
+        .into_iter()
+        .zip([favourites, ranked])
+    {
         for path in paths.iter().filter(|path| path.starts_with('/')) {
             if seen.insert(path.as_str()) {
-                out.push(Candidate { source, path: path.clone() });
+                out.push(Candidate {
+                    source,
+                    path: path.clone(),
+                });
             }
         }
     }
@@ -239,9 +297,22 @@ fn recent_folder(candidate: &Candidate) -> Option<String> {
 }
 
 // Every folder recent files sit in, checked once each; an unresolved parent drops every file under it.
-fn resolve_parents(parents: Vec<String>, limit: Duration, mounts: &[(PathBuf, String)]) -> HashSet<String> {
-    let own: Vec<Candidate> = parents.into_iter().map(|path| Candidate { source: Source::Recent, path }).collect();
-    existing(own, limit, is_dir_path, mounts).into_iter().map(|(_, path)| path).collect()
+fn resolve_parents(
+    parents: Vec<String>,
+    limit: Duration,
+    mounts: &[(PathBuf, String)],
+) -> HashSet<String> {
+    let own: Vec<Candidate> = parents
+        .into_iter()
+        .map(|path| Candidate {
+            source: Source::Recent,
+            path,
+        })
+        .collect();
+    existing(own, limit, is_dir_path, mounts)
+        .into_iter()
+        .map(|(_, path)| path)
+        .collect()
 }
 
 // A folder stands for itself when it is one.
@@ -265,16 +336,26 @@ fn key_for(path: &str, mounts: &[(PathBuf, String)]) -> String {
 }
 
 fn checking() -> std::sync::MutexGuard<'static, BTreeMap<String, Vec<(u64, Instant)>>> {
-    CHECKING.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    CHECKING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 // One check, unless a check on the same key already ran past its open's deadline: that one is wedged.
-fn checked(candidate: &Candidate, key: &str, deadline: Instant, check: fn(&Candidate) -> Option<String>) -> Option<String> {
+fn checked(
+    candidate: &Candidate,
+    key: &str,
+    deadline: Instant,
+    check: fn(&Candidate) -> Option<String>,
+) -> Option<String> {
     let ticket = TICKETS.fetch_add(1, Ordering::SeqCst);
     {
         let mut table = checking();
         let running = table.entry(key.to_string()).or_default();
-        if running.iter().any(|(_, given_up)| Instant::now() >= *given_up) {
+        if running
+            .iter()
+            .any(|(_, given_up)| Instant::now() >= *given_up)
+        {
             return None;
         }
         running.push((ticket, deadline));
@@ -291,19 +372,33 @@ fn checked(candidate: &Candidate, key: &str, deadline: Instant, check: fn(&Candi
 }
 
 // Each source is checked on a thread of its own; whatever has not answered by the limit is dropped.
-fn existing(candidates: Vec<Candidate>, limit: Duration, check: fn(&Candidate) -> Option<String>, mounts: &[(PathBuf, String)]) -> Vec<(Source, String)> {
+fn existing(
+    candidates: Vec<Candidate>,
+    limit: Duration,
+    check: fn(&Candidate) -> Option<String>,
+    mounts: &[(PathBuf, String)],
+) -> Vec<(Source, String)> {
     let total = candidates.len();
     let deadline = Instant::now() + limit;
     let (tx, rx) = channel();
     for source in SOURCES {
-        let own: Vec<(usize, Candidate, String)> = candidates.iter().enumerate()
+        let own: Vec<(usize, Candidate, String)> = candidates
+            .iter()
+            .enumerate()
             .filter(|(_, candidate)| candidate.source == source)
             .map(|(index, candidate)| (index, candidate.clone(), key_for(&candidate.path, mounts)))
             .collect();
         let tx = tx.clone();
         std::thread::spawn(move || {
             for (index, candidate, key) in own {
-                if tx.send((index, candidate.source, checked(&candidate, &key, deadline, check))).is_err() {
+                if tx
+                    .send((
+                        index,
+                        candidate.source,
+                        checked(&candidate, &key, deadline, check),
+                    ))
+                    .is_err()
+                {
                     return;
                 }
             }
@@ -312,7 +407,9 @@ fn existing(candidates: Vec<Candidate>, limit: Duration, check: fn(&Candidate) -
     drop(tx);
     let mut found: Vec<Option<(Source, String)>> = vec![None; total];
     // Ends at the limit, or as soon as every source's thread has finished and dropped its sender.
-    while let Ok((index, source, resolved)) = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+    while let Ok((index, source, resolved)) =
+        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+    {
         found[index] = resolved.map(|path| (source, path));
     }
     found.into_iter().flatten().collect()
@@ -320,7 +417,10 @@ fn existing(candidates: Vec<Candidate>, limit: Duration, check: fn(&Candidate) -
 
 // A folder appears once, in the first source that names it; frecency rides along for any ranked folder.
 fn jumped_line(id: usize, found: &[(Source, String)], scores: &[(String, f64)], ms: f64) -> String {
-    let ranked: HashMap<&str, f64> = scores.iter().map(|(path, score)| (path.as_str(), *score)).collect();
+    let ranked: HashMap<&str, f64> = scores
+        .iter()
+        .map(|(path, score)| (path.as_str(), *score))
+        .collect();
     let mut seen = HashSet::new();
     let mut lists: [Vec<String>; 3] = [Vec::new(), Vec::new(), Vec::new()];
     let mut frecency = Vec::new();
@@ -334,7 +434,12 @@ fn jumped_line(id: usize, found: &[(Source, String)], scores: &[(String, f64)], 
     }
     format!(
         r#"{{"t":"jumped","id":{},"favourites":[{}],"zoxide":[{}],"recent":[{}],"frecency":{{{}}},"ms":{:.3}}}"#,
-        id, lists[0].join(","), lists[1].join(","), lists[2].join(","), frecency.join(","), ms
+        id,
+        lists[0].join(","),
+        lists[1].join(","),
+        lists[2].join(","),
+        frecency.join(","),
+        ms
     )
 }
 

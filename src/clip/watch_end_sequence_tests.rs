@@ -10,10 +10,22 @@ const BARRIER_PARTIES: usize = 2;
 fn pending_selection(watching: &mut Watching) -> std::fs::File {
     let conn = watching.conn.as_mut().unwrap();
     offer(conn, PENDING_OFFER, &[format::GNOME]);
-    let retired = conn.next_raw(WATCHDOG_MS).unwrap().expect("the old offer is retired");
-    assert_eq!((retired.sender, retired.opcode), (INITIAL_OFFER, OFFER_DESTROY));
-    let request = conn.next_raw(WATCHDOG_MS).unwrap().expect("the pending GNOME receive");
-    assert_eq!((request.sender, request.opcode), (PENDING_OFFER, OFFER_RECEIVE));
+    let retired = conn
+        .next_raw(WATCHDOG_MS)
+        .unwrap()
+        .expect("the old offer is retired");
+    assert_eq!(
+        (retired.sender, retired.opcode),
+        (INITIAL_OFFER, OFFER_DESTROY)
+    );
+    let request = conn
+        .next_raw(WATCHDOG_MS)
+        .unwrap()
+        .expect("the pending GNOME receive");
+    assert_eq!(
+        (request.sender, request.opcode),
+        (PENDING_OFFER, OFFER_RECEIVE)
+    );
     std::fs::File::from(conn.take_fd(WATCHDOG_MS).unwrap().unwrap())
 }
 
@@ -21,19 +33,36 @@ fn ordered_reads(exit_first: bool) {
     let state = shared();
     let mut watching = Watching::with_state(state.clone(), false);
     watching.report(INITIAL_OFFER, TOKEN, None);
-    let mut pending = if exit_first { None } else { Some(pending_selection(&mut watching)) };
+    let mut pending = if exit_first {
+        None
+    } else {
+        Some(pending_selection(&mut watching))
+    };
     let started = Arc::new(Barrier::new(BARRIER_PARTIES));
     let release = Arc::new(Barrier::new(BARRIER_PARTIES));
     let (replies, exit_lines) = channel();
     let reader_started = started.clone();
     let reader_release = release.clone();
-    let reader = std::thread::spawn(move || reread(&replies, &state, TOKEN, || {
-        reader_started.wait();
-        reader_release.wait();
-        Ok(crate::clip::control::OfferFiles {
-            op: "none".into(), paths: Vec::new(), token: String::new(), skipped: 0, owner_pid: None,
-        })
-    }, || false, |_| {}));
+    let reader = std::thread::spawn(move || {
+        reread(
+            &replies,
+            &state,
+            TOKEN,
+            || {
+                reader_started.wait();
+                reader_release.wait();
+                Ok(crate::clip::control::OfferFiles {
+                    op: "none".into(),
+                    paths: Vec::new(),
+                    token: String::new(),
+                    skipped: 0,
+                    owner_pid: None,
+                })
+            },
+            || false,
+            |_| {},
+        )
+    });
     started.wait();
     if exit_first {
         pending = Some(pending_selection(&mut watching));
@@ -41,18 +70,35 @@ fn ordered_reads(exit_first: bool) {
     release.wait();
     let reported = reader.join().unwrap();
     let mut pending = pending.unwrap();
-    pending.write_all(&format::build_gnome("copy", &["/tmp/new".into()])).unwrap();
+    pending
+        .write_all(&format::build_gnome("copy", &["/tmp/new".into()]))
+        .unwrap();
     drop(pending);
     watching.finish();
     if exit_first {
-        assert!(!reported, "an exit read begun before the selection event must yield");
-        assert!(exit_lines.try_recv().is_err(), "the older exit read emits nothing");
+        assert!(
+            !reported,
+            "an exit read begun before the selection event must yield"
+        );
+        assert!(
+            exit_lines.try_recv().is_err(),
+            "the older exit read emits nothing"
+        );
         let line = changed(&watching.incoming);
         assert_eq!(field_str_array(&line, "paths"), vec!["/tmp/new"]);
     } else {
-        assert!(reported, "an exit read begun after the selection event may report");
-        assert_eq!(field_str(&changed(&exit_lines), "clip").as_deref(), Some("none"));
-        assert!(watching.incoming.try_recv().is_err(), "delayed watcher bytes cannot restore the ended selection");
+        assert!(
+            reported,
+            "an exit read begun after the selection event may report"
+        );
+        assert_eq!(
+            field_str(&changed(&exit_lines), "clip").as_deref(),
+            Some("none")
+        );
+        assert!(
+            watching.incoming.try_recv().is_err(),
+            "delayed watcher bytes cannot restore the ended selection"
+        );
     }
 }
 
@@ -75,18 +121,32 @@ fn a_reconnected_identical_selection_still_watches_its_owner() {
     let mut conn = over(crate::clip::testutil::accept(&watching.listener, watchdog()).unwrap());
     hello(&mut conn);
     let answers = HashMap::from([
-        (format::FLEA.into(), format!("cut {} {}", TOKEN, owner.0.as_ref().unwrap().id()).into_bytes()),
-        (format::GNOME.into(), format::build_gnome("cut", &["/tmp/a".into()])),
+        (
+            format::FLEA.into(),
+            format!("cut {} {}", TOKEN, owner.0.as_ref().unwrap().id()).into_bytes(),
+        ),
+        (
+            format::GNOME.into(),
+            format::build_gnome("cut", &["/tmp/a".into()]),
+        ),
     ]);
     offer(&mut conn, INITIAL_OFFER, &[format::FLEA, format::GNOME]);
     serve_n(&mut conn, &answers, FLEA_RECEIVES);
     // A primary-offer retirement proves the preceding selection read and tracking completed.
     let mut payload = Vec::new();
     wire::put_u32(&mut payload, PRIMARY_BARRIER_OFFER);
-    conn.send(READER_DEVICE, DEVICE_DATA_OFFER, &payload, &[]).unwrap();
-    conn.send(READER_DEVICE, DEVICE_PRIMARY_SELECTION, &payload, &[]).unwrap();
-    let retired = conn.next_raw(WATCHDOG_MS).unwrap().expect("the watcher finished the repeated selection");
-    assert_eq!((retired.sender, retired.opcode), (PRIMARY_BARRIER_OFFER, OFFER_DESTROY));
+    conn.send(READER_DEVICE, DEVICE_DATA_OFFER, &payload, &[])
+        .unwrap();
+    conn.send(READER_DEVICE, DEVICE_PRIMARY_SELECTION, &payload, &[])
+        .unwrap();
+    let retired = conn
+        .next_raw(WATCHDOG_MS)
+        .unwrap()
+        .expect("the watcher finished the repeated selection");
+    assert_eq!(
+        (retired.sender, retired.opcode),
+        (PRIMARY_BARRIER_OFFER, OFFER_DESTROY)
+    );
     watching.conn = Some(conn);
     owner.0.as_mut().unwrap().kill().unwrap();
     let fresh = crate::clip::testutil::accept(&watching.listener, watchdog());
@@ -95,12 +155,27 @@ fn a_reconnected_identical_selection_still_watches_its_owner() {
         let mut fresh = over(stream);
         let callback = read_start(&mut fresh);
         empty(&mut fresh, callback);
-        assert_eq!(field_str(&changed(&watching.incoming), "clip").as_deref(), Some("none"));
-        assert!(fresh.next_raw(WATCHDOG_MS).unwrap().is_none(), "the fresh read completed");
+        assert_eq!(
+            field_str(&changed(&watching.incoming), "clip").as_deref(),
+            Some("none")
+        );
+        assert!(
+            fresh.next_raw(WATCHDOG_MS).unwrap().is_none(),
+            "the fresh read completed"
+        );
     }
     std::fs::remove_file(watching.dir.join("socket")).unwrap();
     watching.finish();
-    assert!(received_fresh, "a repeated selection after reconnect must arm the owner's exit read");
-    assert!(field_str(&changed(&watching.incoming), "error").is_some(), "only the final connection-loss error remains");
-    assert!(watching.incoming.try_recv().is_err(), "the repeated selection is still deduped");
+    assert!(
+        received_fresh,
+        "a repeated selection after reconnect must arm the owner's exit read"
+    );
+    assert!(
+        field_str(&changed(&watching.incoming), "error").is_some(),
+        "only the final connection-loss error remains"
+    );
+    assert!(
+        watching.incoming.try_recv().is_err(),
+        "the repeated selection is still deduped"
+    );
 }

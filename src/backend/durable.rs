@@ -3,9 +3,9 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 #[cfg(test)]
 use std::sync::Condvar;
+use std::sync::{Arc, Mutex};
 
 // Test builds only: forced-durable paths, injected mountinfo text, fsync fault flags, flush counts; a release build has none of it.
 #[cfg(test)]
@@ -68,7 +68,10 @@ const NTFS3_SUPER_MAGIC: i64 = 0x7366746e;
 
 // Sample input: 0x4D44 trues, 0xEF53 falses.
 pub fn fat_magic_is_durable(magic: i64) -> bool {
-    magic == MSDOS_SUPER_MAGIC || magic == EXFAT_SUPER_MAGIC || magic == NTFS_SUPER_MAGIC || magic == NTFS3_SUPER_MAGIC
+    magic == MSDOS_SUPER_MAGIC
+        || magic == EXFAT_SUPER_MAGIC
+        || magic == NTFS_SUPER_MAGIC
+        || magic == NTFS3_SUPER_MAGIC
 }
 
 #[cfg(test)]
@@ -101,7 +104,8 @@ fn seam_flush(_dir: bool) -> bool {
 // Rclone lands in its cache first, so an fsync here would force its background upload now.
 pub fn dest_is_rclone(dest: &Path) -> bool {
     std::fs::read_to_string("/proc/self/mountinfo").is_ok_and(|body| {
-        crate::backend::mountinfo::mount_entry_in(dest, &body).is_some_and(|e| fstype_is_rclone(&e.fstype))
+        crate::backend::mountinfo::mount_entry_in(dest, &body)
+            .is_some_and(|e| fstype_is_rclone(&e.fstype))
     })
 }
 
@@ -130,8 +134,13 @@ pub fn dest_is_durable(dest: &Path) -> bool {
 }
 
 // A FAT name or a pull-out disk under these sysfs and dev roots; tests pass their own sample roots.
-pub(crate) fn entry_is_durable_under(sys: &Path, dev: &Path, e: &crate::backend::mountinfo::MountEntry) -> bool {
-    fat_name_is_durable(&e.fstype) || crate::backend::extclass::removable::removable_under(sys, dev, e)
+pub(crate) fn entry_is_durable_under(
+    sys: &Path,
+    dev: &Path,
+    e: &crate::backend::mountinfo::MountEntry,
+) -> bool {
+    fat_name_is_durable(&e.fstype)
+        || crate::backend::extclass::removable::removable_under(sys, dev, e)
 }
 
 // Sample input: "/dev/sda1" trues, "remote:" falses.
@@ -151,7 +160,8 @@ pub(crate) fn batch_syncfs_for(dest: &Path, body: &str, durable: bool, rclone: b
 }
 
 fn rclone_in(dest: &Path, body: &str) -> bool {
-    crate::backend::mountinfo::mount_entry_in(dest, body).is_some_and(|e| fstype_is_rclone(&e.fstype))
+    crate::backend::mountinfo::mount_entry_in(dest, body)
+        .is_some_and(|e| fstype_is_rclone(&e.fstype))
 }
 
 // The done line's own words for a folder the drive would not confirm, printable as-is.
@@ -189,7 +199,10 @@ struct Gate {
 #[cfg(test)]
 impl Gate {
     fn new() -> Gate {
-        Gate { open: Mutex::new(false), opened: Condvar::new() }
+        Gate {
+            open: Mutex::new(false),
+            opened: Condvar::new(),
+        }
     }
 
     fn wait(&self) {
@@ -224,14 +237,28 @@ impl Wave {
                 if let Some(gate) = &behind {
                     gate.wait();
                 }
-                held.lock().unwrap_or_else(|e| e.into_inner()).take().map_or(Ok(()), close_one)
+                held.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .map_or(Ok(()), close_one)
             };
             match std::thread::Builder::new().spawn(close) {
                 Ok(closer) => closers.push(closer),
-                Err(_) => failed |= slot.lock().unwrap_or_else(|e| e.into_inner()).take().is_some_and(|file| checked(file).is_err()),
+                Err(_) => {
+                    failed |= slot
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()
+                        .is_some_and(|file| checked(file).is_err())
+                }
             }
         }
-        Wave { closers, failed, #[cfg(test)] gate }
+        Wave {
+            closers,
+            failed,
+            #[cfg(test)]
+            gate,
+        }
     }
 }
 
@@ -267,15 +294,36 @@ impl Durability {
 
     // Sample input: Some("... vfat /dev/sda1 ...") batches a durable dest, None never does without a mount table.
     fn begin_from(dest: &Path, mountinfo: Option<&str>) -> Durability {
-        let real = mountinfo.map_or_else(|| dest.to_path_buf(), |body| crate::backend::extclass::resolved_in(dest, body));
-        let rclone = mountinfo.map_or_else(|| dest_is_rclone(dest), |body| rclone_in(dest, body) || rclone_in(&real, body));
+        let real = mountinfo.map_or_else(
+            || dest.to_path_buf(),
+            |body| crate::backend::extclass::resolved_in(dest, body),
+        );
+        let rclone = mountinfo.map_or_else(
+            || dest_is_rclone(dest),
+            |body| rclone_in(dest, body) || rclone_in(&real, body),
+        );
         let durable = !rclone && dest_is_durable(dest);
         let batch_syncfs = match mountinfo {
-            Some(body) => batch_syncfs_for(dest, body, durable, rclone) || batch_syncfs_for(&real, body, durable, rclone),
+            Some(body) => {
+                batch_syncfs_for(dest, body, durable, rclone)
+                    || batch_syncfs_for(&real, body, durable, rclone)
+            }
             None => false,
         };
-        Durability { durable, rclone, file_failed: false, batch_syncfs, rename_fat: false, unsettled: false, closes_failed: false, held: Vec::new(),
-            held_bytes: 0, wave: Wave::default(), touched: HashSet::new(), last: None }
+        Durability {
+            durable,
+            rclone,
+            file_failed: false,
+            batch_syncfs,
+            rename_fat: false,
+            unsettled: false,
+            closes_failed: false,
+            held: Vec::new(),
+            held_bytes: 0,
+            wave: Wave::default(),
+            touched: HashSet::new(),
+            last: None,
+        }
     }
 
     // A landed file stays open until its batch confirms; 64 closes or one slice of still unconfirmed bytes land with one syncfs.
@@ -345,7 +393,10 @@ impl Durability {
         #[cfg(test)]
         {
             RELEASES.with(|v| v.set(v.get() + files.len()));
-            ORDER_LOG.with(|v| v.borrow_mut().extend(files.iter().map(|_| "release".to_string())));
+            ORDER_LOG.with(|v| {
+                v.borrow_mut()
+                    .extend(files.iter().map(|_| "release".to_string()))
+            });
         }
         self.wave = Wave::start(files);
     }
@@ -412,7 +463,11 @@ impl Durability {
     // A cancelled tree removed its own folders, so they leave the touched set with it.
     pub fn forget_tree(&mut self, root: &Path) {
         self.touched.retain(|p| p != root && !p.starts_with(root));
-        if self.last.as_deref().is_some_and(|l| l == root || l.starts_with(root)) {
+        if self
+            .last
+            .as_deref()
+            .is_some_and(|l| l == root || l.starts_with(root))
+        {
             self.last = None;
         }
     }
@@ -446,7 +501,9 @@ impl Durability {
         self.settle_held()?;
         let mut first: Option<std::io::Error> = None;
         for dir in self.ordered() {
-            let wanted = dsts.iter().any(|dst| dir.starts_with(dst) || Some(dir.as_path()) == dst.parent());
+            let wanted = dsts
+                .iter()
+                .any(|dst| dir.starts_with(dst) || Some(dir.as_path()) == dst.parent());
             if wanted {
                 if let Err(e) = fsync_dir(&dir) {
                     first.get_or_insert(e);
@@ -517,7 +574,14 @@ pub fn sync_range_write(f: &std::fs::File, offset: u64, len: u64) -> std::io::Re
         return Err(std::io::Error::other("simulated fsync failure"));
     }
     use std::os::unix::io::AsRawFd;
-    let rc = unsafe { sync_file_range(f.as_raw_fd(), offset as i64, len as i64, SYNC_FILE_RANGE_WRITE) };
+    let rc = unsafe {
+        sync_file_range(
+            f.as_raw_fd(),
+            offset as i64,
+            len as i64,
+            SYNC_FILE_RANGE_WRITE,
+        )
+    };
     if rc == 0 {
         Ok(())
     } else {
@@ -556,7 +620,10 @@ pub fn range_unsupported(e: &std::io::Error) -> bool {
     const ESPIPE: i32 = 29;
     const ENOSYS: i32 = 38;
     const EOPNOTSUPP: i32 = 95;
-    matches!(e.raw_os_error(), Some(EINVAL) | Some(ESPIPE) | Some(ENOSYS) | Some(EOPNOTSUPP))
+    matches!(
+        e.raw_os_error(),
+        Some(EINVAL) | Some(ESPIPE) | Some(ENOSYS) | Some(EOPNOTSUPP)
+    )
 }
 
 pub fn fsync_dir(path: &Path) -> std::io::Result<()> {
@@ -625,11 +692,19 @@ pub fn drive_name_in(dest: &Path, body: &str) -> String {
         }
     }
     if let Some(entry) = crate::backend::mountinfo::mount_entry_in(dest, body) {
-        if let Some(name) = entry.mount.file_name().and_then(|n| n.to_str()).filter(|n| !n.is_empty()) {
+        if let Some(name) = entry
+            .mount
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+        {
             return name.to_string();
         }
     }
-    dest.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| dest.to_string_lossy().into_owned())
+    dest.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| dest.to_string_lossy().into_owned())
 }
 
 // Sample input: /run/media/gm/128GB/photos answers "128GB".
@@ -640,7 +715,11 @@ pub fn drive_name(dest: &Path) -> String {
 
 // Sample output: {"t":"transferprogress","id":1,"index":0,"name":"","bytes":0,"total":0,"scanned":0,"phase":"writing","drive":"128GB"}
 pub fn writing_line(id: usize, drive: &str) -> String {
-    format!(r#"{{"t":"transferprogress","id":{},"index":0,"name":"","bytes":0,"total":0,"scanned":0,"phase":"writing","drive":"{}"}}"#, id, crate::json::escape(drive))
+    format!(
+        r#"{{"t":"transferprogress","id":{},"index":0,"name":"","bytes":0,"total":0,"scanned":0,"phase":"writing","drive":"{}"}}"#,
+        id,
+        crate::json::escape(drive)
+    )
 }
 
 pub struct Finish {
@@ -649,36 +728,71 @@ pub struct Finish {
 }
 
 // After the last landed file: one writing line, then the settled batch syncfs, then every touched directory, then the last close wave joined.
-pub fn finish(id: usize, tx: &std::sync::mpsc::Sender<crate::backend::opsreq::OpMsg>, durability: &mut Durability, dest: &Path, landed: usize) -> Finish {
+pub fn finish(
+    id: usize,
+    tx: &std::sync::mpsc::Sender<crate::backend::opsreq::OpMsg>,
+    durability: &mut Durability,
+    dest: &Path,
+    landed: usize,
+) -> Finish {
     let finished = confirm_finish(id, tx, durability, dest, landed);
     // The done line goes out after this returns, so no descriptor may stay open on the drive past it.
     durability.drain();
     // A held file whose close failed after its batch confirmed leaves the whole result unconfirmed.
     if durability.closes_failed {
-        return Finish { ok: false, note: super::copyfile::landed::FILE_UNCONFIRMED.to_string() };
+        return Finish {
+            ok: false,
+            note: super::copyfile::landed::FILE_UNCONFIRMED.to_string(),
+        };
     }
     finished
 }
 
-fn confirm_finish(id: usize, tx: &std::sync::mpsc::Sender<crate::backend::opsreq::OpMsg>, durability: &mut Durability, dest: &Path, landed: usize) -> Finish {
+fn confirm_finish(
+    id: usize,
+    tx: &std::sync::mpsc::Sender<crate::backend::opsreq::OpMsg>,
+    durability: &mut Durability,
+    dest: &Path,
+    landed: usize,
+) -> Finish {
     // Nothing to confirm sends no syncfs; finish still drains the held descriptors, so an eject never waits on one.
     if landed == 0 {
-        return Finish { ok: false, note: String::new() };
+        return Finish {
+            ok: false,
+            note: String::new(),
+        };
     }
     if durability.rclone {
-        return Finish { ok: false, note: RCLONE_NOTE.to_string() };
+        return Finish {
+            ok: false,
+            note: RCLONE_NOTE.to_string(),
+        };
     }
     if !durability.durable {
-        return Finish { ok: false, note: String::new() };
+        return Finish {
+            ok: false,
+            note: String::new(),
+        };
     }
-    let _ = tx.send(crate::backend::opsreq::OpMsg::Meta { line: writing_line(id, &drive_name(dest)) });
+    let _ = tx.send(crate::backend::opsreq::OpMsg::Meta {
+        line: writing_line(id, &drive_name(dest)),
+    });
     if durability.file_failed {
-        return Finish { ok: false, note: String::new() };
+        return Finish {
+            ok: false,
+            note: String::new(),
+        };
     }
     // flush_dirs settles held files first, so every file is handed to a wave before the folders confirm.
     match durability.flush_dirs() {
-        Ok(()) => Finish { ok: true, note: String::new() },
-        Err(_) => Finish { ok: false, note: DIR_UNCONFIRMED.to_string() },
+        Ok(()) => Finish {
+            ok: true,
+            note: String::new(),
+        },
+        Err(_) => Finish {
+            ok: false,
+            note: DIR_UNCONFIRMED.to_string(),
+        },
     }
 }
 
@@ -724,7 +838,10 @@ pub fn test_reset_counts() {
 
 #[cfg(test)]
 pub fn test_counts() -> (usize, usize) {
-    (FILE_FLUSHES.with(|v| v.get()), DIR_FLUSHES.with(|v| v.get()))
+    (
+        FILE_FLUSHES.with(|v| v.get()),
+        DIR_FLUSHES.with(|v| v.get()),
+    )
 }
 
 // A batch_syncfs confirm counts one syncfs beside its file and folder counts.
@@ -759,8 +876,13 @@ pub(crate) fn test_open_at_report() -> Option<usize> {
 // This process's open descriptors naming a file under dir, so a test counts what an eject would be refused for.
 #[cfg(test)]
 pub(crate) fn test_open_under(dir: &Path) -> usize {
-    let fds = std::fs::read_dir("/proc/self/fd").map(|d| d.flatten().collect::<Vec<_>>()).unwrap_or_default();
-    fds.iter().filter_map(|fd| std::fs::read_link(fd.path()).ok()).filter(|target| target.starts_with(dir)).count()
+    let fds = std::fs::read_dir("/proc/self/fd")
+        .map(|d| d.flatten().collect::<Vec<_>>())
+        .unwrap_or_default();
+    fds.iter()
+        .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+        .filter(|target| target.starts_with(dir))
+        .count()
 }
 
 // Release, join, syncfs, folder and removal steps in the order they ran.

@@ -1,15 +1,15 @@
-use flea::bytename::ExactText as _;
 use super::{
     parse::{self, Hit, Record},
     Ask, Outcome, Snapshot,
 };
 use crate::backend::{jail, sandbox, sort::name_order};
+use flea::bytename::ExactText as _;
 use flea::ui_logic_file_search::ContentsMatch;
 use std::collections::HashMap;
 use std::ffi::OsStr;
-use std::os::unix::ffi::OsStrExt;
 use std::io::Read;
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;

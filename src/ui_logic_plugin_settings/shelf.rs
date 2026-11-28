@@ -84,40 +84,131 @@ pub fn pinned(text: &str) -> Vec<Pin> {
 pub fn value(key: &str, raw: &Json) -> Option<Value> {
     match key {
         "bar" | "screenshots" | "recordings" => raw.as_bool().map(Value::Bool),
-        "rail" => raw.as_str().filter(|e| EDGES.contains(e)).map(|e| Value::Choice(e.into())),
-        "recent" => raw.as_f64().filter(|n| n.fract() == 0.0 && CAPTURE_COUNTS.contains(&(*n as i64))).map(|n| Value::Int(n as i64)),
+        "rail" => raw
+            .as_str()
+            .filter(|e| EDGES.contains(e))
+            .map(|e| Value::Choice(e.into())),
+        "recent" => raw
+            .as_f64()
+            .filter(|n| n.fract() == 0.0 && CAPTURE_COUNTS.contains(&(*n as i64)))
+            .map(|n| Value::Int(n as i64)),
         _ => None,
     }
 }
 
-fn choice(id: &str, label: String, glyph: &str, values: Vec<String>, labels: Vec<String>, selected: String, available: bool) -> Row {
-    Row::Choice { id: id.into(), label, glyph: glyph.into(), values, labels, selected, available }
+fn choice(
+    id: &str,
+    label: String,
+    glyph: &str,
+    values: Vec<String>,
+    labels: Vec<String>,
+    selected: String,
+    available: bool,
+) -> Row {
+    Row::Choice {
+        id: id.into(),
+        label,
+        glyph: glyph.into(),
+        values,
+        labels,
+        selected,
+        available,
+    }
 }
 
 fn check(id: &str, label: String, glyph: &str, on: bool, available: bool) -> Row {
-    Row::Check { id: id.into(), label, glyph: glyph.into(), on, available }
+    Row::Check {
+        id: id.into(),
+        label,
+        glyph: glyph.into(),
+        on,
+        available,
+    }
 }
 
 pub fn rows(input: &Input, i18n: &I18n) -> Vec<Row> {
     let on = input.enabled;
-    let mut out = vec![Row::Group { id: "shelf.enabled".into(), label: i18n.tr("plugins.builtin.shelf.name"), switch: Some(on), action: None }];
-    out.push(check("shelf.bar", i18n.tr("plugins.shelf.bar"), "shelf", input.bar, on));
-    let edge_labels = ["off", "left", "right", "bottom"].iter().map(|e| i18n.tr(&format!("plugins.shelf.rail.{e}"))).collect();
-    out.push(choice("shelf.rail", i18n.tr("plugins.shelf.rail"), "maximize", EDGES.iter().map(|e| e.to_string()).collect(), edge_labels, input.rail.clone(), on));
+    let mut out = vec![Row::Group {
+        id: "shelf.enabled".into(),
+        label: i18n.tr("plugins.builtin.shelf.name"),
+        switch: Some(on),
+        action: None,
+    }];
+    out.push(check(
+        "shelf.bar",
+        i18n.tr("plugins.shelf.bar"),
+        "shelf",
+        input.bar,
+        on,
+    ));
+    let edge_labels = ["off", "left", "right", "bottom"]
+        .iter()
+        .map(|e| i18n.tr(&format!("plugins.shelf.rail.{e}")))
+        .collect();
+    out.push(choice(
+        "shelf.rail",
+        i18n.tr("plugins.shelf.rail"),
+        "maximize",
+        EDGES.iter().map(|e| e.to_string()).collect(),
+        edge_labels,
+        input.rail.clone(),
+        on,
+    ));
     // The bind is the user's line in Hyprland's config, and nothing here installs it.
-    out.push(Row::Hint { text: i18n.tr("plugins.shelf.hint") });
-    out.push(Row::Group { id: "shelf.captures".into(), label: i18n.tr("plugins.shelf.captures"), switch: None, action: None });
-    out.push(check("shelf.screenshots", i18n.tr("plugins.shelf.screenshots"), "image", input.screenshots, on));
-    out.push(check("shelf.recordings", i18n.tr("plugins.shelf.recordings"), "film", input.recordings, on));
+    out.push(Row::Hint {
+        text: i18n.tr("plugins.shelf.hint"),
+    });
+    out.push(Row::Group {
+        id: "shelf.captures".into(),
+        label: i18n.tr("plugins.shelf.captures"),
+        switch: None,
+        action: None,
+    });
+    out.push(check(
+        "shelf.screenshots",
+        i18n.tr("plugins.shelf.screenshots"),
+        "image",
+        input.screenshots,
+        on,
+    ));
+    out.push(check(
+        "shelf.recordings",
+        i18n.tr("plugins.shelf.recordings"),
+        "film",
+        input.recordings,
+        on,
+    ));
     let counts: Vec<String> = CAPTURE_COUNTS.iter().map(|n| n.to_string()).collect();
-    let count_labels = CAPTURE_COUNTS.iter().map(|n| i18n.locale().format_count(*n)).collect();
-    out.push(choice("shelf.recent", i18n.tr("plugins.shelf.show"), "list", counts, count_labels, input.recent.to_string(), on));
-    out.push(Row::Group { id: "pinFolder".into(), label: i18n.tr("plugins.shelf.pinned"), switch: None, action: Some(i18n.tr("plugins.shelf.pin_folder")) });
+    let count_labels = CAPTURE_COUNTS
+        .iter()
+        .map(|n| i18n.locale().format_count(*n))
+        .collect();
+    out.push(choice(
+        "shelf.recent",
+        i18n.tr("plugins.shelf.show"),
+        "list",
+        counts,
+        count_labels,
+        input.recent.to_string(),
+        on,
+    ));
+    out.push(Row::Group {
+        id: "pinFolder".into(),
+        label: i18n.tr("plugins.shelf.pinned"),
+        switch: None,
+        action: Some(i18n.tr("plugins.shelf.pin_folder")),
+    });
     for (index, pin) in input.pins.iter().enumerate() {
         out.push(Row::Favourite {
-            id: format!("pin:{index}"), label: pin.name.clone(), path: pin.path.clone(),
+            id: format!("pin:{index}"),
+            label: pin.name.clone(),
+            path: pin.path.clone(),
             glyph: if pin.folder { "folder" } else { "file" }.into(),
-            error: if pin.missing { i18n.tr("plugins.shelf.missing") } else { String::new() },
+            error: if pin.missing {
+                i18n.tr("plugins.shelf.missing")
+            } else {
+                String::new()
+            },
             available: on,
         });
     }

@@ -39,7 +39,10 @@ pub(crate) struct SliceSrc<'a> {
 impl<'a> SliceSrc<'a> {
     // A walk copies out at most the slice's own length, so a hostile directory cannot re-read one region without end.
     pub(crate) fn new(data: &'a [u8]) -> SliceSrc<'a> {
-        SliceSrc { data, left: data.len() }
+        SliceSrc {
+            data,
+            left: data.len(),
+        }
     }
 }
 
@@ -151,7 +154,10 @@ pub(crate) fn walk_ifd<S: Src>(src: &mut S, w: &mut Walk, loc: &IfdLoc, ifd: u64
     if count > MAX_ENTRIES {
         return Some(());
     }
-    let eb = src.get(abs.checked_add(2)?, (count as usize).checked_mul(ENTRY_LEN)?)?;
+    let eb = src.get(
+        abs.checked_add(2)?,
+        (count as usize).checked_mul(ENTRY_LEN)?,
+    )?;
     w.seen.push(abs);
     w.ifds += 1;
     let mut jpeg = (None, None);
@@ -294,7 +300,11 @@ pub(crate) fn walk_ifd<S: Src>(src: &mut S, w: &mut Walk, loc: &IfdLoc, ifd: u64
             in_sub_ifd: true,
             index_in_chain: 0,
             is_exif: kind == Next::Exif,
-            olympus: if kind == Next::OlySettings { Oly::Settings } else { Oly::No },
+            olympus: if kind == Next::OlySettings {
+                Oly::Settings
+            } else {
+                Oly::No
+            },
         };
         let _ = walk_ifd(src, w, &child, p);
     }
