@@ -228,17 +228,7 @@ impl Theme {
         let gutter = ink(&flea::ui_logic_doc_preview::code::gutter_ink(
             &muted, &ground, &plane,
         ));
-        let tags = flea::ui_logic_rail_places::tagtheme::tag_theme(
-            |key| {
-                named
-                    .iter()
-                    .rev()
-                    .find(|(name, _)| *name == key)
-                    .map(|(_, hex)| hex.clone())
-            },
-            &ground,
-            &plane,
-        );
+        let tags = flea::ui_logic_rail_places::tagtheme::tag_theme();
         let theme = Self {
             tag_listing_inks: tags.colors.each_ref().map(|hex| ink(hex)),
             glass: Default::default(),

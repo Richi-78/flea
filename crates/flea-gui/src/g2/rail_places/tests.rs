@@ -1,11 +1,11 @@
 // The rail content, menus and service against the plugin-rail-section, rail-favorites, tag-marks and tags-menu boards.
-use super::content::{build, ink, theme_tags, Provider, RowMark, TagMark};
-use super::menus::{favourite_menu, tags_menu, Act, Check, MenuRow};
+use super::content::{Provider, RowMark, TagMark, build, ink, theme_tags};
+use super::menus::{Act, Check, MenuRow, favourite_menu, tags_menu};
 use super::seams::ThemeRoles;
 use flea::i18n::{I18n, Paths};
-use flea::ui_logic_rail_places::order::{rail_sections, Heading, RailSection, Shown};
+use flea::ui_logic_rail_places::order::{Heading, RailSection, Shown, rail_sections};
 use flea::ui_logic_rail_places::places::{home_entries, stored_entries};
-use flea::ui_logic_rail_places::plugin::{parse_section, sections, Descriptor};
+use flea::ui_logic_rail_places::plugin::{Descriptor, parse_section, sections};
 use flea::ui_logic_rail_places::rail::{Group, Kind, RailEntry, Square};
 use flea::ui_logic_rail_places::tags::State;
 use std::path::PathBuf;
@@ -161,7 +161,7 @@ fn plugin_rail_section_board_adds_syncthing_after_devices() {
 }
 
 #[test]
-fn tag_marks_board_draws_swatches_in_the_lifted_colours() {
+fn tag_marks_board_draws_the_fixed_colours() {
     let c = english();
     let mut in_use = [false; 7];
     in_use[2] = true;
@@ -185,7 +185,7 @@ fn tag_marks_board_draws_swatches_in_the_lifted_colours() {
     assert_eq!(
         tags.rows[0].mark,
         RowMark::Tag(TagMark {
-            fill: ink("#dc9c36"),
+            fill: ink("#f4da2f"),
             index: 2,
             digit: "3",
             fallback: false
@@ -201,10 +201,8 @@ fn tag_marks_board_draws_swatches_in_the_lifted_colours() {
     else {
         panic!("a tag mark")
     };
-    assert!(
-        mark.fallback && mark.fill.is_none(),
-        "no tokens yet draws the framed digit in the foreground"
-    );
+    assert_eq!(mark.fill, ink("#f4da2f"));
+    assert!(!mark.fallback, "fixed swatches do not need digit fallback");
 }
 
 #[test]
@@ -285,12 +283,12 @@ fn rail_favorites_and_tags_menu_rows() {
     assert_eq!(
         *tag,
         Some(TagMark {
-            fill: ink("#d65a4f"),
+            fill: ink("#db2929"),
             index: 0,
             digit: "1",
             fallback: false
         }),
-        "the swatch leads, from the menu colours"
+        "the swatch uses the fixed Red colour"
     );
     let mut set = [State::Absent; 7];
     set[0] = State::Applied;

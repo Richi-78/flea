@@ -26,3 +26,4 @@ __pycache__/
 
 # Local Cargo build output
 /target-check/
+.cargo/

@@ -68,12 +68,12 @@ fn pb_tags_rail_missing_colour_paints_the_theme_tag_square(cx: &mut TestAppConte
                     && (quad.bounds.size.height.as_f32() - 14. * scale).abs() < 0.1
                     && quad.background.as_solid() == Some(theme.tag_menu_inks[0])
             }),
-            "EY-493: an unresolved rail colour paints the theme's own Red square, never the text ink or a framed digit"
+            "EY-493: an unresolved rail colour paints the fixed Red square, never the text ink or a framed digit"
         );
     });
 }
 
-/// EY-493: the TAGS rail row the producer builds paints its square in the theme's own tag colour, as the listing row does.
+/// EY-493: the TAGS rail row the producer builds paints its square in the fixed tag colour, as the listing row does.
 #[gpui::test]
 fn fixchrome_ey493_rail_tag_square_paints_the_tag_colour(cx: &mut TestAppContext) {
     let (shell, cx) = open(false, cx);
@@ -119,7 +119,7 @@ fn fixchrome_ey493_rail_tag_square_paints_the_tag_colour(cx: &mut TestAppContext
                 squares.contains(&theme.tag_menu_inks[0]),
                 "the rail Red square is the theme's Red: {squares:?}"
             );
-            // A theme with no red of its own resolves Red to its text ink, so only a coloured Red can be told apart.
+            // The fixed Red swatch remains distinct from the theme's text ink.
             assert!(
                 theme.tag_menu_inks[0] == theme.foreground || !squares.contains(&theme.foreground),
                 "no rail tag square in the text ink: {squares:?} in {rect:?}, Red {:?}, ink {:?}",

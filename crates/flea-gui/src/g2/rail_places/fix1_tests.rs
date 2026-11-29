@@ -1,12 +1,12 @@
 // Review round 1 probes for g2-pl4 in GPUI, kept as regression tests: the rail tag ground, the writer, the history reads, the menus and the manifest.
-use super::content::{build, ink, theme_tags, RowMark};
+use super::content::{RowMark, build, ink, theme_tags};
 use super::seams::ThemeRoles;
 use super::service::Places;
 use flea::i18n::{I18n, Paths};
 use flea::jsondoc::Json;
 use flea::ui_logic_rail_places::favourites::Operation;
-use flea::ui_logic_rail_places::order::{rail_sections, Shown};
-use flea::ui_logic_rail_places::tagtheme::{parse, ratio_of};
+use flea::ui_logic_rail_places::order::{Shown, rail_sections};
+use flea::ui_logic_rail_places::tagtheme::CANONICAL;
 use gpui::{AppContext, TestAppContext};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -52,8 +52,7 @@ fn drop_root(dir: &PathBuf) {
 }
 
 #[test]
-fn review_the_rail_tag_swatch_holds_three_to_one_on_the_rail_surface() {
-    // catppuccin-latte: the rail draws on the surface (dark_background), as the menu does.
+fn review_the_rail_uses_the_fixed_tag_colours_regardless_of_theme() {
     let roles = [
         ("red", "#d20f39"),
         ("orange", "#d84e2b"),
@@ -85,28 +84,14 @@ fn review_the_rail_tag_swatch_holds_three_to_one_on_the_rail_surface() {
         .find(|d| d.heading.as_ref() == "TAGS")
         .expect("TAGS");
     let tt = theme_tags(&theme);
-    let mut under = Vec::new();
     for (at, row) in tags.rows.iter().enumerate() {
         let RowMark::Tag(mark) = row.mark else {
             panic!("a tag mark")
         };
-        // The probe measures the colour the rail draws, which must be the surface-lifted one.
-        let hex = [&tt.colors[at], &tt.menu_colors[at]]
-            .into_iter()
-            .find(|hex| ink(hex) == mark.fill)
-            .expect("a theme colour");
-        let r = ratio_of(parse(hex).unwrap(), parse("#e3e4e8").unwrap());
-        if r < 3.0 {
-            under.push(format!(
-                "{} {hex} {r:.2} (listing colour {}, menu colour {})",
-                row.label, tt.colors[at], tt.menu_colors[at]
-            ));
-        }
+        assert_eq!(tt.colors[at], CANONICAL[at]);
+        assert_eq!(tt.menu_colors[at], CANONICAL[at]);
+        assert_eq!(mark.fill, ink(CANONICAL[at]));
     }
-    assert!(
-        under.is_empty(),
-        "rail swatches under 3:1 on the rail surface: {under:?}"
-    );
 }
 
 #[gpui::test]
@@ -168,7 +153,7 @@ fn review_the_newest_history_read_wins(cx: &mut TestAppContext) {
 
 #[test]
 fn remove_all_tags_keeps_its_x_mark() {
-    use super::menus::{tags_menu, MenuRow};
+    use super::menus::{MenuRow, tags_menu};
     use flea::ui_logic_rail_places::tags::State;
     let mut set = [State::Absent; 7];
     set[0] = State::Applied;

@@ -4,7 +4,7 @@ use flea::i18n::I18n;
 use flea::ui_logic_rail_places::order::{Heading, RailSection};
 use flea::ui_logic_rail_places::rail::{Group, Kind, RailEntry, Square};
 use flea::ui_logic_rail_places::tags;
-use flea::ui_logic_rail_places::tagtheme::{tag_theme, TagTheme};
+use flea::ui_logic_rail_places::tagtheme::{TagTheme, tag_theme};
 use gpui::{Hsla, Rgba, SharedString};
 use std::sync::Arc;
 
@@ -58,12 +58,12 @@ pub fn ink(hex: &str) -> Option<Hsla> {
     Rgba::try_from(hex).ok().map(Hsla::from)
 }
 
-/// The listing and menu tag colours for a theme, decided once per theme load.
-pub fn theme_tags(theme: &ThemeRoles) -> TagTheme {
-    tag_theme(|role| theme.role(role), &theme.background, &theme.surface)
+/// The fixed tag colours used in listings, menus and the rail.
+pub fn theme_tags(_theme: &ThemeRoles) -> TagTheme {
+    tag_theme()
 }
 
-/// The ground a tag mark draws on, which picks the colours lifted to 3:1 against it.
+/// Which fixed tag colour a mark draws; the ground does not alter its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ground {
     /// The listing background, where a row's mark sits.
