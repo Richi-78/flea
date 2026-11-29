@@ -1,11 +1,11 @@
 //! The drops a link row still refuses, the footer's sentence while a folder waits for its facts, and the link as a Grid tile.
 use super::link_target_tests::{
-    cue, dropped, footer, hold, nothing_sent, open, ALPHA, BETA, DANGLING, FILE, INTO_ALPHA,
-    TO_ELSE, TO_FILE, TO_SELF, UNNAMED,
+    ALPHA, BETA, DANGLING, FILE, INTO_ALPHA, TO_ELSE, TO_FILE, TO_SELF, UNNAMED, cue, dropped,
+    footer, hold, nothing_sent, open,
 };
-use super::mounted_tests::{centre, frame, transfer, Root};
+use super::mounted_tests::{Root, centre, frame, transfer};
 use crate::list::bench;
-use gpui::{point, px, AppContext, Modifiers, MouseButton, VisualTestContext};
+use gpui::{AppContext, Modifiers, MouseButton, VisualTestContext, point, px};
 
 #[test]
 fn fxdroptarget_a_link_to_the_items_own_folder_is_refused_as_already_here() {
@@ -82,10 +82,7 @@ fn fxdroptarget_the_footer_keeps_its_sentence_while_a_folder_waits_for_its_facts
             "the pending frame over {name} keeps the sentence"
         );
         vcx.run_until_parked();
-        assert_eq!(
-            footer(&mut vcx, handle),
-            [format!("Move 1 item to {name} · ctrl copies, shift moves")]
-        );
+        assert_eq!(footer(&mut vcx, handle), [format!("Move 1 item to {name}")]);
     }
 }
 
@@ -124,10 +121,7 @@ fn fxdroptarget_a_grid_tile_and_a_resolved_row_take_the_link_as_a_folder() {
     });
     let mut vcx = VisualTestContext::from_window(handle.into(), &cx);
     super::rail_drop_tests::hold(&mut vcx, file, link, Modifiers::default());
-    assert_eq!(
-        footer(&mut vcx, handle),
-        ["Move 1 item to to-else · ctrl copies, shift moves"]
-    );
+    assert_eq!(footer(&mut vcx, handle), ["Copy 1 item to to-else"]);
     let lit = handle
         .update(&mut vcx, |shell, window, cx| {
             shell.file_grid_cue(0, window, cx).map(|(row, _)| row)

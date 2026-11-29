@@ -1,13 +1,13 @@
 //! EY-221: a row dragged from the listing onto a rail place, through the real pointer path into the mounted rail.
-use super::mounted_tests::{centre, drain, frame, open, Root};
+use super::mounted_tests::{Root, centre, drain, frame, open};
 use crate::{list::bench, state::Shell};
 use flea::ui_logic_rail_places::{
     order::{Heading, RailSection},
     rail::{Group, Kind, RailEntry},
 };
 use gpui::{
-    point, px, Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext,
-    WindowHandle,
+    Modifiers, MouseButton, Pixels, Point, TestAppContext, VisualTestContext, WindowHandle, point,
+    px,
 };
 
 fn place(label: &str, path: &str, group: Group, kind: Kind) -> RailEntry {
@@ -170,9 +170,9 @@ fn ey221_raildrop_held_over_home_lights_move_here_and_says_the_line() {
     let mut vcx = VisualTestContext::from_window(handle.into(), &cx);
     hold(&mut vcx, file, to, Modifiers::default());
     let (target, lines) = cue(&mut vcx, handle);
-    assert_eq!(target, Some((0, "move here".to_owned())));
+    assert_eq!(target, Some((0, "copy here".to_owned())));
     assert!(
-        lines.contains(&"Move 1 item to Home · ctrl copies, shift moves".to_owned()),
+        lines.contains(&"Copy 1 item to Home".to_owned()),
         "{lines:?}"
     );
     vcx.simulate_mouse_move(file, Some(MouseButton::Left), Modifiers::default());
@@ -182,7 +182,7 @@ fn ey221_raildrop_held_over_home_lights_move_here_and_says_the_line() {
     // FileDrag.leaveTarget: an own drag off every target keeps its line with no folder name.
     assert_eq!(
         lines,
-        vec!["Move 1 item to a folder · ctrl copies, shift moves".to_owned()]
+        vec!["Copy 1 item to a folder · ctrl copies, shift moves".to_owned()]
     );
 }
 
@@ -202,7 +202,7 @@ fn ey221_raildrop_release_on_home_moves_into_it() {
     vcx.run_until_parked();
     // The move rides op1's transfer, the request the backend journals for z.
     let transfer = transfer(&mut vcx, handle, &mut lines);
-    assert!(transfer.contains(r#""op":"move""#), "{transfer}");
+    assert!(transfer.contains(r#""op":"copy""#), "{transfer}");
     assert!(
         transfer.contains(&format!("{}/b.txt", root.src())),
         "{transfer}"
@@ -332,7 +332,7 @@ fn pb_drag_3_raildrop_entries_changing_under_a_held_drag_re_aim_it() {
     let to = rail_centre(&mut cx, handle, 0);
     let mut vcx = VisualTestContext::from_window(handle.into(), &cx);
     hold(&mut vcx, file, to, Modifiers::default());
-    assert_eq!(cue(&mut vcx, handle).0, Some((0, "move here".to_owned())));
+    assert_eq!(cue(&mut vcx, handle).0, Some((0, "copy here".to_owned())));
     // A place lands above Home while the drag rests: the row under the pointer is now Docs.
     handle
         .update(&mut vcx, |shell, _, cx| {
@@ -357,7 +357,7 @@ fn pb_drag_3_raildrop_entries_changing_under_a_held_drag_re_aim_it() {
     frame(&mut vcx, handle);
     let (_, lines) = cue(&mut vcx, handle);
     assert!(
-        lines.contains(&"Move 1 item to Docs · ctrl copies, shift moves".to_owned()),
+        lines.contains(&"Copy 1 item to Docs".to_owned()),
         "{lines:?}"
     );
 }

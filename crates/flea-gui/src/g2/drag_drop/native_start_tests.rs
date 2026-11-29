@@ -159,7 +159,7 @@ fn b08_a_native_file_drag_lands_on_a_folder_row_of_its_own_window_once() {
         NativeDragAction::Copy,
     );
     let request = transfer(&mut vcx, handle, &mut lines);
-    assert!(request.contains(r#""op":"move""#), "{request}");
+    assert!(request.contains(r#""op":"copy""#), "{request}");
     assert!(
         request.contains(&format!(r#""dest":"{}/alpha""#, root.src())),
         "{request}"
@@ -259,7 +259,7 @@ fn b08_a_refused_native_start_keeps_the_drag_in_its_window() {
         "the threshold move offered the drag once and the platform refused it"
     );
     let request = transfer(&mut vcx, handle, &mut lines);
-    assert!(request.contains(r#""op":"move""#), "{request}");
+    assert!(request.contains(r#""op":"copy""#), "{request}");
     assert!(
         request.contains(&format!(r#""dest":"{}/alpha""#, root.src())),
         "{request}"

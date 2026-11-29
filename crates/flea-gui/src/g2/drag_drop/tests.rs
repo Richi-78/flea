@@ -1,5 +1,5 @@
 use super::*;
-use flea::ui_logic_drag_drop::{LinkKind, PasteAsk, Refusal, ROWS_MIME, URILIST};
+use flea::ui_logic_drag_drop::{LinkKind, PasteAsk, ROWS_MIME, Refusal, URILIST};
 use gpui::NativeDragAction;
 
 pub(super) struct Pane {
@@ -143,7 +143,7 @@ fn m9_dg2_own_lift_moves_on_one_device_and_copies_across() {
     else {
         panic!("lands");
     };
-    assert_eq!((op.as_str(), dest.as_str()), ("move", "/home/u/dst"));
+    assert_eq!((op.as_str(), dest.as_str()), ("copy", "/home/u/dst"));
     assert_eq!(paths, s(&["/home/u/src/alpha", "/home/u/src/b c.txt"]));
     assert!(
         matches!(decide(&drop, "/mnt/usb", facts(7, 8)), Landing::Ask(PasteAsk::Transfer { ref op, .. }) if op == "copy")
@@ -235,7 +235,7 @@ fn m9_dg2_another_flea_window_reads_the_marker_and_stat_facts() {
     let marker = own.marker.encode();
     let drop = Dropping::native(Some(&marker), &urls, None, false, false, None);
     assert!(
-        matches!(decide(&drop, "/home/u/dst", facts(7, 7)), Landing::Ask(PasteAsk::Transfer { ref op, .. }) if op == "move")
+        matches!(decide(&drop, "/home/u/dst", facts(7, 7)), Landing::Ask(PasteAsk::Transfer { ref op, .. }) if op == "copy")
     );
     let copied = super::lift(&pane(), 0, 1, (0., 0.), true, false, 2).expect("ctrl lift");
     let copy_marker = copied.marker.encode();

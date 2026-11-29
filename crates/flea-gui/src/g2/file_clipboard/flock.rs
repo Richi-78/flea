@@ -2,9 +2,9 @@
 use super::carry::{Flock, GLYPH, LAYERS, NAME_AT, NAME_SIZE, OFFSET, OPACITY};
 use crate::row::marks::Mark;
 use gpui::{
-    point, px, size, App, Bounds, Element, ElementId, Font, GlobalElementId, Hsla,
-    InspectorElementId, IntoElement, LayoutId, Pixels, Point, ShapedLine, SharedString, Style,
-    TextRun, TransformationMatrix, Window,
+    App, Bounds, Element, ElementId, Font, GlobalElementId, Hsla, InspectorElementId, IntoElement,
+    LayoutId, Pixels, Point, ShapedLine, SharedString, Style, TextRun, TransformationMatrix,
+    Window, point, px, size,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -156,18 +156,43 @@ impl Element for FlockElement {
                 cx,
             );
         }
-        let cache = self.name.borrow();
-        let Some(line) = cache.line.as_ref() else {
-            return;
-        };
         let origin = self.origin();
-        let _ = line.paint(
-            point(origin.x + px(NAME_AT.0), origin.y + px(NAME_AT.1)),
-            px(GLYPH),
-            gpui::TextAlign::Left,
-            None,
-            window,
+        // Keep the pointer itself untouched: the lifted picture carries the action cue.
+        // Modifiers are read during paint, so the cue follows Ctrl/Shift while the drag is held.
+        let modifiers = window.modifiers();
+        let copy = modifiers.control || !modifiers.shift;
+        let badge = Bounds::new(
+            point(origin.x + px(32.), origin.y + px(35.)),
+            size(px(16.), px(16.)),
+        );
+        window.paint_quad(gpui::fill(badge, self.ground));
+        let glyph: &[u8] = if copy {
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M8 3v10M3 8h10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
+        } else {
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\"><path d=\"M3 8h9M8 3l5 5-5 5\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"
+        };
+        let _ = window.paint_svg(
+            badge,
+            if copy {
+                "file-drag-copy".into()
+            } else {
+                "file-drag-move".into()
+            },
+            Some(glyph),
+            TransformationMatrix::unit(),
+            self.ink,
             cx,
         );
+        let cache = self.name.borrow();
+        if let Some(line) = cache.line.as_ref() {
+            let _ = line.paint(
+                point(origin.x + px(NAME_AT.0), origin.y + px(NAME_AT.1)),
+                px(GLYPH),
+                gpui::TextAlign::Left,
+                None,
+                window,
+                cx,
+            );
+        }
     }
 }

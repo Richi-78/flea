@@ -1,6 +1,6 @@
 //! Held file drags paint a flock and publish the destination before any transfer.
-use super::mounted_tests::{centre, frame, open, Root};
-use gpui::{point, px, AppContext, Modifiers, MouseButton, TestAppContext, VisualTestContext};
+use super::mounted_tests::{Root, centre, frame, open};
+use gpui::{AppContext, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px};
 
 #[test]
 fn vf_look_held_drag_has_a_native_flock_and_folder_feedback() {
@@ -210,7 +210,7 @@ fn fxdragcold_a_folder_row_never_says_copy_before_its_facts_are_read() {
         .update(&mut visual, |shell, window, cx| {
             let states = shell.list_states(0, window, cx);
             assert_eq!(states.drop_target, Some(0));
-            assert_eq!(states.drop_label.as_deref(), Some("move here"));
+            assert_eq!(states.drop_label.as_deref(), Some("copy here"));
         })
         .unwrap();
 }

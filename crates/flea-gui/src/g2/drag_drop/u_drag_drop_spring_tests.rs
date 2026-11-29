@@ -1,8 +1,8 @@
 //! EY-264 after a spring open: the folder now under the still pointer is the lit target, the footer names it and the drop lands there.
-use super::mounted_tests::{centre, drain, frame, Root};
+use super::mounted_tests::{Root, centre, drain, frame};
 use super::vf3_tests::open;
 use crate::{list::bench, state::Shell};
-use gpui::{point, px, Modifiers, MouseButton, VisualTestContext, WindowHandle};
+use gpui::{Modifiers, MouseButton, VisualTestContext, WindowHandle, point, px};
 use std::time::Duration;
 
 fn aimed(
@@ -102,9 +102,9 @@ fn ey264_a_folder_sprung_open_under_a_still_pointer_lights_the_row_now_under_it(
         .unwrap();
     assert_eq!(path, alpha, "the rest opened alpha");
     let (target, said) = aimed(&mut vcx, handle);
-    assert_eq!(target, Some((0, "move here".to_owned())), "{said:?}");
+    assert_eq!(target, Some((0, "copy here".to_owned())), "{said:?}");
     assert!(
-        said.contains(&"Move 1 item to empty · ctrl copies, shift moves".to_owned()),
+        said.contains(&"Move 1 item to empty".to_owned()),
         "{said:?}"
     );
     vcx.simulate_mouse_up(folder, MouseButton::Left, Modifiers::default());

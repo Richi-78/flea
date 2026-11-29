@@ -80,7 +80,7 @@ fn pb_devices_2_pointer_file_drop_on_an_inactive_tab_moves_into_its_folder() {
     mounted::drag(&mut vcx, file, target);
     vcx.run_until_parked();
     let sent = transfer(handle, &mut vcx, &mut lines);
-    assert!(sent.contains(r#""op":"move""#), "{sent}");
+    assert!(sent.contains(r#""op":"copy""#), "{sent}");
     assert!(sent.contains(&format!(r#""dest":"{dest}""#)), "{sent}");
     handle
         .update(&mut vcx, |shell, _, _| {

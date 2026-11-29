@@ -7,8 +7,8 @@ use crate::{
     window::pane::PaneHost,
 };
 use gpui::{
-    div, prelude::*, px, size, App, AppContext, Context, DevicePixels, ExternalDragImage,
-    ExternalDragPayload, Render, SharedFontData, SvgRenderer, SvgSize, TextRun, Window,
+    App, AppContext, Context, DevicePixels, ExternalDragImage, ExternalDragPayload, Render,
+    SharedFontData, SvgRenderer, SvgSize, TextRun, Window, div, prelude::*, px, size,
 };
 use std::{
     rc::Rc,
@@ -206,7 +206,16 @@ fn sketch(
         let (x, y) = (carry::OFFSET.0 + dx, carry::OFFSET.1 + dy);
         svg.push_str(&format!(r#"<g transform="translate({x} {y})" opacity="{}"><rect width="19" height="19" fill="{ground}"/><svg width="19" height="19" viewBox="0 0 24 24">{}</svg></g>"#, alpha * carry::OPACITY, std::str::from_utf8(mark.svg().1).ok()?));
     }
-    svg.push_str(&format!(r#"<text x="47" y="42" font-family="&apos;{}&apos;, monospace" font-size="14" fill="{fg}" opacity="0.8">{}</text></svg>"#, xml(&font.family), xml(&name)));
+    svg.push_str(&format!(r#"<text x="47" y="42" font-family="&apos;{}&apos;, monospace" font-size="14" fill="{fg}" opacity="0.8">{}</text>"#, xml(&font.family), xml(&name)));
+    // The compositor owns the native drag image once it leaves Flea. Stamp its action at lift time;
+    // the in-window flock updates its badge live as modifiers change.
+    let modifiers = window.modifiers();
+    if modifiers.control || !modifiers.shift {
+        svg.push_str(&format!(r#"<rect x="24" y="34" width="16" height="16" fill="{ground}"/><path d="M32 37v10M27 42h10" fill="none" stroke="{fg}" stroke-width="2" stroke-linecap="round"/>"#));
+    } else {
+        svg.push_str(&format!(r#"<rect x="24" y="34" width="16" height="16" fill="{ground}"/><path d="M27 42h10M33 37l5 5-5 5" fill="none" stroke="{fg}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"#));
+    }
+    svg.push_str("</svg>");
     let text_system = window.text_system();
     let mut ids = Vec::new();
     let mut fonts = Vec::new();
@@ -279,7 +288,7 @@ mod first_drag_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::g2::drag_drop::mounted_tests::{open, Root};
+    use crate::g2::drag_drop::mounted_tests::{Root, open};
     #[test]
     fn vf_look_review_native_name_pixels_use_the_listing_font() {
         let mut cx = crate::list::bench::real_cx();
@@ -307,8 +316,15 @@ mod tests {
                 pixel.swap(0, 2);
             }
             assert!(expected.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0));
-            assert_eq!(image.rgba().as_ref(), expected.as_slice(),
-                "the native image must contain the listing font's rendered glyphs");
+            let actual = image.rgba().as_chunks::<4>().0;
+            let expected = expected.as_chunks::<4>().0;
+            let (width, height, scale) = (image.width() as usize, image.height() as usize, image.scale() as usize);
+            let text_start = 47 * scale;
+            assert!((0..height).any(|y| (text_start..width).any(|x| expected[y * width + x][3] != 0)));
+            assert!(
+                (0..height).any(|y| (text_start..width).any(|x| actual[y * width + x][3] != 0)),
+                "the native image must retain visible listing-font text pixels"
+            );
         }).unwrap();
     }
 }

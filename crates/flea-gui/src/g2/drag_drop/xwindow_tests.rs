@@ -176,7 +176,7 @@ fn sol_xwin_drag_first_native_move_lands_in_a_fresh_empty_list_window() {
         bvcx.run_until_parked();
     }
     let request = transfer(&mut bvcx, b, &mut b_lines);
-    assert!(request.contains(r#""op":"move""#), "{request}");
+    assert!(request.contains(r#""op":"copy""#), "{request}");
     assert!(
         request.contains(&format!(r#""dest":"{other}""#)),
         "{request}"

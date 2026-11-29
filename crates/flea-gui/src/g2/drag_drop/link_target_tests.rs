@@ -1,11 +1,11 @@
 //! A link whose target is a folder takes a drop as a folder row does: it lights, is named and receives.
-use super::mounted_tests::{centre, drag, drain, frame, transfer, Root};
+use super::mounted_tests::{Root, centre, drag, drain, frame, transfer};
 use crate::{
-    backend::Backend, list::bench, list::pane::Held, state::tests::shell_with, state::Shell,
+    backend::Backend, list::bench, list::pane::Held, state::Shell, state::tests::shell_with,
 };
 use flea::protocol::RowFacts;
 use gpui::{
-    point, px, size, Modifiers, MouseButton, TestAppContext, VisualTestContext, WindowHandle,
+    Modifiers, MouseButton, TestAppContext, VisualTestContext, WindowHandle, point, px, size,
 };
 use std::os::unix::fs::symlink;
 use std::rc::Rc;
@@ -18,7 +18,7 @@ pub(super) const INTO_ALPHA: usize = 4;
 pub(super) const TO_FILE: usize = 5;
 pub(super) const DANGLING: usize = 6;
 pub(super) const BETA: usize = 7;
-pub(super) const UNNAMED: &str = "Move 1 item to a folder · ctrl copies, shift moves";
+pub(super) const UNNAMED: &str = "Copy 1 item to a folder";
 
 const FILE_TYPE_MASK: u32 = 0o170000;
 const DIRECTORY_TYPE: u32 = 0o040000;
@@ -192,11 +192,11 @@ fn fxdroptarget_a_link_to_a_folder_lights_and_is_named_like_a_folder_row() {
     hold(&mut vcx, &mut cx, handle, FILE, TO_ELSE);
     assert_eq!(
         cue(&mut vcx, handle),
-        (Some(TO_ELSE), Some("move here".to_owned()))
+        (Some(TO_ELSE), Some("copy here".to_owned()))
     );
     let lines = footer(&mut vcx, handle);
     assert!(
-        lines.contains(&"Move 1 item to to-else · ctrl copies, shift moves".to_owned()),
+        lines.contains(&"Copy 1 item to to-else".to_owned()),
         "{lines:?}"
     );
 }
@@ -214,7 +214,7 @@ fn fxdroptarget_a_drop_on_a_link_to_a_folder_is_sent_through_the_links_path() {
     drag(&mut vcx, file, link);
     vcx.run_until_parked();
     let transfer = transfer(&mut vcx, handle, &mut lines);
-    assert!(transfer.contains(r#""op":"move""#), "{transfer}");
+    assert!(transfer.contains(r#""op":"copy""#), "{transfer}");
     assert!(
         transfer.contains(&format!("{}/b.txt", root.src())),
         "{transfer}"

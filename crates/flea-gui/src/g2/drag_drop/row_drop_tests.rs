@@ -1,11 +1,11 @@
 //! windows-cut-shiftdrag: a drag held over a folder row lights it and says what a release does, for this window's lift and another window's.
-use super::super::super::mounted_tests::{centre, frame, open, Root};
-use super::super::{window_key, Drags};
+use super::super::super::mounted_tests::{Root, centre, frame, open};
+use super::super::{Drags, window_key};
 use super::Arrived;
 use crate::{list::bench, state::Shell};
 use gpui::{
-    point, px, ExternalPaths, FileDropEvent, Modifiers, MouseButton, Pixels, Point,
-    VisualTestContext, WindowHandle,
+    ExternalPaths, FileDropEvent, Modifiers, MouseButton, Pixels, Point, VisualTestContext,
+    WindowHandle, point, px,
 };
 
 // The drop cue the List pane draws and the status bar's activity lines.
@@ -59,9 +59,9 @@ fn own_drag_over_a_folder_row_lights_it_and_says_the_line() {
     hold(&mut vcx, file, folder);
     let (target, label, lines) = cue(&mut vcx, handle);
     assert_eq!(target, Some(0));
-    assert_eq!(label.as_deref(), Some("move here"));
+    assert_eq!(label.as_deref(), Some("copy here"));
     assert!(
-        lines.contains(&"Move 1 item to alpha · ctrl copies, shift moves".to_owned()),
+        lines.contains(&"Copy 1 item to alpha".to_owned()),
         "{lines:?}"
     );
     // Back on its own row, the lift rests on no folder: FileDrag.leaveTarget says the line without a name.
@@ -182,7 +182,7 @@ fn another_windows_shift_drag_over_a_folder_row_says_move() {
     vcx.simulate_event(FileDropEvent::Pending { position: folder });
     vcx.run_until_parked();
     let (_, label, lines) = cue(&mut vcx, handle);
-    assert_eq!(label.as_deref(), Some("copy here"));
+    assert_eq!(label.as_deref(), Some("move here"));
     assert!(
         lines.contains(&"Copy 3 items to alpha".to_owned()),
         "released Shift cannot combine with current Ctrl: {lines:?}"

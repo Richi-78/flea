@@ -124,7 +124,7 @@ fn verb_follows_keys_then_device_then_deletable() {
     assert_eq!(verb_for(true, true, 1, 2, true), Verb::Link);
     assert_eq!(verb_for(true, false, 1, 1, true), Verb::Copy);
     assert_eq!(verb_for(false, true, 1, 2, true), Verb::Move);
-    assert_eq!(verb_for(false, false, 4, 4, true), Verb::Move);
+    assert_eq!(verb_for(false, false, 4, 4, true), Verb::Copy);
     assert_eq!(verb_for(false, false, 4, 5, true), Verb::Copy);
     assert_eq!(verb_for(false, false, 0, 4, true), Verb::Copy);
     assert_eq!(verb_for(false, false, 4, 0, true), Verb::Copy);
@@ -154,7 +154,7 @@ fn drop_verb_uses_the_marker_then_the_platform() {
     let none = Proposed::default();
     assert_eq!(
         drop_verb(Some(&own), none, 42, Seen::Unseen, Seen::Unseen),
-        Verb::Move
+        Verb::Copy
     );
     assert_eq!(
         drop_verb(Some(&own), none, 43, Seen::Unseen, Seen::Unseen),
@@ -208,7 +208,7 @@ fn a_drop_becomes_one_transfer_or_one_link_into_the_folder() {
     assert_eq!(
         ask,
         PasteAsk::Transfer {
-            op: "move".into(),
+            op: "copy".into(),
             paths: s(&["/home/u/a b/x"]),
             dest: "/home/u/c".into(),
             spends_cut: false,
@@ -271,7 +271,7 @@ fn too_wide_reads_the_frozen_drag_line_and_reach_note() {
     let i18n = english();
     assert_eq!(
         too_wide(&i18n, 400, false, false),
-        "Move 400 items to a folder · ctrl copies, shift moves · too wide to drag out"
+        "Copy 400 items to a folder · too wide to drag out"
     );
     assert_eq!(
         too_wide(&i18n, 1, true, false),

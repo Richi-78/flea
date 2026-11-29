@@ -1,15 +1,15 @@
 //! Native file drag and drop decisions shared by every front end, ported from ui/js/Drag.js, DragOut.js and RailDrop.js; no I/O, the host turns each answer into a platform offer or a backend request.
 use crate::i18n::I18n;
+pub use crate::ui_logic_file_clipboard::{LinkKind, PLAIN, PLAIN_UTF8, PasteAsk, URILIST};
 use crate::ui_logic_file_clipboard::{build_plain, build_urilist};
-pub use crate::ui_logic_file_clipboard::{LinkKind, PasteAsk, PLAIN, PLAIN_UTF8, URILIST};
 
 mod payload;
 mod rail;
 
 pub use payload::{
-    file_path, file_paths, marker_ok, plain_paths, sources, uri_for, uri_lines, Marker,
+    Marker, file_path, file_paths, marker_ok, plain_paths, sources, uri_for, uri_lines,
 };
-pub use rail::{rail_destination, RailKind};
+pub use rail::{RailKind, rail_destination};
 
 #[cfg(test)]
 mod tests;
@@ -101,14 +101,12 @@ pub enum Verb {
     Link,
 }
 
-/// The only verb decision: Ctrl with Shift links, Ctrl copies, Shift moves; else same device moves and unknown device or undeletable copies.
-pub fn verb_for(ctrl: bool, shift: bool, src_dev: u64, dest_dev: u64, deletable: bool) -> Verb {
+/// The only verb decision: Ctrl with Shift links, Ctrl copies, Shift moves; otherwise copy by default.
+pub fn verb_for(ctrl: bool, shift: bool, _src_dev: u64, _dest_dev: u64, _deletable: bool) -> Verb {
     match (ctrl, shift) {
         (true, true) => Verb::Link,
         (true, false) => Verb::Copy,
         (false, true) => Verb::Move,
-        _ if src_dev == 0 || dest_dev == 0 || !deletable => Verb::Copy,
-        _ if src_dev == dest_dev => Verb::Move,
         _ => Verb::Copy,
     }
 }
@@ -200,8 +198,8 @@ pub fn line_to_folder(i18n: &I18n, count: usize, copy: bool, shift: bool) -> Str
     let items = i18n.trn("items.count", count as i64);
     let key = match (copy, shift) {
         (true, true) => LINK_TO_FOLDER,
-        (true, false) => COPY_TO_FOLDER,
-        _ => MOVE_TO_FOLDER,
+        (true, false) | (false, false) => COPY_TO_FOLDER,
+        (false, true) => MOVE_TO_FOLDER,
     };
     i18n.tr_args(key, &[&items])
 }

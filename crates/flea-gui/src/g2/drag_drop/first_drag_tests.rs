@@ -1,6 +1,6 @@
 //! The native picture must reuse the window's faces without a process-wide SVG font scan, and its code must be read from disk before the first drag.
-use super::{raster, REHEARSED, REHEARSES_IN_TESTS, SETTLE};
-use crate::{g2::file_clipboard::carry, list::bench, list::Palette, row::marks::Mark};
+use super::{REHEARSED, REHEARSES_IN_TESTS, SETTLE, raster};
+use crate::{g2::file_clipboard::carry, list::Palette, list::bench, row::marks::Mark};
 use std::{
     path::{Path, PathBuf},
     sync::atomic::Ordering,

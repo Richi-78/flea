@@ -1,5 +1,5 @@
 //! EY-264 and EY-321: a row drag held over a folder row lights it with its caption, and held on another tab selects that tab, each saying what a release does.
-use super::mounted_tests::{centre, frame, open, Root};
+use super::mounted_tests::{Root, centre, frame, open};
 use super::pb_devices_2_tests::{tab_point, tabs};
 use super::rail_drop_tests::hold;
 use crate::{list::bench, state::Shell};
@@ -48,9 +48,9 @@ fn ey264_a_drag_held_over_a_folder_row_lights_it_and_says_the_move() {
     let mut vcx = VisualTestContext::from_window(handle.into(), &cx);
     hold(&mut vcx, file, folder, Modifiers::default());
     let (target, lines) = aimed(&mut vcx, handle);
-    assert_eq!(target, Some((0, "move here".to_owned())));
+    assert_eq!(target, Some((0, "copy here".to_owned())));
     assert!(
-        lines.contains(&"Move 1 item to alpha · ctrl copies, shift moves".to_owned()),
+        lines.contains(&"Copy 1 item to alpha".to_owned()),
         "{lines:?}"
     );
     vcx.simulate_mouse_move(file, Some(MouseButton::Left), Modifiers::default());
@@ -58,10 +58,7 @@ fn ey264_a_drag_held_over_a_folder_row_lights_it_and_says_the_move() {
     let (target, lines) = aimed(&mut vcx, handle);
     assert_eq!(target, None, "the carried row is no target");
     // FileDrag.leaveTarget: an own drag off every target keeps its line with no folder name.
-    assert_eq!(
-        lines,
-        vec!["Move 1 item to a folder · ctrl copies, shift moves".to_owned()]
-    );
+    assert_eq!(lines, vec!["Copy 1 item to a folder".to_owned()]);
 }
 
 #[test]
@@ -91,7 +88,7 @@ fn ey321_a_drag_resting_on_another_tab_selects_it_and_says_the_move() {
     assert_eq!(current(&mut vcx), 0, "the switch waits for the rest");
     let (_, lines) = aimed(&mut vcx, handle);
     assert!(
-        lines.contains(&format!("Move 1 item to {dest} · ctrl copies, shift moves")),
+        lines.contains(&format!("Copy 1 item to {dest}")),
         "{lines:?}"
     );
     vcx.executor().advance_clock(Duration::from_millis(

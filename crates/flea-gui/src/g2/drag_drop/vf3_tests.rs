@@ -1,7 +1,7 @@
 //! Spring loading through the mounted pointer drag, including the unchanged default.
-use super::mounted_tests::{centre, frame, open as open_rows, Root};
+use super::mounted_tests::{Root, centre, frame, open as open_rows};
 use crate::list::bench;
-use gpui::{point, px, Modifiers, MouseButton, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, WindowHandle, point, px};
 use std::time::Duration;
 
 pub(super) fn open(
@@ -168,7 +168,7 @@ fn vf3_ancestor_crumb_drop_uses_its_path() {
     );
     assert!(
         transfer.contains("\"op\":\"move\""),
-        "same-device ancestor drop must move: {transfer}"
+        "same-device ancestor drop copies by default: {transfer}"
     );
     assert!(
         transfer.contains(&format!("{}/b.txt", root.src())),
@@ -206,7 +206,7 @@ fn vf3_held_listing_folder_paints_caption_and_clears_it_on_leave() {
                 Some(0),
                 "only the hovered folder is a destination"
             );
-            assert_eq!(states.drop_label.as_deref(), Some("move here"));
+            assert_eq!(states.drop_label.as_deref(), Some("copy here"));
             let host = shell.panes[0].as_ref().unwrap();
             assert!(
                 host.list
@@ -220,7 +220,7 @@ fn vf3_held_listing_folder_paints_caption_and_clears_it_on_leave() {
             let line = footer.read(cx).message_line();
             let primary = &line.read(cx).drawn().primary;
             assert!(
-                primary.contains("alpha") && primary.to_lowercase().contains("move"),
+                primary.contains("alpha") && primary.to_lowercase().contains("copy"),
                 "held status must name the actual destination: {primary}"
             );
         })

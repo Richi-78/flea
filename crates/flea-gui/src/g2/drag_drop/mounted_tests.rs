@@ -182,7 +182,7 @@ fn m9_dg2_mounted_file_dropped_on_a_folder_row_moves_into_it() {
     drag(&mut vcx, file, folder);
     vcx.run_until_parked();
     let transfer = transfer(&mut vcx, handle, &mut lines);
-    assert!(transfer.contains(r#""op":"move""#), "{transfer}");
+    assert!(transfer.contains(r#""op":"copy""#), "{transfer}");
     assert!(
         transfer.contains(&format!("{}/b.txt", root.src())),
         "{transfer}"

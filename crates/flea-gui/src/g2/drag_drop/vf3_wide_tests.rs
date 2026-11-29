@@ -142,7 +142,7 @@ fn vf3_wide_selection_drags_by_index_into_the_owned_parent() {
     vcx.run_until_parked();
     let transfer = transfer(&mut vcx, handle, &mut lines);
     let dest = root.src().trim_end_matches("/src").to_owned();
-    assert!(transfer.contains(r#""op":"move""#), "same device moves");
+    assert!(transfer.contains(r#""op":"copy""#), "same device moves");
     assert!(
         transfer.contains(&format!(r#""dest":"{dest}""#)),
         "into the parent"

@@ -64,13 +64,13 @@ fn ey445_griddrop_a_held_tile_names_the_folder_tile_and_says_a_folder_elsewhere(
     hold(&mut vcx, file, folder, Modifiers::default());
     assert_eq!(
         lines_shown(&mut vcx, handle),
-        vec!["Move 1 item to alpha · ctrl copies, shift moves".to_owned()]
+        vec!["Copy 1 item to alpha".to_owned()]
     );
     vcx.simulate_mouse_move(other, Some(MouseButton::Left), Modifiers::default());
     vcx.run_until_parked();
     assert_eq!(
         lines_shown(&mut vcx, handle),
-        vec!["Move 1 item to a folder · ctrl copies, shift moves".to_owned()]
+        vec!["Copy 1 item to a folder".to_owned()]
     );
     vcx.simulate_mouse_up(other, MouseButton::Left, Modifiers::default());
     vcx.run_until_parked();
@@ -118,7 +118,7 @@ fn ey445_griddrop_a_file_tile_dropped_on_a_folder_tile_moves_into_it() {
         .into_iter()
         .find(|line| line.contains(r#""c":"transfer""#))
         .expect("a transfer after the empty collisions answer");
-    assert!(transfer.contains(r#""op":"move""#), "{transfer}");
+    assert!(transfer.contains(r#""op":"copy""#), "{transfer}");
     assert!(
         transfer.contains(&format!("{}/b.txt", root.src())),
         "{transfer}"

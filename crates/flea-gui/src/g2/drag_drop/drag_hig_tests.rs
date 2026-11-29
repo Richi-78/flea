@@ -23,7 +23,7 @@ fn sol_drag_hig_rc2_held_move_owns_the_standard_arrow(cx: &mut TestAppContext) {
     handle
         .update(&mut visual, |shell, window, cx| {
             let states = shell.list_states(0, window, cx);
-            assert_eq!(states.drop_label.as_deref(), Some("move here"));
+            assert_eq!(states.drop_label.as_deref(), Some("copy here"));
             assert_eq!(
                 cx.active_drag_cursor_style(),
                 Some(CursorStyle::Arrow),

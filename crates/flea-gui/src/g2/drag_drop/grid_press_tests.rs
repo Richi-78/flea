@@ -61,6 +61,6 @@ fn uishlist_native_grid_plain_drag_keeps_the_selected_cohort() {
         "gridmarked",
         &[1, 2],
         Modifiers::default(),
-        "Move 2 items to alpha · ctrl copies, shift moves",
+        "Copy 2 items to alpha",
     );
 }

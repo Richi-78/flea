@@ -1,9 +1,9 @@
 //! Native-discovered drag hit boundaries that the original mounted fixtures missed.
-use super::mounted_tests::{centre, drain, transfer, Root};
+use super::mounted_tests::{Root, centre, drain, transfer};
 use super::u_drag_drop_tests::{crumb, open_listed};
 use crate::list::bench;
-use crate::path::paint::{strip_pad, Size};
-use gpui::{point, px, Modifiers, MouseButton, VisualTestContext};
+use crate::path::paint::{Size, strip_pad};
+use gpui::{Modifiers, MouseButton, VisualTestContext, point, px};
 
 #[test]
 fn ey271_a_parent_crumb_accepts_the_trailing_separator_that_qt_accepts() {
@@ -75,16 +75,14 @@ fn ey271_a_drag_held_over_a_parent_crumb_says_the_move_and_its_drop_moves_there(
         })
         .unwrap();
     assert!(
-        held.contains(&format!(
-            "Move 1 item to {words} · ctrl copies, shift moves"
-        )),
+        held.contains(&format!("Move 1 item to {words}")),
         "{held:?}"
     );
     drain(&mut lines);
     vcx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
     vcx.run_until_parked();
     let transfer = transfer(&mut vcx, handle, &mut lines);
-    assert!(transfer.contains(r#""op":"move""#), "{transfer}");
+    assert!(transfer.contains(r#""op":"copy""#), "{transfer}");
     assert!(
         transfer.contains(&format!(r#""dest":"{parent}""#)),
         "{transfer}"
