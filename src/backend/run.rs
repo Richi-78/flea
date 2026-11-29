@@ -1041,7 +1041,8 @@ fn handle_line(
                                         0,
                                         cancelled.indexed,
                                         0.0,
-                                        cancelled.gen
+                                        cancelled.gen,
+                                        0,
                                     )
                                 )
                                 .ok();
@@ -1717,6 +1718,7 @@ fn on_search_walked(out: &mut impl Write, st: &mut State, tb: &Tables, pool: &Po
                         ms,
                         gen,
                         false,
+                        0,
                         session.partial_reason()
                     )
                 )

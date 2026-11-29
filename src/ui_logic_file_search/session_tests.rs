@@ -56,7 +56,26 @@ fn searched(n: usize, gen: u64, walking: bool) -> Line {
         gen,
         walking,
         partial: None,
+        best: 0,
     }
+}
+
+#[test]
+fn a_searched_answer_holds_the_absolute_split_until_the_next_query() {
+    let p = pane("/d", "");
+    let mut session = Session::default();
+    session.start(&p);
+    session.type_key(&p, Key::Text("a"));
+    let mut answer = searched(8, 1, false);
+    let Line::Searched { ref mut best, .. } = answer else {
+        unreachable!()
+    };
+    *best = 3;
+    session.searched(&answer, 5);
+    assert_eq!(session.best_split(), Some(3));
+    session.type_key(&p, Key::Text("b"));
+    assert_eq!(session.best, 0);
+    assert_eq!(session.best_split(), None);
 }
 
 #[test]
@@ -369,6 +388,7 @@ fn the_stopwatch_and_kept_index() {
             gen: 1,
             walking: false,
             partial: None,
+            best: 0,
         },
         1004,
     );
@@ -386,6 +406,7 @@ fn the_stopwatch_and_kept_index() {
             gen: 0,
             walking: false,
             partial: None,
+            best: 0,
         },
         2000,
     );

@@ -84,12 +84,13 @@ impl Session {
             self.counters.rows_scored = scored;
         }
         // Every match stays addressable for narrowing, whatever the window holds; a strict answer leaves out the typo rows it skipped.
-        let (all, mut hits, below, hidden) = if fuzzy.defer {
+        let (all, mut hits, below, hidden, best) = if fuzzy.defer {
             #[cfg(test)]
             let phase_started = Instant::now();
             let all: Vec<usize> = hits.iter().map(|(_, row)| *row).collect();
             let mut counts = searchindex::class_counts(&hits);
             let hidden = searchindex::hide_typos(&mut hits, &mut counts, fuzzy.budget);
+            let best = counts[0] + counts[1] + counts[2];
             #[cfg(test)]
             {
                 self.counters.phases.all = phase_started.elapsed();
@@ -125,7 +126,7 @@ impl Session {
             {
                 self.counters.phases.prior = phase_started.elapsed();
             }
-            (all, head, below, hidden)
+            (all, head, below, hidden, best)
         } else {
             // Tags filter rows before the typo rule reads them; priors still count every match, as when they ranked first.
             let matched = hits.len();
@@ -139,6 +140,7 @@ impl Session {
             }
             let mut counts = searchindex::class_counts(&hits);
             let hidden = searchindex::hide_typos(&mut hits, &mut counts, fuzzy.budget);
+            let best = counts[0] + counts[1] + counts[2];
             #[cfg(test)]
             let phase_started = Instant::now();
             crate::backend::searchprior::scale(
@@ -153,7 +155,7 @@ impl Session {
             {
                 self.counters.phases.prior = phase_started.elapsed();
             }
-            (all, hits, Vec::new(), hidden)
+            (all, hits, Vec::new(), hidden, best)
         };
         let shown = all.len() - hidden;
         // Top-K first: the window is selected and ordered, and the rest waits in the session.
@@ -213,6 +215,7 @@ impl Session {
             all,
             typos,
             rows,
+            best,
             total,
             indexed,
             walking,

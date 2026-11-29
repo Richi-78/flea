@@ -92,6 +92,7 @@ pub enum Line {
         gen: u64,
         walking: bool,
         partial: Option<String>,
+        best: usize,
     },
     Searching {
         n: usize,
@@ -175,6 +176,10 @@ pub fn parse_line(line: &str) -> Result<Option<Line>, String> {
             },
             walking: flag(&document, "walking")?,
             partial: partial(&document)?,
+            best: match document.get("best") {
+                None => 0,
+                Some(_) => uint(&document, "best")?,
+            },
         },
         "searching" => Line::Searching {
             n: uint(&document, "n")?,

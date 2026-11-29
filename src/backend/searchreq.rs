@@ -70,7 +70,7 @@ pub fn searchclosed_line(path: &str) -> String {
 // Sample output: {"t":"searched","n":11,"scanned":1040,"ms":12.400,"cancelled":false,"gen":7,"walking":false}
 #[cfg(test)]
 pub fn searched_gen_line(n: usize, scanned: usize, ms: f64, gen: usize, walking: bool) -> String {
-    searched_status_line(n, scanned, ms, gen, walking, None)
+    searched_status_line(n, scanned, ms, gen, walking, 0, None)
 }
 
 pub(crate) fn searched_status_line(
@@ -79,18 +79,20 @@ pub(crate) fn searched_status_line(
     ms: f64,
     gen: usize,
     walking: bool,
+    best: usize,
     reason: Option<&str>,
 ) -> String {
     let reason = reason.unwrap_or(if walking { "walking" } else { "" });
     format!(
-        r#"{{"t":"searched","n":{},"scanned":{},"ms":{:.3},"cancelled":false,"gen":{},"walking":{},"partial":{},"partial_reason":"{}"}}"#,
+        r#"{{"t":"searched","n":{},"scanned":{},"ms":{:.3},"cancelled":false,"gen":{},"walking":{},"partial":{},"partial_reason":"{}","best":{}}}"#,
         n,
         scanned,
         ms,
         gen,
         walking,
         !reason.is_empty(),
-        reason
+        reason,
+        best
     )
 }
 
@@ -102,6 +104,7 @@ pub(crate) struct Answer {
     // True when all holds every typo match too; a strict answer leaves out the typo rows it could not show.
     pub typos: bool,
     pub rows: Vec<(String, bool)>,
+    pub best: usize,
     pub total: usize,
     pub indexed: usize,
     pub walking: bool,
@@ -235,7 +238,13 @@ pub fn emit_session_answer_cancelled(
         writeln!(
             out,
             "{}",
-            searched_cancelled_line(answer.total, answer.indexed, answer.ms, answer.gen)
+            searched_cancelled_line(
+                answer.total,
+                answer.indexed,
+                answer.ms,
+                answer.gen,
+                answer.best
+            )
         )
         .ok();
     } else {
@@ -248,6 +257,7 @@ pub fn emit_session_answer_cancelled(
                 answer.ms,
                 answer.gen,
                 answer.walking,
+                answer.best,
                 answer.partial
             )
         )
@@ -257,10 +267,16 @@ pub fn emit_session_answer_cancelled(
 }
 
 // The terminal line of a stopped walk: the gen it keeps, walking false, cancelled true.
-pub fn searched_cancelled_line(n: usize, scanned: usize, ms: f64, gen: usize) -> String {
+pub fn searched_cancelled_line(
+    n: usize,
+    scanned: usize,
+    ms: f64,
+    gen: usize,
+    best: usize,
+) -> String {
     format!(
-        r#"{{"t":"searched","n":{},"scanned":{},"ms":{:.3},"cancelled":true,"gen":{},"walking":false,"partial":true,"partial_reason":"cancelled"}}"#,
-        n, scanned, ms, gen
+        r#"{{"t":"searched","n":{},"scanned":{},"ms":{:.3},"cancelled":true,"gen":{},"walking":false,"partial":true,"partial_reason":"cancelled","best":{}}}"#,
+        n, scanned, ms, gen, best
     )
 }
 

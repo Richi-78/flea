@@ -368,6 +368,7 @@ impl Gate {
                             cancelled.indexed,
                             0.0,
                             cancelled.gen,
+                            0,
                         ),
                     );
                 }
@@ -379,7 +380,7 @@ impl Gate {
                 let reason = st.search_session.as_ref().and_then(Session::partial_reason);
                 super::run::say(
                     out,
-                    &super::searchreq::searched_status_line(n, scanned, ms, gen, false, reason),
+                    &super::searchreq::searched_status_line(n, scanned, ms, gen, false, 0, reason),
                 );
             }
         }

@@ -115,6 +115,7 @@ fn a_running_walk_is_cancelled_before_esc_leaves() {
             gen: 3,
             walking: false,
             partial: None,
+            best: 0,
         },
         7,
     );
@@ -244,6 +245,7 @@ fn a_pushed_answer_for_the_same_query_still_needs_the_newest_gen() {
             gen: 1,
             walking: true,
             partial: None,
+            best: 0,
         },
         5,
     );
@@ -257,6 +259,7 @@ fn a_pushed_answer_for_the_same_query_still_needs_the_newest_gen() {
             gen: 1,
             walking: false,
             partial: None,
+            best: 0,
         },
         6,
     );
@@ -275,6 +278,7 @@ fn a_pushed_answer_for_the_same_query_still_needs_the_newest_gen() {
             gen: 1,
             walking: false,
             partial: None,
+            best: 0,
         },
         7,
     );
@@ -291,6 +295,7 @@ fn a_pushed_answer_for_the_same_query_still_needs_the_newest_gen() {
             gen: 2,
             walking: false,
             partial: None,
+            best: 0,
         },
         8,
     );
@@ -317,6 +322,7 @@ fn cancel_then_reopen_starts_a_fresh_numbering_floor() {
             gen: 1,
             walking: false,
             partial: None,
+            best: 0,
         },
         3,
     );
@@ -409,6 +415,7 @@ fn the_answer_keeps_its_partial_reason_until_the_next_query() {
             gen: 1,
             walking: false,
             partial,
+            best: 0,
         },
         5,
     );
@@ -427,6 +434,7 @@ fn the_answer_keeps_its_partial_reason_until_the_next_query() {
             gen: 2,
             walking: false,
             partial: None,
+            best: 0,
         },
         6,
     );
@@ -451,6 +459,7 @@ fn leaving_the_search_forgets_which_gen_answered() {
             gen: 1,
             walking: false,
             partial: None,
+            best: 0,
         },
         5,
     );
@@ -483,6 +492,7 @@ fn a_partial_landing_lands_as_the_complete_one_does() {
             gen: 1,
             walking: false,
             partial,
+            best: 0,
         };
         let effects = session.searched(&line, 5);
         assert_eq!(session.answered, 1, "the line lands on the live gen");

@@ -221,6 +221,7 @@ impl Render for Shell {
                 Rc::clone(&host.list),
             )
             .with_filter(host.filter.shown.clone())
+            .with_split(host.search.owner.session.best_split())
             .with_search_feedback(
                 (host.search.owner.session.stamps.first_rows_at == 0
                     && host.search.rows_generation == host.pane.swap.session.generation)

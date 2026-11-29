@@ -34,6 +34,7 @@ pub struct ListElement {
     states: RowStates,
     state: Rc<RefCell<ListState>>,
     search_feedback: Option<crate::window::search::Draw>,
+    split: Option<usize>,
     shown: Option<Rc<[usize]>>,
 }
 
@@ -61,6 +62,7 @@ impl ListElement {
             states,
             state,
             search_feedback: None,
+            split: None,
             shown: None,
         }
     }
@@ -78,9 +80,51 @@ impl ListElement {
         self.search_feedback = draw;
         self
     }
+
+    pub(crate) fn with_split(mut self, split: Option<usize>) -> Self {
+        self.split = split;
+        self
+    }
+
+    fn is_dimmed(&self, index: usize, state: crate::list::RowState) -> bool {
+        dimmed(self.split, index, state)
+    }
 }
 
-/// What prepaint resolved for paint: the palette, the geometry and the drawn columns.
+fn dimmed(split: Option<usize>, index: usize, state: crate::list::RowState) -> bool {
+    split.is_some_and(|split| index >= split)
+        && !(state.cursor || state.selected || state.drop_target)
+}
+
+#[cfg(test)]
+mod fuzzy_results_tests {
+    use super::*;
+
+    #[test]
+    fn only_unmarked_fuzzy_rows_are_dimmed() {
+        assert!(dimmed(Some(2), 2, crate::list::RowState::default()));
+        assert!(!dimmed(Some(2), 1, crate::list::RowState::default()));
+        assert!(!dimmed(None, 3, crate::list::RowState::default()));
+        for state in [
+            crate::list::RowState {
+                cursor: true,
+                ..Default::default()
+            },
+            crate::list::RowState {
+                selected: true,
+                ..Default::default()
+            },
+            crate::list::RowState {
+                drop_target: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(!dimmed(Some(2), 3, state));
+        }
+    }
+}
+
+// What prepaint resolved for paint: the palette, the geometry and the drawn columns.
 #[derive(Clone, Copy)]
 pub struct Frame {
     palette: Palette,
@@ -89,40 +133,6 @@ pub struct Frame {
     // The row's span left of the scroll lane, and the caption size the loading bar takes its height from.
     row_width: f32,
     caption: f32,
-}
-
-// The first non-contiguous filename match is the visual seam between the literal and fuzzy groups.
-fn literal_name_match(name: &str, query: &str) -> bool {
-    !query.is_empty() && name.to_lowercase().contains(&query.to_lowercase())
-}
-
-fn fuzzy_section_starts(held: &Held, visible: &[Shown], at: usize, query: &str) -> bool {
-    if query.is_empty() || query.to_ascii_lowercase().contains("tag:") {
-        return false;
-    }
-    let literal = |name: &str| literal_name_match(name, query);
-    let current = visible[at].index;
-    if held.row(current).is_none_or(|row| literal(&row.name)) {
-        return false;
-    }
-    if at > 0 {
-        return held
-            .row(visible[at - 1].index)
-            .is_some_and(|row| literal(&row.name));
-    }
-    current > 0 && held.row(current - 1).is_none_or(|row| !literal(&row.name))
-}
-
-#[cfg(test)]
-mod fuzzy_section_tests {
-    use super::*;
-
-    #[test]
-    fn literal_filename_match_is_contiguous_and_case_insensitive() {
-        assert!(literal_name_match("_DSF5042.jpg", "_dsf5042"));
-        assert!(!literal_name_match("my_D_S_F_5_0_4_2.jpg", "_dsf5042"));
-        assert!(!literal_name_match("_DSF5042.jpg", ""));
-    }
 }
 
 // Whole cells of this advance in a width, the unit Format.middleElide() budgets in.
@@ -437,12 +447,10 @@ impl Element for ListElement {
                 bounds: state.drawn.mask,
             }),
             |window| {
-                for (at, shown) in state.visible.iter().enumerate() {
+                for shown in &state.visible {
                     let top = top_of(shown.view);
                     let height = px(grow.height(shown.view, row));
-                    if self.search_feedback.is_some()
-                        && fuzzy_section_starts(&self.held, &state.visible, at, &view.query)
-                    {
+                    if self.split == Some(shown.index) {
                         let rule = px(1.0 / window.scale_factor());
                         window.paint_quad(fill(
                             Bounds::new(
@@ -582,6 +590,11 @@ impl Element for ListElement {
                             } else {
                                 meta
                             };
+                            let ink = if self.is_dimmed(shown.index, shown.state) {
+                                ink.opacity(0.6)
+                            } else {
+                                ink
+                            };
                             paint_line(line, x, top, row, ink, window);
                             cells_painted += 1;
                         }
@@ -604,6 +617,11 @@ impl Element for ListElement {
                                 &metrics,
                             );
                             let ink = text.name(prepared.ink, shown.state.lifted());
+                            let ink = if self.is_dimmed(shown.index, shown.state) {
+                                ink.opacity(0.6)
+                            } else {
+                                ink
+                            };
                             let line = shown.name_line().expect("prepared above");
                             let name_mask = ContentMask {
                                 bounds: shown.name_slot(names, &metrics),
@@ -625,6 +643,11 @@ impl Element for ListElement {
                                     text.foreground
                                 } else {
                                     text.metadata
+                                };
+                                let caption_ink = if self.is_dimmed(shown.index, shown.state) {
+                                    caption_ink.opacity(0.6)
+                                } else {
+                                    caption_ink
                                 };
                                 paint_line(
                                     &prepared.location,

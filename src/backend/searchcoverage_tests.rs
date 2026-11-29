@@ -96,7 +96,8 @@ fn search_refused_walk_and_cancel_are_explicitly_partial() {
         .store(true, std::sync::atomic::Ordering::Relaxed);
     let (index, _) = walk(d.path(), false, false, "", &probes);
     assert_eq!(index.partial, Some("cancelled"));
-    let line = crate::backend::searchreq::searched_status_line(0, 0, 0.0, 4, false, index.partial);
+    let line =
+        crate::backend::searchreq::searched_status_line(0, 0, 0.0, 4, false, 0, index.partial);
     assert!(crate::json::field_bool(&line, "partial"));
     assert_eq!(
         crate::json::field_str(&line, "partial_reason").as_deref(),

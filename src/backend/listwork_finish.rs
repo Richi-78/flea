@@ -109,6 +109,7 @@ pub fn finish_session<W: Write>(
                     ms,
                     scan.gen,
                     scan.walking,
+                    0,
                     reason
                 )
             )

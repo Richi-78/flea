@@ -661,9 +661,9 @@ the listing swap already follows for `list`:
    each folder row among the first `sizes` rows whose complete size is known.
 3. One terminal line naming the generation:
 
-`{"t":"searched","n":<matches>,"scanned":<entries>,"ms":<ms>,"cancelled":false,"gen":<gen>,"walking":<bool>,"partial":<bool>,"partial_reason":<string>}`
+`{"t":"searched","n":<matches>,"scanned":<entries>,"ms":<ms>,"cancelled":false,"gen":<gen>,"walking":<bool>,"partial":<bool>,"partial_reason":<string>,"best":<rows>}`
 
-`scanned` is the index size the query scored over. `walking` is true while
+`best` is the absolute row index where fuzzy results begin in the ranked names listing (the count of exact, prefix and word-start matches); it is 0 when there are none. Non-name searches and walk-only replies send 0. Older producers may omit it, which clients read as 0. `scanned` is the index size the query scored over. `walking` is true while
 the walk is still running: the answer comes from the partial index, and the
 standing query is refreshed from completed directory blocks at most once per
 100 ms after its initial hold, and once when the walk lands, with its own gen,

@@ -161,6 +161,11 @@ fn check(
     };
     let head = window.min(want.order.len());
     assert_eq!(answer.total, want.order.len(), "{text:?} total");
+    assert_eq!(
+        answer.best,
+        want.raw.iter().filter(|&&score| tier(score) < 3).count(),
+        "{text:?} literal/fuzzy boundary"
+    );
     assert_eq!(session.last_matches, want.all, "{text:?} all");
     assert_eq!(answer.rows, want.order[..head], "{text:?} head of {window}");
     let mut adopted = head;

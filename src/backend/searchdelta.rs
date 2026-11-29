@@ -129,7 +129,7 @@ pub(crate) fn on_delta(
         writeln!(
             out,
             "{}",
-            super::searchreq::searched_status_line(n, scanned, ms, gen, false, reason)
+            super::searchreq::searched_status_line(n, scanned, ms, gen, false, 0, reason)
         )
         .ok();
         out.flush().ok();

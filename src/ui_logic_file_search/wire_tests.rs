@@ -31,7 +31,7 @@ fn requests_write_the_protocols_lines() {
 
 #[test]
 fn reply_lines_parse_and_others_pass_through() {
-    let searched = r#"{"t":"searched","n":11,"scanned":1040,"ms":12.400,"cancelled":false,"gen":7,"walking":true}"#;
+    let searched = r#"{"t":"searched","n":11,"scanned":1040,"ms":12.400,"cancelled":false,"gen":7,"walking":true,"best":4}"#;
     assert_eq!(
         parse_line(searched),
         Ok(Some(Line::Searched {
@@ -41,7 +41,8 @@ fn reply_lines_parse_and_others_pass_through() {
             cancelled: false,
             gen: 7,
             walking: true,
-            partial: None
+            partial: None,
+            best: 4
         }))
     );
     let walk = r#"{"t":"searched","n":6252,"scanned":45807,"ms":48.711,"cancelled":true}"#;
@@ -54,7 +55,8 @@ fn reply_lines_parse_and_others_pass_through() {
             cancelled: true,
             gen: 0,
             walking: false,
-            partial: None
+            partial: None,
+            best: 0
         }))
     );
     assert_eq!(
@@ -111,6 +113,7 @@ fn a_partial_answer_keeps_its_reason_and_a_complete_one_has_none() {
             gen: 2,
             walking: false,
             partial: partial.map(Into::into),
+            best: 0,
         }))
     };
     assert_eq!(

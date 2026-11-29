@@ -21,6 +21,7 @@ pub struct Session {
     pub answered: u64,
     pub ms: f64,
     pub total: usize,
+    pub best: usize,
     pub from: String,
     pub base: String,
     pub pending_select: String,
@@ -114,6 +115,7 @@ impl Session {
         self.cancelled = false;
         self.scanned = 0;
         self.partial = None;
+        self.best = 0;
         self.answered = 0;
         self.send_open(pane, out);
     }
@@ -143,6 +145,7 @@ impl Session {
             settled_at: 0,
         };
         self.partial = None;
+        self.best = 0;
         let query = self.query.clone();
         out.push(Effect::Send(match root {
             Some(path) if self.kind == Kind::Contents => Request::Contents {
@@ -330,6 +333,7 @@ impl Session {
         self.cancelled = false;
         self.scanned = 0;
         self.partial = None;
+        self.best = 0;
         self.answered = 0;
         self.from.clear();
         self.base.clear();
@@ -345,6 +349,11 @@ impl Session {
         self.mode != Mode::Off && gen == self.gen && gen > self.opened_gen
     }
 
+    /// Absolute first fuzzy row, only when both result groups are present.
+    pub fn best_split(&self) -> Option<usize> {
+        (self.kind == Kind::Names && self.best > 0 && self.best < self.total).then_some(self.best)
+    }
+
     // The answered counts land; the first window rides its own rows line, so nothing is asked for.
     pub fn searched(&mut self, line: &Line, now: u64) -> Vec<Effect> {
         let Line::Searched {
@@ -355,6 +364,7 @@ impl Session {
             gen,
             walking,
             ref partial,
+            best,
         } = *line
         else {
             return Vec::new();
@@ -368,6 +378,7 @@ impl Session {
             self.stamps.settled_at = now.max(1);
         }
         self.total = total;
+        self.best = best.min(total);
         self.scanned = scanned;
         self.partial.clone_from(partial);
         self.answered = gen;
@@ -389,6 +400,7 @@ impl Session {
                 gen,
                 walking: false,
                 partial: None,
+                best: 0,
             },
             now,
         )
