@@ -36,8 +36,10 @@ impl Picker {
             stops.push(rail.clone());
         }
         stops.push(self.focus.clone());
-        if flea::ui_logic_picker_portal::saving(&self.req) {
+        if self.listing.location.starts_with('/') {
             stops.push(self.chrome.new_folder.clone());
+        }
+        if flea::ui_logic_picker_portal::saving(&self.req) {
             if let Some(filename) = &self.browse.filename {
                 stops.push(filename.read(cx).focus.clone());
             }

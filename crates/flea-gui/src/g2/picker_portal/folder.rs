@@ -1,6 +1,6 @@
-//! Save's New Folder… names the folder in a card, then makes it with the exclusive mkdir and enters it.
-use super::filename::{FieldKey, Filename};
+//! New Folder… names a folder in a card, then makes it with the exclusive mkdir and enters it.
 use super::Picker;
+use super::filename::{FieldKey, Filename};
 use crate::g2::file_ops::{palette::CardPalette, press::Press, view};
 use flea::{
     json::escape,
@@ -9,8 +9,8 @@ use flea::{
     ui_logic_picker_portal as logic,
 };
 use gpui::{
-    div, prelude::*, px, App, ClickEvent, Context, FocusHandle, KeyDownEvent, MouseButton,
-    Stateful, Window,
+    App, ClickEvent, Context, FocusHandle, KeyDownEvent, MouseButton, Stateful, Window, div,
+    prelude::*, px,
 };
 
 // Unlock's error line under its field, 16 px at text size 14.
@@ -23,8 +23,7 @@ impl Picker {
     }
 
     pub(super) fn open_new_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !logic::saving(&self.req)
-            || !self.listing.location.starts_with('/')
+        if !self.listing.location.starts_with('/')
             || self.backend_unavailable()
             || self.accept_state().submitting()
             || self.folder_busy()
@@ -74,8 +73,8 @@ impl Picker {
         self.chrome.folder_error.clear();
         self.chrome.folder_parent.clear();
         self.chrome.folder_pointer = Default::default();
-        // PickerWindow.qml focusDefault: Save As takes the keyboard back.
-        self.browse.focus_filename = true;
+        // Save As takes the keyboard back; an open chooser has no filename field to focus.
+        self.browse.focus_filename = logic::saving(&self.req);
         cx.notify();
     }
 

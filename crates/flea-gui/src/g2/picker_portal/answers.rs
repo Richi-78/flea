@@ -1,12 +1,12 @@
 //! The existing answer row gains its leading actions without changing the IME-backed Filename.
+use super::Picker;
 use super::drawn::Slot;
 use super::filename::WIDTH as FIELD;
 use super::size::Size;
 use super::view::{BUTTON_HEIGHT, BUTTON_SIDE, GAP, SIDE};
-use super::Picker;
 use crate::g2::file_ops::glyph::{Glyph, Paint};
 use crate::list::Palette;
-use gpui::{div, prelude::*, px, Context, Div, MouseButton, SharedString, Stateful, Window};
+use gpui::{Context, Div, MouseButton, SharedString, Stateful, Window, div, prelude::*, px};
 
 // picker-filter: the trigger is as wide as the menu card it opens, with a 16 px chevron in 80% ink.
 const FILTER_WIDTH: f32 = flea::ui_logic_context_menus::fit::MENU_W;
@@ -36,7 +36,7 @@ impl Picker {
             .items_center()
             .gap(size.px(GAP))
             .text_size(px(size.body));
-        if flea::ui_logic_picker_portal::saving(&self.req) {
+        if self.listing.location.starts_with('/') {
             let focused = self.chrome.new_folder.is_focused(window);
             row = row.child(
                 self.chrome

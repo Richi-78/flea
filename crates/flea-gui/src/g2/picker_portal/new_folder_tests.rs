@@ -1,6 +1,6 @@
-//! #417 and PR #304: Save's New Folder… names the folder in a card before anything is made, then enters it.
+//! New Folder… names a folder in a card before anything is made, then enters it.
 use super::process::Line;
-use super::tests::fixture::{fixture, Fixture};
+use super::tests::fixture::{Fixture, fixture};
 use gpui::{Modifiers, TestAppContext};
 
 fn seeded(cx: &mut TestAppContext) -> Fixture<'_> {
@@ -146,6 +146,37 @@ fn picker_new_folder_names_the_folder_before_it_is_made(cx: &mut TestAppContext)
             .iter()
             .any(|line| line.contains(r#""op":"save","folder":"/d/Invoices","name":"a.txt""#)),
         "the kept name is checked in the new folder, so Save can answer there"
+    );
+}
+
+#[gpui::test]
+fn picker_open_mode_can_create_a_folder_then_choose_a_file(cx: &mut TestAppContext) {
+    let mut f = fixture(cx, r#"{"folder":"/d"}"#, None);
+    f.listing
+        .say(Line::Reply(r#"{"t":"listed","n":2,"path":"/d"}"#.into()));
+    f.listing.say(Line::Reply(r#"{"t":"rows","start":0,"listing":1,"rows":[{"n":"a.txt","d":false,"s":3,"m":0,"p":33188,"i":"text-x-generic"},{"n":"sub","d":true,"s":0,"m":0,"p":16877,"i":"folder"}]}"#.into()));
+    f.cx.run_until_parked();
+
+    open_card(&mut f);
+    f.cx.simulate_input("Uploads");
+    f.cx.simulate_keystrokes("enter");
+    f.cx.run_until_parked();
+    assert_eq!(
+        mkdirs(&f),
+        [r#"{"c":"mkdir","path":"/d","name":"Uploads"}"#]
+    );
+    f.checks.say(Line::Reply(
+        r#"{"t":"made","ok":true,"path":"/d/Uploads"}"#.into(),
+    ));
+    f.cx.run_until_parked();
+    assert_eq!(
+        f.read(|picker| picker.listing.location.clone()),
+        "/d/Uploads",
+        "the open-file chooser enters the new directory so the user can choose a file there"
+    );
+    assert!(
+        !f.read(|picker| picker.answered()),
+        "creating the directory does not answer the upload request"
     );
 }
 
